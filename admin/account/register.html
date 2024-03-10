@@ -60,7 +60,9 @@
     <label for="newUsername">New Username:</label><br>
     <input type="text" id="newUsername" name="newUsername"><br>
     <label for="newPassword">New Password:</label><br>
-    <input type="text" id="newPassword" name="newPassword"><br><br>
+    <input type="text" id="newPassword" name="newPassword"><br>
+    <input type="checkbox" id="premiumCheckbox" name="premiumCheckbox">
+    <label for="premiumCheckbox">Premium</label><br><br>
     <button type="submit">Register</button>
   </form>
   <p id="alertText"></p>
@@ -96,12 +98,14 @@
       // Get the new username and password values from the form
       const newUsername = form.newUsername.value;
       const newPassword = form.newPassword.value;
+      const isPremium = form.premiumCheckbox.checked;
 
       console.log('Registering new user with username:', newUsername, 'and password:', newPassword);
 
       try {
         // Reference to the document containing the usernames
         const usernamesRef = doc(firestore, 'users', 'usernames');
+        const permissionsRef = doc(firestore, 'users', 'permissions');
 
         // Get the current data of the document
         const docSnapshot = await getDoc(usernamesRef);
@@ -116,6 +120,14 @@
         // Update the Firestore document with the new username and password
         const newData = { ...existingData, [newUsername]: newPassword };
         await setDoc(usernamesRef, newData);
+
+        // Update permissions if user has premium
+        if (isPremium) {
+          const permissionsSnapshot = await getDoc(permissionsRef);
+          const permissionsData = permissionsSnapshot.exists() ? permissionsSnapshot.data() : {};
+          const updatedPermissions = { ...permissionsData, [newUsername]: "prem" };
+          await setDoc(permissionsRef, updatedPermissions);
+        }
 
         console.log('User registered successfully:', newUsername);
         console.log('Password registered successfully:', newPassword);
