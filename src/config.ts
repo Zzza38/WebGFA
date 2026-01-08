@@ -1,25 +1,26 @@
-const path = require('path');
-const config = require("../default-config.json");
-const fs = require('fs').promises;
-const readline = require('readline');
-const newConfig = JSON.parse(JSON.stringify(config)); // Deep copy to avoid modifying the original config
+import path from "path";
+import config from "../default-config.json" with {type: "json"};
+import fs from "fs";
+import readline from "readline";
+
+const newConfig = structuredClone(config); // Deep copy to avoid modifying the original config
 
 const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout
 });
 
-function prompt(question = '', defaultValue = null) {
+function prompt(question = '', defaultValue: string | number = ""): Promise<string> {
     return new Promise(resolve => {
         rl.question(question, answer => {
-            resolve(answer.trim() === '' ? defaultValue : answer);
+            resolve(answer.trim() === '' ? String(defaultValue) : answer);
         });
     });
 }
 
-async function writeJSONChanges(json, jsonPath = "../config.json") {
+async function writeJSONChanges(json: Object, jsonPath: string = "../config.json") {
     try {
-        await fs.writeFile(path.resolve(__dirname, jsonPath), JSON.stringify(json, null, 2));
+        fs.writeFileSync(path.resolve(__dirname, jsonPath), JSON.stringify(json, null, 2));
     } catch (error) {
         console.error('Error writing database changes:', error);
     }
