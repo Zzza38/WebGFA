@@ -439,12 +439,6 @@ document.addEventListener("mousemove", (event) => {
 });
 
 // Run all the necessary functions to initialize
-if (window.WebGFA?.inFrame) {
-    const discord = document.getElementById('discord-button');
-    discord.className = 'game-link wg-btn--ghost';
-    document.getElementById('home-links').append(discord);
-    document.getElementById('topbar').hidden = true;
-}
 const feed = createHomeFeed({
     searchInput, createCatalogTile, applyArtwork, plainName, filterGames, playsText, attachStats,
     getGames: () => allGames, getTools: () => allTools,
