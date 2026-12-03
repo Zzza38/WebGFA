@@ -155,6 +155,16 @@
         applyCustomization, filterSafe, filterDisplayText, displayWords: { site: "WеbGFА", game: "Gаmе", games: "Gаmеs" },
         formatPlaytime, inFrame: root.classList.contains("in-frame")
     });
+
+    // Pages with the site nav get the guest sign-up nudge. The About Blank shell has no nav, so it skips this.
+    const loadAccountNudge = () => {
+        if (!document.querySelector(".wg-nav")) return;
+        const nudge = document.createElement("script");
+        nudge.src = "/assets/js/account-nudge.js";
+        document.body.append(nudge);
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadAccountNudge, { once: true });
+    else loadAccountNudge();
 })();
 
 
