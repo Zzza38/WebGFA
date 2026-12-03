@@ -40,3 +40,12 @@ test
 # Ignore tsc output
 dist/*
 dist
+
+# Large downloaded game libraries (~118 GB). Synced to the server with rsync, not git.
+/static/games/bundle-files/
+/static/games/downloaded/
+/static/games/recovered-gn/
+/static/games/recovered-lfg/
+/static/games/standalone/
+/static/games/vendor-gn/
+/static/games/vendor-weblfg/
