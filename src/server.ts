@@ -144,36 +144,88 @@ for (const [image, fallback] of run3ImageFallbacks) {
   }
 }
 
-// Most downloaded game bundles are copies of public GitHub repos. Their heavy
-// files (data, wasm, media) are served from jsDelivr at the pinned commit, so
-// the server doesn't have to store or send them. Pages and scripts stay local
-// because jsDelivr serves HTML as plain text and browsers won't start workers
-// from another origin. Files over jsDelivr's 20 MB limit are listed in `keep`.
+// Most downloaded game bundles are copies of public GitHub repos. When a heavy
+// file (data, wasm, media) isn't on disk, the server redirects to a public
+// mirror of the pinned commit. No single mirror is reliable: cdn.jsdelivr.net
+// refuses uncached files from repos over 50 MB, for example. So each file is
+// probed across mirrors in order and the first one that answers is remembered.
+// Pages and scripts always stay local because jsDelivr serves HTML as plain
+// text and browsers won't start workers from another origin.
 interface BundleCdnEntry { base: string; keep: string[] }
+interface BundleSource { owner: string; repo: string; rev: string; keep: Set<string> }
 const bundleCdnFile = path.join(staticRoot, "assets/json/bundle-cdn.json");
-const bundleCdn = new Map<string, { base: string; keep: Set<string> }>();
+const bundleSources = new Map<string, BundleSource>();
 if (fs.existsSync(bundleCdnFile)) {
   const entries = JSON.parse(fs.readFileSync(bundleCdnFile, "utf8")) as Record<string, BundleCdnEntry>;
-  for (const [id, entry] of Object.entries(entries)) bundleCdn.set(id, { base: entry.base, keep: new Set(entry.keep) });
+  for (const [id, entry] of Object.entries(entries)) {
+    const source = /^https:\/\/cdn\.jsdelivr\.net\/gh\/([\w.-]+)\/([\w.-]+)@([0-9a-f]{40})\/$/.exec(entry.base);
+    if (source) bundleSources.set(id, { owner: source[1], repo: source[2], rev: source[3], keep: new Set(entry.keep) });
+  }
 }
+
+function bundleMirrors({ owner, repo, rev }: BundleSource, file: string): string[] {
+  const encoded = file.split("/").map(encodeURIComponent).join("/");
+  return [
+    `https://fastly.jsdelivr.net/gh/${owner}/${repo}@${rev}/${encoded}`,
+    `https://rawcdn.githack.com/${owner}/${repo}/${rev}/${encoded}`,
+    `https://gcore.jsdelivr.net/gh/${owner}/${repo}@${rev}/${encoded}`,
+    `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${rev}/${encoded}`,
+    `https://raw.githubusercontent.com/${owner}/${repo}/${rev}/${encoded}`,
+  ];
+}
+
+async function mirrorAnswers(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(6000) });
+    await response.body?.cancel();
+    return response.status === 200 || response.status === 206;
+  } catch {
+    return false;
+  }
+}
+
+const mirrorChoices = new Map<string, { url: string | null; expires: number }>();
+const mirrorProbes = new Map<string, Promise<string | null>>();
+async function pickMirror(key: string, urls: string[]): Promise<string | null> {
+  const cached = mirrorChoices.get(key);
+  if (cached && cached.expires > Date.now()) return cached.url;
+  let probe = mirrorProbes.get(key);
+  if (!probe) {
+    probe = (async () => {
+      let url: string | null = null;
+      for (const candidate of urls) {
+        if (await mirrorAnswers(candidate)) {
+          url = candidate;
+          break;
+        }
+      }
+      if (mirrorChoices.size > 50_000) mirrorChoices.clear();
+      mirrorChoices.set(key, { url, expires: Date.now() + (url ? 6 * 3600_000 : 5 * 60_000) });
+      return url;
+    })().finally(() => mirrorProbes.delete(key));
+    mirrorProbes.set(key, probe);
+  }
+  return probe;
+}
+
 const localBundleFile = /\.(?:html?|m?js|css)$/i;
 fastify.addHook("onRequest", async (request, reply) => {
   if (request.method !== "GET" && request.method !== "HEAD") return;
   const match = /^\/games\/bundle-files\/([0-9a-f]{20})\/([^?#]+)/.exec(request.url);
   if (!match) return;
-  const entry = bundleCdn.get(match[1]);
-  if (!entry) return;
+  const source = bundleSources.get(match[1]);
+  if (!source) return;
   let file: string;
   try {
     file = decodeURIComponent(match[2]);
   } catch {
     return;
   }
-  if (localBundleFile.test(file) || entry.keep.has(file) || file.split("/").includes("..")) return;
-  // jsDelivr refuses uncached files from repos over 50 MB, so a local copy always wins.
+  if (localBundleFile.test(file) || source.keep.has(file) || file.split("/").includes("..")) return;
   if (fs.existsSync(path.join(staticRoot, "games/bundle-files", match[1], file))) return;
-  const target = entry.base + file.split("/").map(encodeURIComponent).join("/");
-  return reply.header("Cache-Control", "public, max-age=86400").redirect(target, 302);
+  const target = await pickMirror(match[1] + "/" + file, bundleMirrors(source, file));
+  if (!target) return;
+  return reply.header("Cache-Control", "public, max-age=3600").redirect(target, 302);
 });
 
 // Parsers
