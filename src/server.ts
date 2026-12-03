@@ -170,6 +170,8 @@ fastify.addHook("onRequest", async (request, reply) => {
     return;
   }
   if (localBundleFile.test(file) || entry.keep.has(file) || file.split("/").includes("..")) return;
+  // jsDelivr refuses uncached files from repos over 50 MB, so a local copy always wins.
+  if (fs.existsSync(path.join(staticRoot, "games/bundle-files", match[1], file))) return;
   const target = entry.base + file.split("/").map(encodeURIComponent).join("/");
   return reply.header("Cache-Control", "public, max-age=86400").redirect(target, 302);
 });
