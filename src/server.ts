@@ -481,6 +481,24 @@ interface ResetPasswordRequest {
   password: string;
 }
 
+// Cloudflare tells browsers to cache JS and CSS for hours. Adding the file's
+// modification time to each local script and stylesheet URL makes a changed
+// file load under a new URL, so no cache can serve an old copy.
+const assetRef = /(<(?:script|link)\b[^>]*?\s(?:src|href)=["'])([^"'?#]+\.(?:js|css))(["'])/gi;
+function versionAssets(html: string, pagePath: string, staticDir: string): string {
+  return html.replace(assetRef, (match, before: string, ref: string, after: string) => {
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(ref)) return match;
+    const urlPath = ref.startsWith("/") ? ref : path.posix.join(path.posix.dirname(pagePath), ref);
+    const file = path.resolve(staticDir, urlPath.slice(1));
+    if (!file.startsWith(staticDir + path.sep)) return match;
+    try {
+      return `${before}${ref}?v=${Math.floor(fs.statSync(file).mtimeMs).toString(36)}${after}`;
+    } catch {
+      return match;
+    }
+  });
+}
+
 function serveHtmlFile(
   reqPath: string,
   request: FastifyRequest,
@@ -544,6 +562,7 @@ function serveHtmlFile(
     } else {
       html = html.replace("<body>", "<body>" + filteredTags.join(""));
     }
+    if (!imported) html = versionAssets(html, normalizedPath, staticDir);
 
     reply.header("Content-Type", "text/html").send(html);
   } catch (error) {
