@@ -149,6 +149,7 @@ for (const [image, fallback] of run3ImageFallbacks) {
 // mirror of the pinned commit. No single mirror is reliable: cdn.jsdelivr.net
 // refuses uncached files from repos over 50 MB, for example. So each file is
 // probed across mirrors in order and the first one that answers is remembered.
+// Raw GitHub is left out on purpose; it isn't meant to be used as a CDN.
 // Pages and scripts always stay local because jsDelivr serves HTML as plain
 // text and browsers won't start workers from another origin.
 interface BundleCdnEntry { base: string; keep: string[] }
@@ -170,7 +171,6 @@ function bundleMirrors({ owner, repo, rev }: BundleSource, file: string): string
     `https://rawcdn.githack.com/${owner}/${repo}/${rev}/${encoded}`,
     `https://gcore.jsdelivr.net/gh/${owner}/${repo}@${rev}/${encoded}`,
     `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${rev}/${encoded}`,
-    `https://raw.githubusercontent.com/${owner}/${repo}/${rev}/${encoded}`,
   ];
 }
 
