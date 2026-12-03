@@ -554,17 +554,6 @@ li:nth-child(-n + 3) .rank-no {
     }
 }
 
-/* ---------- About Blank frame ---------- */
-
-.in-frame .home {
-    padding-top: 24px;
-}
-
-.in-frame .home-intro {
-    align-items: center;
-    margin-bottom: 32px;
-}
-
 /* ---------- Small screens ---------- */
 
 @media (max-width: 640px) {

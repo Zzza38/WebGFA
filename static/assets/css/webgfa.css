@@ -233,11 +233,6 @@ img {
     color: var(--ink);
 }
 
-/* Inside the About Blank shell the toolbar already handles navigation. */
-.in-frame .wg-masthead {
-    display: none;
-}
-
 /* ---------- Type helpers ---------- */
 
 .wg-kicker {
@@ -576,4 +571,65 @@ kbd {
         padding: 8px 9px;
         font-size: 13px;
     }
+}
+
+/* ---------- Guest sign-up nudge ---------- */
+
+.wg-nav .wg-nav__signup {
+    background: var(--accent-soft);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent), transparent 55%);
+}
+
+.wg-nav .wg-nav__signup:hover {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+.signup-nudge {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+    margin-bottom: 24px;
+    padding: 14px 16px 14px 18px;
+    border: 1px solid color-mix(in oklab, var(--accent), transparent 60%);
+    border-radius: var(--radius-lg);
+    background: linear-gradient(100deg, var(--accent-soft), var(--bg-2) 70%);
+}
+
+.signup-nudge__text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: min(100%, 26ch);
+    flex: 1 1 40ch;
+}
+
+.signup-nudge__text span {
+    color: var(--ink-2);
+}
+
+.signup-nudge__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.signup-nudge__close {
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--ink-3);
+    font: 400 22px/1 var(--font-display);
+    cursor: pointer;
+}
+
+.signup-nudge__close:hover {
+    background: var(--bg-3);
+    color: var(--ink);
 }
