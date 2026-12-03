@@ -50,7 +50,6 @@ interface OldGamePopularity {
     monthly: number;
     weekly: number;
     url: string;
-    premium: boolean;
 }
 
 interface OldDatabase {
@@ -68,7 +67,7 @@ function migrate() {
         users.create({
             username: 'admin',
             password: 'admin',
-            permissions: 'prem,admin',
+            permissions: 'admin',
             session_id: '',
             save_data: '{}',
             email: '',
@@ -172,7 +171,6 @@ function migrate() {
             gamePopularity.upsert({
                 game_name: gameName,
                 url: popData.url,
-                premium: popData.premium ? 1 : 0,
                 all_time: popData.allTime || 0,
                 monthly: popData.monthly || 0,
                 weekly: popData.weekly || 0,

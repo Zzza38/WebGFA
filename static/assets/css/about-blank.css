@@ -1,0 +1,217 @@
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=Martian+Mono:wght@400;500&display=swap");
+
+/* About Blank shell: one toolbar above the WebGFA iframe. Tokens mirror /assets/css/webgfa.css. */
+:root {
+    color-scheme: dark;
+    --bg: #000000;
+    --bar: #0b0d11;
+    --raised: #14171d;
+    --hover: #1f242c;
+    --line: #232831;
+    --line-2: #343b46;
+    --ink: #f1f4f8;
+    --ink-2: #aeb6c2;
+    --ink-3: #7a8494;
+    --accent: #007bff;
+}
+
+body {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.4 "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+}
+
+.toolbar {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: auto auto auto auto minmax(0, 1fr);
+    align-items: center;
+    flex: none;
+    gap: 4px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bar);
+}
+
+.toolbar button,
+.toolbar input {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 38px;
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    background: var(--raised);
+    color: inherit;
+    font: inherit;
+}
+
+.toolbar button {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink-2);
+    cursor: pointer;
+    transition: background-color .15s, color .15s;
+}
+
+.toolbar-icon {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.toolbar button:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+}
+
+.toolbar button:disabled {
+    color: #454c58;
+    cursor: default;
+}
+
+.toolbar :is(button, input):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.toolbar input {
+    padding: 0 12px;
+}
+
+.search {
+    position: relative;
+    min-width: 0;
+    margin-inline-start: 6px;
+}
+
+.search input {
+    width: 100%;
+    padding-inline-start: 36px;
+    border-radius: 8px;
+    background: var(--bg);
+    text-overflow: ellipsis;
+    transition: border-color .15s, box-shadow .15s;
+}
+
+.search input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent), transparent 80%);
+}
+
+.search input::-webkit-search-cancel-button {
+    filter: invert(.7);
+}
+
+/* While idle, the placeholder shows the current page label, so it reads as normal text. */
+.search input:not(:focus)::placeholder {
+    color: var(--ink);
+    opacity: 1;
+}
+
+.search input:focus::placeholder {
+    color: var(--ink-3);
+}
+
+.search-icon {
+    position: absolute;
+    inset-inline-start: 11px;
+    top: 10px;
+    color: var(--ink-3);
+    pointer-events: none;
+}
+
+.search-panel {
+    position: absolute;
+    inset: calc(100% + 6px) 0 auto auto;
+    box-sizing: border-box;
+    width: max(100%, min(22rem, calc(100vw - 20px)));
+    max-height: 50vh;
+    overflow: auto;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: var(--raised);
+    box-shadow: 0 18px 40px -12px #000c;
+}
+
+.search-panel ul {
+    list-style: none;
+    margin: 0;
+    padding: 5px;
+}
+
+.search-panel li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 4px 9px;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.search-panel li span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.search-panel li:hover,
+.search-panel li[aria-selected="true"] {
+    background: var(--hover);
+}
+
+.search-panel li[aria-selected="true"] {
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.search-panel small,
+.search-status {
+    color: var(--ink-3);
+}
+
+.search-panel small {
+    flex: none;
+    font: 500 10.5px/1 "Martian Mono", ui-monospace, monospace;
+    white-space: nowrap;
+}
+
+.search-status {
+    margin: 0;
+    padding: 4px 14px 12px;
+    font-size: 13px;
+}
+
+iframe {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    border: 0;
+    background: var(--bg);
+}
+
+.search-panel .result-group {
+    min-height: 0;
+    padding: 9px 9px 4px;
+    color: var(--ink-3);
+    font-size: 11px;
+    font-weight: 650;
+    cursor: default;
+}
+.search-panel .result-group:hover { background: transparent; }

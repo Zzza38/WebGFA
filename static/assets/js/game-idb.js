@@ -1,0 +1,377 @@
+const viewTypes = new Map([
+    Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array,
+    Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array,
+    BigUint64Array, DataView,
+].map(type => [type.name, type]));
+if (typeof Float16Array !== "undefined") viewTypes.set("Float16Array", Float16Array);
+
+function isGameDatabase(name) {
+    // UnityCache stores downloaded builds. Unity player saves live in IDBFS.
+    return name !== "UnityCache" && !/^webgfa|^webgpt/i.test(name);
+}
+
+function invalidBackup() {
+    return new Error("Invalid IndexedDB data in this backup.");
+}
+
+function bytesToBase64(bytes) {
+    const parts = [];
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        parts.push(String.fromCharCode(...bytes.subarray(offset, offset + 0x8000)));
+    }
+    return btoa(parts.join(""));
+}
+
+function base64ToBytes(value) {
+    return Uint8Array.from(atob(value), character => character.charCodeAt(0));
+}
+
+async function encodeValue(value) {
+    const nodes = [];
+    const seen = new Map();
+    const pending = [];
+
+    function encode(entry) {
+        if (entry === undefined) return ["undefined"];
+        if (typeof entry === "bigint") return ["bigint", String(entry)];
+        if (typeof entry === "number" && (!Number.isFinite(entry) || Object.is(entry, -0))) {
+            return ["number", Object.is(entry, -0) ? "-0" : String(entry)];
+        }
+        if (entry === null || ["string", "number", "boolean"].includes(typeof entry)) return entry;
+        if (seen.has(entry)) return ["ref", seen.get(entry)];
+
+        const index = nodes.length;
+        seen.set(entry, index);
+        nodes.push(null);
+
+        if (Array.isArray(entry)) {
+            nodes[index] = ["array", entry.length, Object.entries(entry).map(([key, item]) => [key, encode(item)])];
+        } else if (entry instanceof Date) {
+            nodes[index] = ["date", encode(entry.getTime())];
+        } else if (entry instanceof RegExp) {
+            nodes[index] = ["regexp", entry.source, entry.flags];
+        } else if (entry instanceof Map) {
+            nodes[index] = ["map", [...entry].map(([key, item]) => [encode(key), encode(item)])];
+        } else if (entry instanceof Set) {
+            nodes[index] = ["set", [...entry].map(encode)];
+        } else if (entry instanceof ArrayBuffer) {
+            nodes[index] = ["buffer", bytesToBase64(new Uint8Array(entry))];
+        } else if (ArrayBuffer.isView(entry)) {
+            nodes[index] = ["view", entry.constructor.name, encode(entry.buffer),
+                entry.byteOffset, entry instanceof DataView ? entry.byteLength : entry.length];
+        } else if (entry instanceof Blob) {
+            const node = entry instanceof File
+                ? ["file", "", entry.type, entry.name, entry.lastModified]
+                : ["blob", "", entry.type];
+            nodes[index] = node;
+            pending.push(entry.arrayBuffer().then(buffer => {
+                node[1] = bytesToBase64(new Uint8Array(buffer));
+            }));
+        } else if (Object.prototype.toString.call(entry) === "[object Object]") {
+            nodes[index] = ["object", Object.entries(entry).map(([key, item]) => [key, encode(item)])];
+        } else {
+            throw new Error("This game stores values that WebGFA cannot back up.");
+        }
+
+        return ["ref", index];
+    }
+
+    const root = encode(value);
+    await Promise.all(pending);
+    return { root, nodes };
+}
+
+function decodeValue(input) {
+    if (!input || !Array.isArray(input.nodes) || !Object.hasOwn(input, "root")) throw invalidBackup();
+    const values = new Map();
+
+    function decode(entry) {
+        if (entry === null || ["string", "boolean"].includes(typeof entry) || Number.isFinite(entry)) return entry;
+        if (!Array.isArray(entry)) throw invalidBackup();
+        const [type, value] = entry;
+        if (type === "undefined") return undefined;
+        if (type === "bigint" && typeof value === "string") return BigInt(value);
+        if (type === "number" && ["NaN", "Infinity", "-Infinity", "-0"].includes(value)) return Number(value);
+        if (type !== "ref" || !Number.isInteger(value) || !Array.isArray(input.nodes[value])) throw invalidBackup();
+        if (values.has(value)) return values.get(value);
+
+        const [nodeType, first, second, third, fourth] = input.nodes[value];
+        let result;
+        switch (nodeType) {
+        case "object":
+        case "array": {
+            result = nodeType === "array" ? new Array(first) : {};
+            values.set(value, result);
+            for (const [key, item] of nodeType === "array" ? second : first) {
+                if (typeof key !== "string") throw invalidBackup();
+                Object.defineProperty(result, key, {
+                    value: decode(item), writable: true, enumerable: true, configurable: true,
+                });
+            }
+            return result;
+        }
+        case "map":
+            result = new Map();
+            values.set(value, result);
+            for (const [key, item] of first) result.set(decode(key), decode(item));
+            return result;
+        case "set":
+            result = new Set();
+            values.set(value, result);
+            for (const item of first) result.add(decode(item));
+            return result;
+        case "date":
+            result = new Date(decode(first));
+            break;
+        case "regexp":
+            result = new RegExp(first, second);
+            break;
+        case "buffer":
+            result = base64ToBytes(first).buffer;
+            break;
+        case "view": {
+            const View = viewTypes.get(first);
+            if (!View) throw invalidBackup();
+            const buffer = decode(second);
+            if (!(buffer instanceof ArrayBuffer)) throw invalidBackup();
+            result = new View(buffer, third, fourth);
+            break;
+        }
+        case "blob":
+            result = new Blob([base64ToBytes(first)], { type: second });
+            break;
+        case "file":
+            result = new File([base64ToBytes(first)], third, { type: second, lastModified: fourth });
+            break;
+        default:
+            throw invalidBackup();
+        }
+        values.set(value, result);
+        return result;
+    }
+
+    return decode(input.root);
+}
+
+function validKeyPath(path) {
+    return typeof path === "string" || (Array.isArray(path) && path.every(part => typeof part === "string"));
+}
+
+function readNamedEntries(entries, read) {
+    if (!Array.isArray(entries)) throw invalidBackup();
+    const names = new Set();
+    return entries.map(entry => {
+        if (!entry || typeof entry.name !== "string" || names.has(entry.name)) throw invalidBackup();
+        names.add(entry.name);
+        return read(entry);
+    });
+}
+
+export function readGameDatabases(input) {
+    if (input == null) return [];
+    if (!Array.isArray(input)) throw invalidBackup();
+    return readNamedEntries(input.filter(entry => typeof entry?.name !== "string" || isGameDatabase(entry.name)), database => {
+        if (!Number.isSafeInteger(database.version) || database.version < 1) throw invalidBackup();
+        const stores = readNamedEntries(database.stores, store => {
+            if ((store.keyPath !== null && !validKeyPath(store.keyPath))
+                || typeof store.autoIncrement !== "boolean" || !Array.isArray(store.records)) throw invalidBackup();
+            const indexes = readNamedEntries(store.indexes, index => {
+                if (!validKeyPath(index.keyPath) || typeof index.unique !== "boolean"
+                    || typeof index.multiEntry !== "boolean") throw invalidBackup();
+                const { name, keyPath, unique, multiEntry } = index;
+                return { name, keyPath, unique, multiEntry };
+            });
+            const records = store.records.map(record => {
+                if (!record?.key || !Array.isArray(record.key.nodes)
+                    || !record.value || !Array.isArray(record.value.nodes)) throw invalidBackup();
+                return { key: record.key, value: record.value };
+            });
+            const { name, keyPath, autoIncrement } = store;
+            return { name, keyPath, autoIncrement, indexes, records };
+        });
+        return { name: database.name, version: database.version, stores };
+    });
+}
+
+export function databaseItemCount(databases = []) {
+    return databases.reduce((total, database) => database.stores.reduce(
+        (count, store) => count + store.records.length, total,
+    ), 0);
+}
+
+function openDatabase(name, version, upgrade) {
+    return new Promise((resolve, reject) => {
+        const request = version === undefined ? indexedDB.open(name) : indexedDB.open(name, version);
+        let cancelled = false;
+        let failure;
+        request.onblocked = () => {
+            cancelled = true;
+            reject(new Error("Close other tabs running this game, then try again."));
+        };
+        request.onupgradeneeded = () => {
+            try {
+                if (cancelled || !upgrade) request.transaction.abort();
+                else upgrade(request.transaction, request.result);
+            } catch (error) {
+                failure = error;
+                request.transaction.abort();
+            }
+        };
+        request.onerror = () => reject(failure ?? request.error);
+        request.onsuccess = () => {
+            const database = request.result;
+            database.onversionchange = () => database.close();
+            if (cancelled) database.close();
+            else resolve(database);
+        };
+    });
+}
+
+function transactionDone(transaction) {
+    return new Promise((resolve, reject) => {
+        transaction.oncomplete = resolve;
+        transaction.onabort = () => reject(transaction.error ?? new Error("The IndexedDB transaction was aborted."));
+    });
+}
+
+function readStore(store) {
+    const { name, keyPath, autoIncrement } = store;
+    const indexes = [...store.indexNames].map(indexName => {
+        const index = store.index(indexName);
+        return { name: indexName, keyPath: index.keyPath, unique: index.unique, multiEntry: index.multiEntry };
+    });
+    const records = [];
+    const request = store.openCursor();
+    request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        records.push({ key: cursor.primaryKey, value: cursor.value });
+        cursor.continue();
+    };
+    return { name, keyPath, autoIncrement, indexes, records };
+}
+
+async function captureDatabase(name) {
+    const database = await openDatabase(name);
+    try {
+        const storeNames = [...database.objectStoreNames];
+        const stores = [];
+        if (storeNames.length) {
+            const transaction = database.transaction(storeNames, "readonly");
+            const done = transactionDone(transaction);
+            for (const storeName of storeNames) stores.push(readStore(transaction.objectStore(storeName)));
+            await done;
+        }
+        for (const store of stores) {
+            store.records = await Promise.all(store.records.map(async ({ key, value }) => ({
+                key: await encodeValue(key),
+                value: await encodeValue(value),
+            })));
+        }
+        return { name, version: database.version, stores };
+    } finally {
+        database.close();
+    }
+}
+
+export async function captureGameDatabases() {
+    if (typeof globalThis.indexedDB?.databases !== "function") {
+        throw new Error("This browser cannot list IndexedDB game saves.");
+    }
+    const databases = [];
+    for (const { name } of await indexedDB.databases()) {
+        if (typeof name === "string" && isGameDatabase(name)) databases.push(await captureDatabase(name));
+    }
+    return databases;
+}
+
+function sameKeyPath(first, second) {
+    return JSON.stringify(first) === JSON.stringify(second);
+}
+
+function writeStores(database, transaction, stores, canUpgrade) {
+    for (const saved of stores) {
+        const store = database.objectStoreNames.contains(saved.name)
+            ? transaction.objectStore(saved.name)
+            : canUpgrade ? database.createObjectStore(saved.name, saved) : null;
+        if (!store || !sameKeyPath(store.keyPath, saved.keyPath) || store.autoIncrement !== saved.autoIncrement) {
+            throw new Error("This game uses a different IndexedDB save format.");
+        }
+        for (const index of saved.indexes) {
+            if (!store.indexNames.contains(index.name) && canUpgrade) store.createIndex(index.name, index.keyPath, index);
+            if (!store.indexNames.contains(index.name)) throw new Error("An IndexedDB save index is missing.");
+            const existing = store.index(index.name);
+            if (!sameKeyPath(existing.keyPath, index.keyPath)
+                || existing.unique !== index.unique || existing.multiEntry !== index.multiEntry) {
+                throw new Error("This game uses a different IndexedDB save index.");
+            }
+        }
+        for (const { key, value } of saved.records) {
+            if (store.keyPath === null) {
+                store.put(value, key);
+            } else {
+                const request = store.put(value);
+                request.onsuccess = () => {
+                    if (indexedDB.cmp(request.result, key) !== 0) transaction.abort();
+                };
+            }
+        }
+    }
+}
+
+async function restoreDatabase({ name, version, stores }) {
+    let upgraded = false;
+    const upgrade = (transaction, database) => {
+        writeStores(database, transaction, stores, true);
+        upgraded = true;
+    };
+
+    let database;
+    try {
+        database = await openDatabase(name, version, upgrade);
+    } catch (error) {
+        if (error.name !== "VersionError") throw error;
+        database = await openDatabase(name);
+    }
+
+    try {
+        if (upgraded || !stores.length) return;
+        const transaction = database.transaction(stores.map(store => store.name), "readwrite");
+        const done = transactionDone(transaction);
+        try {
+            writeStores(database, transaction, stores, false);
+        } catch (error) {
+            transaction.abort();
+            await done.catch(() => {});
+            throw error;
+        }
+        await done;
+    } finally {
+        database.close();
+    }
+}
+
+export async function restoreGameDatabases(input) {
+    const databases = readGameDatabases(input).map(database => ({
+        ...database,
+        stores: database.stores.map(store => ({
+            ...store,
+            records: store.records.map(record => {
+                const key = decodeValue(record.key);
+                indexedDB.cmp(key, key);
+                return { key, value: decodeValue(record.value) };
+            }),
+        })),
+    }));
+    const completed = [];
+    for (const database of databases) {
+        try {
+            await restoreDatabase(database);
+            completed.push(database.name);
+        } catch (error) {
+            const detail = error.message || "The IndexedDB transaction failed.";
+            const progress = completed.length ? " Other game databases were already restored." : "";
+            throw new Error(`Couldn’t restore game database "${database.name}". ${detail}${progress}`, { cause: error });
+        }
+    }
+}

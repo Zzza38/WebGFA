@@ -1,7 +1,6 @@
 // Global variables
 let currentUser = null;
 let allUsers = [];
-let allMessages = [];
 let filteredUsers = [];
 
 // Initialize on page load
@@ -20,7 +19,6 @@ async function init() {
     setupTabs();
     setupModals();
     setupUserManagement();
-    setupMessageModeration();
     setupSystem();
 
     // Load initial data
@@ -69,7 +67,6 @@ function switchTab(tabName) {
     document.querySelector(`[data-tab="${tabName}"]`).classList.add('active');
 
     // Load data for the tab
-    if (tabName === 'messages') loadMessages();
     if (tabName === 'stats') loadGameStats();
 }
 
@@ -241,13 +238,9 @@ function attachUserTableListeners() {
 }
 
 function renderPermissionBadge(permissions) {
-    if (!permissions) return '<span class="badge badge-regular">Regular</span>';
-
-    const badges = [];
-    if (permissions.includes('admin')) badges.push('<span class="badge badge-admin">Admin</span>');
-    if (permissions.includes('prem')) badges.push('<span class="badge badge-prem">Premium</span>');
-
-    return badges.length > 0 ? badges.join(' ') : '<span class="badge badge-regular">Regular</span>';
+    return permissions?.includes('admin')
+        ? '<span class="badge badge-admin">Admin</span>'
+        : '<span class="badge badge-regular">Regular</span>';
 }
 
 async function createUser() {
@@ -285,7 +278,7 @@ function openEditUserModal(username) {
 
     document.getElementById('edit-username').value = username;
     document.getElementById('edit-username-display').textContent = username;
-    document.getElementById('edit-permissions').value = user.permissions;
+    document.getElementById('edit-permissions').value = user.permissions.includes('admin') ? 'admin' : '';
     document.getElementById('edit-password').value = '';
     document.getElementById('current-coins-display').textContent = user.coins;
 
@@ -394,117 +387,6 @@ async function deleteUser(username) {
     }
 }
 
-// ===== MESSAGE MODERATION =====
-
-function setupMessageModeration() {
-    document.getElementById('refresh-messages-btn').addEventListener('click', loadMessages);
-
-    document.getElementById('edit-message-form').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        await saveEditedMessage();
-    });
-}
-
-async function loadMessages() {
-    try {
-        const response = await fetch('/api/admin-get-all-messages');
-        if (!response.ok) throw new Error('Failed to load messages');
-
-        const data = await response.json();
-        allMessages = data.messages;
-        renderMessages(allMessages);
-    } catch (error) {
-        console.error('Error loading messages:', error);
-        showError('Failed to load messages');
-    }
-}
-
-function renderMessages(messages) {
-    const container = document.getElementById('messages-container');
-
-    if (messages.length === 0) {
-        container.innerHTML = '<p style="text-align: center; padding: 20px; color: #888;">No messages found</p>';
-        return;
-    }
-
-    container.innerHTML = messages.map(msg => `
-        <div class="message-card">
-            <div class="message-header">
-                <strong>${escapeHtml(msg.user)}</strong>
-                <span class="message-time">${formatDate(msg.timestamp)}</span>
-                ${msg.edited ? '<span class="badge badge-prem">Edited</span>' : ''}
-            </div>
-            <div class="message-content">${escapeHtml(msg.content)}</div>
-            <div class="message-actions">
-                <button class="small-btn" onclick="openEditMessageModal(${msg.id})">Edit</button>
-                <button class="danger-btn" onclick="deleteMessage(${msg.id})">Delete</button>
-            </div>
-        </div>
-    `).join('');
-}
-
-function openEditMessageModal(messageId) {
-    const message = allMessages.find(m => m.id === messageId);
-    if (!message) return;
-
-    document.getElementById('edit-message-id').value = messageId;
-    document.getElementById('edit-message-content').value = message.content;
-
-    openModal('edit-message-modal');
-}
-
-async function saveEditedMessage() {
-    const id = parseInt(document.getElementById('edit-message-id').value);
-    const content = document.getElementById('edit-message-content').value;
-
-    try {
-        const response = await fetch('/api/admin-edit-message', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id, content })
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.error || 'Failed to edit message');
-        }
-
-        closeModal('edit-message-modal');
-        await loadMessages();
-        showSuccess('Message updated successfully!');
-    } catch (error) {
-        console.error('Error editing message:', error);
-        showError(error.message);
-    }
-}
-
-async function deleteMessage(messageId) {
-    if (!confirm('Are you sure you want to delete this message?')) {
-        return;
-    }
-
-    try {
-        const response = await fetch('/api/admin-delete-message', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: messageId })
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.error || 'Failed to delete message');
-        }
-
-        await loadMessages();
-        showSuccess('Message deleted successfully!');
-    } catch (error) {
-        console.error('Error deleting message:', error);
-        showError(error.message);
-    }
-}
-
 // ===== GAME STATS =====
 
 async function loadGameStats() {
@@ -538,7 +420,7 @@ function renderGameStats(stats, lastUpdated) {
             <td>${game.allTime || 0}</td>
             <td>${game.monthly || 0}</td>
             <td>${game.weekly || 0}</td>
-            <td>${game.premium ? '<span class="badge badge-prem">Premium</span>' : '<span class="badge badge-regular">Free</span>'}</td>
+            <td>${window.WebGFA.formatPlaytime(game.playtimeMs)}</td>
         </tr>
     `).join('');
 }

@@ -1,0 +1,452 @@
+diff --git a/src/components/views/messages.tsx b/src/components/views/messages.tsx
+index 92da2c41..9fed7a38 100644
+--- a/src/components/views/messages.tsx
++++ b/src/components/views/messages.tsx
+@@ -10,7 +10,7 @@ import { parseMarkdown, plainText, type Block, type Inline } from '@/domain/mark
+ import { chatTime, daysBetween, formatDate, formatDateTime, formatTime, instantParts, pluralize } from '@/lib/format';
+ import { cn } from '@/lib/utils';
+ import { useIsMobile } from '@/hooks/use-mobile';
+-import type { AppState } from '../app-state';
++import type { ChatState as AppState } from '@/components/webgfa-chat-state';
+ import { AppealModal } from '../appeal';
+ import { FORMAT_HINT_KEY, FORMAT_HINT_TIMES, REACTION_NAMES, imageFilesFrom, liveQuote, mentionMatches, sendParts, outsideRestoresFocus, quoteName, quoteOf, reactionToggleLabel, reactionWhoLabel, reactorNames, selectionRect, swipeOffset, swipeProgress, swipeReplies } from '../chat-ui';
+ import { NotificationNudge, NotificationNudgeChip, useChatNotifications, type ChatNotifications } from '../chat-notifications';
+@@ -25,22 +25,15 @@ import { Toggle } from '../ui/toggle';
+ import { Button as MenuRow } from '../ui/button';
+ import { StaffBadge } from '../staff-badge';
+ import { STAFF_LABELS, STAFF_NOUNS, type StaffRank } from '@/domain/staff';
+-import { GLOBAL_TARGET, useChatInbox, useChatThread, useChatViewport, type ChatInboxRow, type ChatMessage, type ChatPause, type ChatTarget, type ChatThread, type GlobalSummary, type GroupInfo, type GroupSummary, type Outgoing, type Receipt, type SchoolSummary } from '../use-chat';
++import { GLOBAL_TARGET, useChatInbox, useChatThread, useChatViewport, type ChatInboxRow, type ChatMessage, type ChatPause, type ChatTarget, type ChatThread, type GlobalSummary, type GroupInfo, type GroupSummary, type Outgoing, type Receipt } from '../use-chat';
+ 
+ type OpenRow = Extract<ChatInboxRow, { state: 'open' }>;
+ type ClosedRow = Extract<ChatInboxRow, { state: 'closed' }>;
+ type Friend = OpenRow['peer'];
+-type Mode = 'peer' | 'group' | 'global' | 'school';
+-type RoomKind = 'global' | 'school';
+-
+-/**
+- * `#messages?room=global` opens the global chat (docs/CHAT.md §11), `?room=school` the member's school chat (§16),
+- * and `?group=<id>` a friend group (§12).
+- */
++type Mode = 'peer' | 'group' | 'global';
+ const GLOBAL_ROOM = 'global';
+ const SCHOOL_ROOM = 'school';
+ const GLOBAL_NAME = 'Global chat';
+-const SCHOOL_NAME = 'School chat';
+ const groupKey = (groupId: string) => `group:${groupId}`;
+ 
+ /** Gap after which a new run (and a time header) starts, even for the same sender. */
+@@ -79,11 +72,6 @@ function dayLabel(date: string, today: string): string {
+   return formatDate(date, { weekday: 'short' });
+ }
+ 
+-/** Task title from a message: markup dropped, whitespace collapsed, trimmed, first 120 characters. */
+-function taskTitle(body: string): string {
+-  return plainText(body).replace(/\s+/g, ' ').trim().slice(0, 120);
+-}
+-
+ function subscribePointer(callback: () => void) {
+   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
+   const query = window.matchMedia('(pointer: fine)');
+@@ -268,7 +256,7 @@ export function MessagesView({ state }: { state: AppState }) {
+   const withId = state.params.get('with');
+   const groupId = state.params.get('group');
+   const roomParam = state.params.get('room');
+-  const room: RoomKind | null = roomParam === GLOBAL_ROOM ? 'global' : roomParam === SCHOOL_ROOM ? 'school' : null;
++  const room = roomParam === GLOBAL_ROOM || roomParam === SCHOOL_ROOM ? GLOBAL_ROOM : null;
+   /** The open conversation's key: a friend's id, "group:<id>", "global", "school", or null for the list alone. */
+   const openKey = withId ?? (groupId ? groupKey(groupId) : room);
+   const phone = useIsMobile();
+@@ -372,9 +360,8 @@ export function MessagesView({ state }: { state: AppState }) {
+             onChange={onThreadChange} onClosed={onThreadClosed} onReportClosed={setReporting} onReopen={reopen} onLeave={backToList} />
+         : groupId
+           ? <GroupThread key={groupId} state={state} groupId={groupId} phone={phone} nudge={nudge} friends={friends} onChange={onThreadChange} onLeave={backToList} />
+-          // Keyed by school too: a school switch in another tab must start the room fresh, never merge two schools' pages.
+           : room
+-            ? <RoomThread key={room === 'school' ? `school:${state.context.school.id}` : room} kind={room} state={state} phone={phone} nudge={nudge} onChange={onThreadChange} />
++            ? <RoomThread state={state} phone={phone} nudge={nudge} onChange={onThreadChange} />
+             : <div className="hidden min-h-0 place-items-center rounded-3xl bg-card text-sm text-muted-foreground shadow-card ring-1 ring-foreground/[0.06] lg:grid">Pick a chat.</div>}
+     </div>
+     {reporting && <ReportModal state={state} name={reporting.displayName} target={{ kind: 'peer', userId: reporting.userId, mode: 'closed' }} onClose={() => setReporting(null)}
+@@ -409,11 +396,10 @@ function ChatList({ state, inbox, nudge, selected, onReport, onReopen, onNewGrou
+       </div>
+       <ul className="grid" aria-label="Groups">
+         <GlobalChatRow summary={data.global} state={state} selected={selected === GLOBAL_ROOM} />
+-        {data.school && <SchoolChatRow summary={data.school} state={state} selected={selected === SCHOOL_ROOM} />}
+         {data.groups.map((group) => <GroupChatRow key={group.id} group={group} state={state} selected={selected === groupKey(group.id)} />)}
+       </ul>
+     </section>}
+-    {data && data.rows.length === 0 && <EmptyState icon="users" title="No friends to message yet" action={<Button variant="primary" icon="users" onClick={() => state.navigate('people')}>Find friends</Button>}>Chats open once a schoolmate accepts your friend request.</EmptyState>}
++    {data && data.rows.length === 0 && <EmptyState icon="users" title="No friends to message yet" action={<Button variant="primary" icon="users" onClick={() => state.navigate('people')}>Find friends</Button>}>Chats open once someone accepts your friend request.</EmptyState>}
+     {recent.length > 0 && <section className="grid gap-1" aria-labelledby="chat-recent-title">
+       <h2 id="chat-recent-title" className={cn(SECTION_LABEL, 'px-2')}>Recent</h2>
+       <ul className="grid" aria-label="Chats">
+@@ -451,14 +437,7 @@ function previewText(row: OpenRow): string {
+ 
+ function globalPreview(summary: GlobalSummary): ReactNode {
+   const last = summary.lastMessage;
+-  if (!last) return 'Everyone on Quasar can post here';
+-  if (last.preview === null) return last.deletedBy === 'owner' ? `Removed by ${STAFF_NOUNS[last.moderatedBy ?? 'owner']}` : 'Message deleted';
+-  return senderPreview(last, last.preview);
+-}
+-
+-function schoolPreview(summary: SchoolSummary): ReactNode {
+-  const last = summary.lastMessage;
+-  if (!last) return `Everyone at ${summary.schoolName} can post here`;
++  if (!last) return 'Everyone on WebGFA can post here';
+   if (last.preview === null) return last.deletedBy === 'owner' ? `Removed by ${STAFF_NOUNS[last.moderatedBy ?? 'owner']}` : 'Message deleted';
+   return senderPreview(last, last.preview);
+ }
+@@ -512,20 +491,6 @@ function GlobalChatRow({ summary, state, selected }: { summary: GlobalSummary; s
+   </li>;
+ }
+ 
+-/** The member's school room's row, right under the global room's. */
+-function SchoolChatRow({ summary, state, selected }: { summary: SchoolSummary; state: AppState; selected: boolean }) {
+-  const id = useId();
+-  const mentioned = !!summary.mentioned;
+-  return <li className={ROW_ITEM}>
+-    <button type="button" data-chat-row={SCHOOL_ROOM} aria-label={`Open ${SCHOOL_NAME}, ${summary.schoolName}`} aria-describedby={describedBy(id, ['school', 'preview', summary.lastMessage && 'time', mentioned && 'mentioned', summary.unread > 0 && 'unread', summary.muted && 'muted'])} aria-current={selected ? 'true' : undefined}
+-      onClick={() => state.navigate('messages', { room: SCHOOL_ROOM })} className={ROW}>
+-      <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full bg-primary-soft text-primary-soft-foreground ring-1 ring-inset ring-primary/15"><Icon name="school" size={20} /></span>
+-      <RowBody id={id} name={SCHOOL_NAME} unread={summary.unread} muted={summary.muted} time={summary.lastMessage ? chatTime(summary.lastMessage.createdAt, state.timeZone, state.now) : null} preview={schoolPreview(summary)} mentioned={mentioned}
+-        extra={<span id={`${id}-school`} className="min-w-0 truncate text-[12px] text-muted-foreground">{summary.schoolName}</span>} />
+-    </button>
+-  </li>;
+-}
+-
+ function GroupChatRow({ group, state, selected }: { group: GroupSummary; state: AppState; selected: boolean }) {
+   const id = useId();
+   const mentioned = !!group.mentioned;
+@@ -728,7 +693,7 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
+ 
+     {modal?.kind === 'delete' && <ConfirmModal title="Delete for both of you?" description={`It disappears from this chat now. Support can still see it for ${CHAT.deletedTextDays} days if this chat is reported.`} confirm="Delete" online={state.online}
+       onClose={() => setModal(null)} onConfirm={async () => { await chat.deleteMessage(modal.messageId); setModal(null); }} />}
+-    {modal?.kind === 'block' && <ConfirmModal title={`Block ${name}?`} description={`You won’t see each other in People, their Global chat, school chat and group messages are hidden from you, and this chat closes.`} confirm="Block" online={state.online}
++    {modal?.kind === 'block' && <ConfirmModal title={`Block ${name}?`} description={`You won’t see each other in People, their Global chat and group messages are hidden from you, and this chat closes.`} confirm="Block" online={state.online}
+       onClose={() => setModal(null)} onConfirm={async () => {
+         await api.community.block.mutate({ accountId: state.context.user.id, userId, blocked: true });
+         setModal(null);
+@@ -918,20 +883,10 @@ function RenameGroupModal({ state, group, onClose, onRenamed }: { state: AppStat
+   </Modal>;
+ }
+ 
+-/* ---------- Room threads: the global chat and the school chat ---------- */
+-
+ type RoomModal = { kind: 'delete'; message: ChatMessage } | { kind: 'edit'; message: ChatMessage } | null;
+ 
+-/**
+- * A room: the global chat (§11) or the member's school chat (§16). No block, report or "closed" state for the global
+- * room: it is public, and the owner moderates it directly with Edit and Delete on any message, each with a reason
+- * everyone can read. The school room works the same for one school's members; it closes for someone who left the
+- * school. The header switches between the two rooms.
+- */
+-function RoomThread({ state, kind, phone, nudge, onChange }: { state: AppState; kind: RoomKind; phone: boolean; nudge: ChatNotifications; onChange: () => void }) {
+-  const schoolId = state.context.school.id;
+-  const target = useMemo<ChatTarget>(() => (kind === 'school' ? { kind: 'school', schoolId } : GLOBAL_TARGET), [kind, schoolId]);
+-  const chat = useChatThread(state, target, { onChange });
++function RoomThread({ state, phone, nudge, onChange }: { state: AppState; phone: boolean; nudge: ChatNotifications; onChange: () => void }) {
++  const chat = useChatThread(state, GLOBAL_TARGET, { onChange });
+   const [modal, setModal] = useState<RoomModal>(null);
+   const [actionError, setActionError] = useState('');
+   const [muting, setMuting] = useState(false);
+@@ -940,24 +895,12 @@ function RoomThread({ state, kind, phone, nudge, onChange }: { state: AppState;
+   /** Who "@" can offer in a room: the people who posted in the part of it this device has loaded. */
+   const people = useMemo(() => recentSenders(chat.messages, me), [chat.messages, me]);
+   const canModerate = chat.room?.canModerate ?? false;
+-  const schoolName = chat.school?.name ?? state.context.school.name;
+-  const name = kind === 'school' ? SCHOOL_NAME : GLOBAL_NAME;
+   // How the note under a message this viewer moderates names them ("Removed by a moderator").
+   const moderator = STAFF_NOUNS[chat.room?.moderator ?? 'owner'];
+   const back = <BackButton state={state} />;
+   const section = useThreadFocus(phone);
+-  const frame = (children: ReactNode) => <section ref={section} tabIndex={-1} aria-label={kind === 'school' ? `${SCHOOL_NAME}, ${schoolName}` : GLOBAL_NAME} className={FRAME}>{children}</section>;
+-  /** Both rooms side by side: the switch sits in the header, so the two chats read as one place. */
+-  const switcher = <Segmented size="sm" label="Room" value={kind} className="shrink-0" onChange={(next) => state.navigate('messages', { room: next === 'school' ? SCHOOL_ROOM : GLOBAL_ROOM })}
+-    options={[{ value: 'global', label: 'Global' }, { value: 'school', label: 'School' }]} />;
+-
+-  if (chat.status === 'closed') return frame(<>
+-    <div className="flex items-center gap-2 lg:px-4 lg:pt-3">{back}<strong className="truncate text-[15px] font-bold">{name}</strong><span className="ml-auto">{switcher}</span></div>
+-    <div className="grid gap-3 py-4 lg:px-4">
+-      <Callout tone="neutral" icon="school" role="status">You’re not in this school’s chat anymore. Each school’s chat is for the people at that school.</Callout>
+-    </div>
+-  </>);
+-  if (chat.status !== 'ready' || !chat.room) return frame(<ThreadLoading state={state} chat={chat} back={back} title={<><strong className="truncate text-[15px] font-bold">{name}</strong><span className="ml-auto">{switcher}</span></>} />);
++  const frame = (children: ReactNode) => <section ref={section} tabIndex={-1} aria-label={GLOBAL_NAME} className={FRAME}>{children}</section>;
++  if (chat.status !== 'ready' || !chat.room) return frame(<ThreadLoading state={state} chat={chat} back={back} title={<strong>{GLOBAL_NAME}</strong>} />);
+ 
+   const members = chat.room.members;
+   const toggleMute = async () => {
+@@ -965,37 +908,33 @@ function RoomThread({ state, kind, phone, nudge, onChange }: { state: AppState;
+     try { await chat.setMuted(!chat.muted); } catch (err) { setActionError(errorMessage(err)); } finally { setMuting(false); }
+   };
+   const mine = modal?.kind === 'delete' && modal.message.fromMe;
+-  const everyone = kind === 'school' ? `everyone at ${schoolName}` : 'everyone';
+ 
+   return frame(<>
+     <header className={HEADER}>
+       {back}
+-      <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft text-primary-soft-foreground ring-1 ring-inset ring-primary/15"><Icon name={kind === 'school' ? 'school' : 'users'} size={18} /></span>
++      <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft text-primary-soft-foreground ring-1 ring-inset ring-primary/15"><Icon name="users" size={18} /></span>
+       <div className="grid min-w-0 flex-1 gap-0.5">
+-        <strong className="truncate text-[16px] font-bold leading-tight">{kind === 'school' ? schoolName : GLOBAL_NAME}</strong>
++        <strong className="truncate text-[16px] font-bold leading-tight">{GLOBAL_NAME}</strong>
+         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+           <Chip tone="neutral" icon="users" className="min-h-5 px-2 text-[11px]">{members === 1 ? '1 member' : `${members} members`}</Chip>
+           {canModerate && <Chip tone="success" icon="checkCircle" className="min-h-5 px-2 text-[11px]">You moderate this room</Chip>}
+           {chat.reconnecting && <Hint role="status" title={liveTitle(chat.live)}>Reconnecting…</Hint>}
+         </div>
+       </div>
+-      <span className="max-sm:hidden">{switcher}</span>
+       <NotificationNudgeChip nudge={nudge} />
+       <IconButton label="Search messages" icon="search" className="rounded-full" aria-pressed={searching} disabled={!state.online} onClick={() => setSearching((current) => !current)} />
+       <IconButton label={chat.muted ? 'Unmute notifications' : 'Mute notifications'} icon={chat.muted ? 'bell' : 'bellOff'} className="rounded-full" aria-busy={muting || undefined} disabled={!state.online || muting} onClick={() => void toggleMute()} />
+     </header>
+-    {/* Narrow phones have no room for the switch in the header row, so it gets its own line under it. */}
+-    <div className={cn(BAR, 'flex justify-center border-b border-foreground/[0.07] py-1.5 sm:hidden')}>{switcher}</div>
+     {actionError && <div className="grid gap-2 pt-3 lg:px-4"><Callout tone="danger" icon="alert" role="alert">{actionError}</Callout></div>}
+-    <MessageLog state={state} chat={chat} name={kind === 'school' ? schoolName : 'everyone'} mode={kind} canModerate={canModerate} searching={searching} onSearchClose={() => setSearching(false)}
++    <MessageLog state={state} chat={chat} name="everyone" mode="global" canModerate={canModerate} searching={searching} onSearchClose={() => setSearching(false)}
+       onDelete={(message) => setModal({ kind: 'delete', message })} onEdit={(message) => setModal({ kind: 'edit', message })} />
+     <ComposerNudge nudge={nudge} />
+     {chat.pause
+       ? <PausedComposer pause={chat.pause} state={state} onAppealed={() => { chat.pollNow(); onChange(); }} />
+-      : <Composer key={kind} chat={chat} name={everyone} online={state.online} filtered people={people} />}
++      : <Composer chat={chat} name="everyone" online={state.online} filtered people={people} />}
+ 
+     {modal?.kind === 'delete' && (mine
+-      ? <ConfirmModal title="Delete for everyone?" description={`It disappears from the ${kind === 'school' ? 'school' : 'global'} chat now.`} confirm="Delete" online={state.online}
++      ? <ConfirmModal title="Delete for everyone?" description="It disappears from Global chat now." confirm="Delete" online={state.online}
+           onClose={() => setModal(null)} onConfirm={async () => { await chat.deleteMessage(modal.message.id); setModal(null); }} />
+       : <ReasonModal title={`Remove ${senderName(modal.message)}’s message?`} description={`Everyone sees “Removed by ${moderator}” and your reason in its place.`} confirm="Remove" online={state.online}
+           onClose={() => setModal(null)} onConfirm={async (reason) => { await chat.deleteMessage(modal.message.id, reason); setModal(null); }} />)}
+@@ -1056,7 +995,6 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+   const [quiet, setQuiet] = useState(false);
+   const [jump, setJump] = useState(false);
+   const [openActions, setOpenActions] = useState<number | null>(null);
+-  const [added, setAdded] = useState<Record<number, 'saving' | 'added' | string>>({});
+   const [copied, setCopied] = useState<number | null>(null);
+   const [earlierError, setEarlierError] = useState('');
+   /** The bubble a quote tap just scrolled to; its ring pulses for a moment. */
+@@ -1182,16 +1120,6 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+     try { await chat.loadEarlier(); } catch (err) { setEarlierError(errorMessage(err)); settleEarlier(); }
+   };
+ 
+-  const addTask = async (message: ChatMessage) => {
+-    if (!message.body) return;
+-    setAdded((current) => ({ ...current, [message.seq]: 'saving' }));
+-    try {
+-      await state.saveTask(crypto.randomUUID(), { title: taskTitle(censorSlurs(message.body)), dueDate: null, dueTime: null, classId: null, notes: '', completed: false });
+-      setAdded((current) => ({ ...current, [message.seq]: 'added' }));
+-    } catch (err) {
+-      setAdded((current) => ({ ...current, [message.seq]: errorMessage(err) }));
+-    }
+-  };
+   /** The message as shown (markup dropped, slurs censored) goes to the clipboard; "Copied." shows for a moment. */
+   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+   useEffect(() => () => clearTimeout(copyTimer.current), []);
+@@ -1237,7 +1165,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+     && withinEditWindow(message.createdAt, Date.now()) && !(message.editedAt && !message.editedBySender);
+ 
+   const empty = messages.length === 0 && outgoing.length === 0;
+-  const logLabel = mode === 'global' ? 'Global chat messages' : mode === 'school' ? `School chat messages, ${name}` : mode === 'group' ? `Messages in ${name}` : `Messages with ${name}`;
++  const logLabel = mode === 'global' ? 'Global chat messages' : mode === 'group' ? `Messages in ${name}` : `Messages with ${name}`;
+   return <div className="chat-wallpaper relative flex min-h-0 flex-1 flex-col">
+     {searching && <SearchPanel chat={chat} state={state} onClose={() => onSearchClose?.()} onPick={(seq) => jumpTo(seq, SEARCH_JUMP_PAGES)} />}
+     {/* The side padding leaves room for the bubble tails, which hang 8 px past their bubble. */}
+@@ -1250,9 +1178,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+       {empty && <div className="grid justify-items-center gap-2 px-4 py-10 text-center">
+         <p className="text-[15px] font-bold">No messages yet.</p>
+         {mode === 'global'
+-          ? <Hint className="max-w-[40ch] text-[13px]">Everyone on Quasar can read and post here. Swearing is fine; slurs get censored. Moderators can edit or remove any message.</Hint>
+-          : mode === 'school'
+-            ? <Hint className="max-w-[40ch] text-[13px]">Everyone at {name} can read and post here, and nobody from other schools. Swearing is fine; slurs get censored. Moderators can edit or remove any message.</Hint>
++          ? <Hint className="max-w-[40ch] text-[13px]">Everyone on WebGFA can read and post here. Swearing is fine; slurs get censored. Moderators can edit or remove any message.</Hint>
+           : mode === 'group'
+             ? <Hint className="max-w-[40ch] text-[13px]">Only the people in {name} can read this. New members see messages from when they joined. Support sees messages only if someone reports them.</Hint>
+             : <Hint className="max-w-[40ch] text-[13px]">Only you and {name} can read this chat. Support sees messages only if one of you reports them.</Hint>}
+@@ -1268,7 +1194,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+             staff={staff} key={item.key} message={message} date={item.date} time={item.time} startsRun={item.startsRun} endsRun={item.endsRun} showName={item.showName || (!!staff && item.startsRun)} status={status} online={state.online} mode={mode} canModerate={canModerate}
+             fresh={mountedNewest.current !== null && message.seq > mountedNewest.current && !message.fromMe}
+             open={openActions === message.seq} onOpenChange={(next) => setOpenActions((current) => (next ? message.seq : current === message.seq ? null : current))}
+-            added={added[message.seq]} copied={copied === message.seq} onAddTask={() => void addTask(message)} onCopy={() => void copy(message)} onDelete={() => onDelete(message)} onEdit={onEdit && (() => onEdit(message))} onReport={onReport && (() => onReport(message.seq))}
++            copied={copied === message.seq} onCopy={() => void copy(message)} onDelete={() => onDelete(message)} onEdit={onEdit && (() => onEdit(message))} onReport={onReport && (() => onReport(message.seq))}
+             onEditOwn={canEditOwn(message) ? () => chat.setEditing({ id: message.id, seq: message.seq, body: message.body ?? '', hasImage: !!message.image }) : undefined} editing={chat.editing?.seq === message.seq}
+             highlighted={highlight === message.seq} canReact={canReact} reactError={reactError?.seq === message.seq ? reactError.text : ''} onReact={(emoji) => void react(message.seq, emoji)} onReply={canReact ? () => reply(message) : undefined} onJump={(target) => void jumpTo(target)} receipts={receipts} />;
+         })}
+@@ -1439,13 +1365,13 @@ function QuoteCard({ reply, mine, onClick }: { reply: MessageReply; mine: boolea
+  * message", "Edit message", "Delete message" / "Remove message"), plus "Reply to message" and "Copy". They are menu
+  * rows, so unlike page buttons they carry no outline.
+  */
+-function MessageActionSheet({ mine, online, canModerate, canReact, reacted, added, hasText = true, onReact, onReply, onAddTask, onCopy, onDelete, onEdit, onEditOwn, onReport }: {
+-  mine: boolean; online: boolean; canModerate: boolean; canReact: boolean; reacted: Reaction | null; added: 'saving' | 'added' | string | undefined;
++function MessageActionSheet({ mine, online, canModerate, canReact, reacted, hasText = true, onReact, onReply, onCopy, onDelete, onEdit, onEditOwn, onReport }: {
++  mine: boolean; online: boolean; canModerate: boolean; canReact: boolean; reacted: Reaction | null;
+   /** False for a photo with no caption: "Add as task" and "Copy" have nothing to work on, so they are left out. */
+   hasText?: boolean;
+   /** A "More reactions" button opens the rest of REACTIONS under the strip. */
+   /** `onEditOwn` is the sender rewriting their own message in the composer; `onEdit` is a room moderator's edit, with a reason. */
+-  onReact: (emoji: Reaction) => void; onReply?: () => void; onAddTask: () => void; onCopy: () => void; onDelete: () => void; onEdit?: () => void; onEditOwn?: () => void; onReport?: () => void;
++  onReact: (emoji: Reaction) => void; onReply?: () => void; onCopy: () => void; onDelete: () => void; onEdit?: () => void; onEditOwn?: () => void; onReport?: () => void;
+ }) {
+   const removeLabel = mine ? 'Delete message' : 'Remove message';
+   const row = 'h-10 w-full justify-start gap-2.5 rounded-xl px-2.5 text-[14px] font-medium hover:bg-muted [&_svg]:text-muted-foreground';
+@@ -1463,7 +1389,6 @@ function MessageActionSheet({ mine, online, canModerate, canReact, reacted, adde
+     </div>
+     <div className="grid">
+       {onReply && <MenuRow variant="ghost" className={row} aria-label="Reply to message" onClick={onReply}><Icon name="reply" />Reply</MenuRow>}
+-      {!mine && hasText && <MenuRow variant="ghost" className={row} disabled={added === 'saving'} onClick={onAddTask}>{added === 'saving' ? <Spinner /> : <Icon name="tasks" />}Add as task</MenuRow>}
+       {hasText && <MenuRow variant="ghost" className={row} onClick={onCopy}><Icon name="copy" />Copy</MenuRow>}
+       {onEditOwn
+         ? <MenuRow variant="ghost" className={row} aria-label="Edit message" disabled={!online} onClick={onEditOwn}><Icon name="edit" />Edit</MenuRow>
+@@ -1527,9 +1452,9 @@ function ReaderList({ seq, receipts }: { seq: number; receipts: Receipt[] }) {
+   </div>;
+ }
+ 
+-function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showName, status, online, mode, canModerate, fresh, open, onOpenChange, added, copied, onAddTask, onCopy, onDelete, onEdit, onEditOwn, editing = false, onReport, highlighted, canReact, reactError, onReact, onReply, onJump, receipts }: {
++function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showName, status, online, mode, canModerate, fresh, open, onOpenChange, copied, onCopy, onDelete, onEdit, onEditOwn, editing = false, onReport, highlighted, canReact, reactError, onReact, onReply, onJump, receipts }: {
+   message: ChatMessage; sender: string; staff?: StaffRank | null; date: string; time: string; startsRun: boolean; endsRun: boolean; showName: boolean; status: ReturnType<typeof receiptStatus>; online: boolean; mode: Mode; canModerate: boolean; fresh: boolean;
+-  open: boolean; onOpenChange: (open: boolean) => void; added: 'saving' | 'added' | string | undefined; copied: boolean; onAddTask: () => void; onCopy: () => void; onDelete: () => void; onEdit?: () => void; onReport?: () => void;
++  open: boolean; onOpenChange: (open: boolean) => void; copied: boolean; onCopy: () => void; onDelete: () => void; onEdit?: () => void; onReport?: () => void;
+   /** The sender may still rewrite this message (`onEditOwn`), and the composer is rewriting it right now (`editing`). */
+   onEditOwn?: () => void; editing?: boolean;
+   highlighted: boolean; canReact: boolean; reactError: string; onReact: (emoji: Reaction) => void; onReply?: () => void; onJump: (seq: number) => void; receipts: Receipt[];
+@@ -1630,7 +1555,6 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+   const label = mode !== 'peer' && !mine ? `${name}: ` : '';
+   const by = moderation(message).by;
+   const editNote = edited ? (own ? 'Edited' : reason ? `Edited by ${by}: ${reason}` : `Edited by ${by}`) : '';
+-  const addError = !mine && added && added !== 'added' && added !== 'saving' ? added : '';
+   /** The time a tap shows on any of the viewer's messages comes with who has read that one, not only the newest. */
+   const eligible = receiptsFor(message.createdAt, receipts);
+   const receipt = status ?? (stamp && mine && !removed && (mode === 'peer' || mode === 'group') && eligible.length ? receiptStatus(message.seq, eligible, mode === 'group') : null);
+@@ -1642,7 +1566,7 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+   /** The pill that opened the list, which gets focus back when it closes. */
+   const opener = useRef<HTMLButtonElement | null>(null);
+   const reactors: MessageReactor[] = message.reactors ?? [];
+-  const caption = stamp || editNote || before || receipt || added === 'added' || addError || copied || reactError;
++  const caption = stamp || editNote || before || receipt || copied || reactError;
+   const reacted_ = message.reactions.length > 0;
+   return <li data-seq={message.seq} data-highlighted={highlighted || undefined} className={cn('group/msg flex', mine ? 'justify-end' : 'justify-start', startsRun ? 'mt-2.5' : 'mt-0.5', reacted_ && 'pb-3', fresh && 'chat-bubble-in')}>
+     {/* In a room or group, the sender's picture sits beside the last bubble of their run; the others keep the space. */}
+@@ -1711,9 +1635,9 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+               if (closeFocus.current === 'trigger') trigger.current?.focus({ preventScroll: true });
+               closeFocus.current = null;
+             }}>
+-            <MessageActionSheet mine={mine} online={online} canModerate={canModerate} canReact={canReact} reacted={reacted} added={added} hasText={!!message.body} onEditOwn={onEditOwn && pick(onEditOwn, 'elsewhere')}
++            <MessageActionSheet mine={mine} online={online} canModerate={canModerate} canReact={canReact} reacted={reacted} hasText={!!message.body} onEditOwn={onEditOwn && pick(onEditOwn, 'elsewhere')}
+               onReact={(emoji) => pick(() => onReact(emoji))()} onReply={onReply && pick(onReply, 'elsewhere')}
+-              onAddTask={pick(onAddTask)} onCopy={pick(onCopy)} onDelete={pick(onDelete, 'elsewhere')} onEdit={onEdit && pick(onEdit, 'elsewhere')} onReport={onReport && pick(onReport, 'elsewhere')} />
++              onCopy={pick(onCopy)} onDelete={pick(onDelete, 'elsewhere')} onEdit={onEdit && pick(onEdit, 'elsewhere')} onReport={onReport && pick(onReport, 'elsewhere')} />
+           </PopoverContent>
+         </Popover>}
+       {caption && <span className={cn('flex flex-wrap items-center gap-1 px-1.5 text-[12px] text-muted-foreground', reacted_ ? 'mt-2.5' : 'mt-0.5', mine && 'justify-end text-right')}>
+@@ -1736,8 +1660,6 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+             </PopoverContent>
+           </Popover>
+           : <><Icon name={receipt.icon} size={13} className={receipt.read ? 'text-primary' : undefined} /><span className={cn(receipt.read && 'font-semibold text-primary')}>{receipt.label}</span></>)}
+-        {added === 'added' && <span role="status" className="text-success">Added to Tasks.</span>}
+-        {addError && <span role="alert" className="text-destructive">{addError}</span>}
+         {reactError && <span role="alert" className="text-destructive">{reactError}</span>}
+         {copied && <span role="status">Copied.</span>}
+       </span>}
+diff --git a/src/components/use-chat.ts b/src/components/use-chat.ts
+index 11400bd..d8abd0f 100644
+--- a/src/components/use-chat.ts
++++ b/src/components/use-chat.ts
+@@ -10,7 +10,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+ import { api, errorMessage, isTransportFailure, isUnauthorized, type RouterOutput } from '@/client/api';
+ import { CHAT, type MessageReply, type Reaction, type SearchHit } from '@/domain/chat';
+ import { connectChatEvents, type ChatEvent } from '@/client/chat-events';
+-import type { AppState } from './app-state';
++import type { ChatState as AppState } from '@/components/webgfa-chat-state';
+ 
+ type ChatRouter = RouterOutput['chat'];
+ type GlobalRouter = RouterOutput['global'];
+diff --git a/src/components/chat-notifications.tsx b/src/components/chat-notifications.tsx
+index 04837b4..a1722cd 100644
+--- a/src/components/chat-notifications.tsx
++++ b/src/components/chat-notifications.tsx
+@@ -61,7 +61,7 @@ export function useChatNotifications(accountId: string, online: boolean, chatPus
+     setConfig(null); setEnrolled(null); setError('');
+     if (supported) setPermission(Notification.permission);
+     if (!online) return;
+-    void loadPushSettings(accountId, pushServer, supported ? () => navigator.serviceWorker.register('/sw.js') : null, (next) => { if (alive) setConfig(next); })
++    void loadPushSettings(accountId, pushServer, supported ? () => navigator.serviceWorker.register('/tools/messages/sw.js', { scope: '/tools/messages/' }) : null, (next) => { if (alive) setConfig(next); })
+       .then((endpoint) => { if (alive && endpoint !== undefined) { rememberEnrollment(pushStorageKey(accountId), endpoint); setEnrolled(endpoint !== null); } })
+       .catch(() => { if (alive) setEnrolled(false); });
+     return () => { alive = false; };
+@@ -103,7 +103,7 @@ export type ChatNotifications = ReturnType<typeof useChatNotifications>;
+ 
+ const TITLE = 'You’ll miss replies';
+ const BODY = 'Message notifications are off on this device.';
+-const INSTALL = 'On iPhone, open Quasar in Safari, tap Share, then Add to Home Screen, and turn notifications on from the installed app.';
++const INSTALL = 'On iPhone, open WebGFA in Safari, tap Share, then Add to Home Screen, and turn notifications on from the installed app.';
+ 
+ /**
+  * The banner. `compact` is the one-line version above a thread's composer. The action is "Turn on", or "How to allow"
+@@ -121,7 +121,7 @@ export function NotificationNudge({ nudge, compact = false }: { nudge: ChatNotif
+   return <>
+     {compact
+       ? <div role="status" className="flex items-center gap-2 rounded-xl bg-muted/70 py-1.5 pr-1.5 pl-3 text-[13px] ring-1 ring-inset ring-foreground/[0.05]">
+-        <span className="min-w-0 flex-1 truncate"><strong className="font-semibold">{TITLE}.</strong> <span className="text-muted-foreground max-sm:hidden">{reason === 'unsupported' ? 'Install Quasar from Share › Add to Home Screen to get them.' : BODY}</span></span>
++        <span className="min-w-0 flex-1 truncate"><strong className="font-semibold">{TITLE}.</strong> <span className="text-muted-foreground max-sm:hidden">{reason === 'unsupported' ? 'Install WebGFA from Share › Add to Home Screen to get them.' : BODY}</span></span>
+         <span className="flex shrink-0 gap-1.5">{action}{notNow}</span>
+         {nudge.error && <Hint tone="danger" role="alert" className="basis-full">{nudge.error}</Hint>}
+       </div>
+@@ -129,10 +129,10 @@ export function NotificationNudge({ nudge, compact = false }: { nudge: ChatNotif
+         {reason === 'unsupported' ? INSTALL : BODY}
+         {nudge.error && <Hint tone="danger" role="alert" className="mt-1">{nudge.error}</Hint>}
+       </Callout>}
+-    {howTo && <Modal open onClose={() => setHowTo(false)} title="Allow notifications again" description="This browser has notifications for Quasar blocked. Allowing them is a browser setting, not something Quasar can change."
++    {howTo && <Modal open onClose={() => setHowTo(false)} title="Allow notifications again" description="This browser has notifications for WebGFA blocked. Allowing them is a browser setting, not something WebGFA can change."
+       footer={<><Spacer /><Button variant="primary" onClick={() => setHowTo(false)}>Done</Button></>}>
+       <div className="grid gap-3 text-sm">
+-        <p><strong className="font-semibold">iPhone or iPad (installed app).</strong> Open Settings, scroll to Quasar, tap Notifications and turn on Allow Notifications.</p>
++        <p><strong className="font-semibold">iPhone or iPad (installed app).</strong> Open Settings, scroll to WebGFA, tap Notifications and turn on Allow Notifications.</p>
+         <p><strong className="font-semibold">Safari on a Mac.</strong> Safari menu › Settings › Websites › Notifications, find this site and choose Allow.</p>
+         <p><strong className="font-semibold">Chrome or Edge.</strong> Tap the lock or tune icon next to the address, open Site settings or Permissions, and set Notifications to Allow. On Android, also check Settings › Apps › Chrome › Notifications.</p>
+         <p className="text-muted-foreground">Then come back here and tap Turn on.</p>
+diff --git a/src/components/notification-settings.tsx b/src/components/notification-settings.tsx
+index 128be4f..0c93155 100644
+--- a/src/components/notification-settings.tsx
++++ b/src/components/notification-settings.tsx
+@@ -75,7 +75,7 @@ export function rememberEnrollment(key: string, endpoint: string | null, storage
+  * the status answer, which would then overwrite what the click just enrolled.
+  */
+ export function reminderPanel({ supported, online, permission, config, checking, enabled }: { supported: boolean; online: boolean; permission: NotificationPermission; config: PushConfig | null; checking: boolean; enabled: boolean }): { description: string; disabled: boolean } {
+-  const description = !supported ? 'Browser reminders are unavailable here. On iPhone or iPad, add Quasar to your Home Screen and open it there.'
++  const description = !supported ? 'Browser reminders are unavailable here. On iPhone or iPad, add WebGFA to your Home Screen and open it there.'
+     : !online ? 'Connect to the internet to manage browser reminders.'
+     : permission === 'denied' ? 'Notifications are blocked. Allow them in your browser’s site settings, then reopen this menu.'
+     : !config || checking ? 'Checking browser reminders…'
+@@ -117,7 +117,7 @@ export async function enablePush(accountId: string, publicKey: string): Promise<
+ // Registration normally happened at sign-in for offline use; registering again
+ // is a no-op. Waiting on `ready` alone can hang forever if activation fails.
+ async function readyRegistration(): Promise<ServiceWorkerRegistration> {
+-  const registration = await navigator.serviceWorker.register('/sw.js');
++  const registration = await navigator.serviceWorker.register('/tools/messages/sw.js', { scope: '/tools/messages/' });
+   if (registration.active) return registration;
+   return new Promise((resolve, reject) => {
+     const timer = setTimeout(() => reject(new Error('Reminder setup did not finish. Reload and try again.')), 15_000);
+@@ -149,7 +149,7 @@ export function NotificationSettings({ accountId, online, chatPush, onChatPush }
+     if (supported) setPermission(Notification.permission);
+     if (!online) return;
+     // The server config is account-wide (it drives the chat switch), so it loads even where this browser cannot push.
+-    void loadPushSettings(accountId, pushServer, supported ? () => navigator.serviceWorker.register('/sw.js') : null, config => { if (alive) setConfig(config); })
++    void loadPushSettings(accountId, pushServer, supported ? () => navigator.serviceWorker.register('/tools/messages/sw.js', { scope: '/tools/messages/' }) : null, config => { if (alive) setConfig(config); })
+       .then(endpoint => {
+         if (!alive || endpoint === undefined) return;
+         rememberEnrollment(storageKey, endpoint);
+diff --git a/src/client/api.ts b/src/client/api.ts
+index f0e8249..e2d1be8 100644
+--- a/src/client/api.ts
++++ b/src/client/api.ts
+@@ -46,7 +46,7 @@ export const api = createTRPCClient<AppRouter>({
+   })],
+ });
+ 
+-export const UNREACHABLE_MESSAGE = "Can't reach Quasar. Check your connection and try again. Nothing you typed was lost.";
++export const UNREACHABLE_MESSAGE = "Can't reach WebGFA. Check your connection and try again. Nothing you typed was lost.";
+ export const INVALID_INPUT_MESSAGE = "Some of this doesn't look right. Check the fields and try again.";
+ const GENERIC_MESSAGE = 'Something went wrong. Please try again.';
+ const FETCH_FAILURE = /failed to fetch|fetch failed|networkerror|network request|load failed/i;

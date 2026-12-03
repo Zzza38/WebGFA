@@ -2,58 +2,92 @@
 <html lang="en">
 
 <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="/favicon.ico">
   <title>Settings</title>
-  <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@simonwep/pickr/dist/themes/classic.min.css" />
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
+  <script src="/assets/js/site.js"></script>
   <script src="main.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@simonwep/pickr"></script>
-  <h1>Settings</h1>
-  <div id="container">
-    <div class="setting">
-      <h2>Customization</h2>
-      <p>Customize the appearance of the game navigation page.</p>
-      <button class="customization game-link" id="cus-toggleMenu">Open Customization Menu</button>
-      <div class="customization" id="cus-menu" style="display: none;">
-        <div class="color-picker-container">
-          <label>Buttons:</label>
-          <div class="color-picker" id="cus-mainColor"></div>
-        </div>
-        <div class="color-picker-container">
-          <label>Text:</label>
-          <div class="color-picker" id="cus-mainTextColor"></div>
-        </div>
-        <div class="color-picker-container">
-          <label>Button Text:</label>
-          <div class="color-picker" id="cus-buttonTextColor"></div>
-        </div>
-        <div class="color-picker-container">
-          <label>Background:</label>
-          <div class="color-picker" id="cus-bgColor"></div>
-        </div>
-        <button class="game-link" id="cus-resetDefault">Reset to Default Colors</button>
-      </div>
+
+  <header class="wg-masthead">
+    <div class="wg-shell wg-masthead__inner">
+      <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+      <nav class="wg-nav" aria-label="Site">
+        <a href="/">Catalog</a>
+        <a href="/settings/" aria-current="page">Settings</a>
+        <a href="/changeLog/">Change Log</a>
+        <a href="/login/">Login</a>
+        <a href="/account/">Account</a>
+      </nav>
     </div>
-    <div class="setting">
-      <h2>Cloaking</h2>
-      <p>Customize the appearance of the 'about:blank' tab.</p>
-      <div class="custom-select-wrapper">
-        <div class="custom-select">
-          <div class="custom-select-trigger">
-            <span>Select Cloak</span>
-            <div class="arrow"></div>
+  </header>
+
+  <main class="wg-shell wg-page wg-page--narrow">
+    <div class="wg-heading wg-rise">
+      <h1 class="wg-title">Settings</h1>
+      <p class="wg-lede">Saved in this browser only. Clearing site data resets everything here.</p>
+    </div>
+
+    <div id="container">
+      <section class="setting wg-panel wg-rise" style="--i: 1">
+        <span class="wg-panel__tag">Look</span>
+        <h2>Customization</h2>
+        <p>Sets the colors of every WebGFA page in this browser. Buttons also colors links and highlights.</p>
+        <div class="wg-actions">
+          <button class="customization game-link wg-btn--ghost" id="cus-toggleMenu" type="button">Open Customization Menu</button>
+        </div>
+        <div class="customization" id="cus-menu" style="display: none;">
+          <div class="color-grid">
+            <div class="color-picker-container">
+              <label>Buttons</label>
+              <div class="color-picker" id="cus-mainColor"></div>
+            </div>
+            <div class="color-picker-container">
+              <label>Text</label>
+              <div class="color-picker" id="cus-mainTextColor"></div>
+            </div>
+            <div class="color-picker-container">
+              <label>Button text</label>
+              <div class="color-picker" id="cus-buttonTextColor"></div>
+            </div>
+            <div class="color-picker-container">
+              <label>Background</label>
+              <div class="color-picker" id="cus-bgColor"></div>
+            </div>
           </div>
-          <div class="custom-options">
-            <!-- Options will be dynamically added here -->
+          <button class="game-link wg-btn--ghost" id="cus-resetDefault" type="button">Reset to Default Colors</button>
+        </div>
+      </section>
+
+      <section class="setting wg-panel wg-rise" id="about-blank" style="--i: 2">
+        <span class="wg-panel__tag">about:blank</span>
+        <h2 id="cloak-label">Cloaking</h2>
+        <p>Choose a preset to update the About Blank tab title and icon.</p>
+        <div class="cloak-row">
+          <div class="custom-select-wrapper">
+            <div class="custom-select">
+              <button class="custom-select-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="cloak-options" aria-labelledby="cloak-label cloak-value">
+                <img class="cloak-icon" alt="" hidden>
+                <span id="cloak-value">Select preset</span>
+                <span class="arrow" aria-hidden="true"></span>
+              </button>
+              <div class="custom-options" id="cloak-options" role="listbox" aria-labelledby="cloak-label">
+                <!-- Options will be dynamically added here -->
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-      <button class="game-link" id="cloak-setCloak">Set Cloak</button>
+        <p class="cloak-status" id="cloak-status" role="status"></p>
+      </section>
     </div>
-  </div>
+  </main>
 </body>
 
 </html>

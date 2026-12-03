@@ -1,22 +1,87 @@
- /* Basic styling */
-@import url('https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;700&display=swap');
-        body {
-             font-family: 'Ubuntu', sans-serif;
-            text-align: center;
-            background-color: #000; /* Set background color to black */
-            color: #FFF;
-            margin: 0;
-            padding: 0;
-        }
-        button {
-            display: inline-block;
-            margin: 10px;
-            padding: 10px 20px;
-            background-color: #007bff;
-            color: #fff;
-            text-decoration: none;
-            border-radius: 5px;
-            transition: outline 0.3s; /* Add transition for smoother hover effect */
-        }
-       
-        
+.backup-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.backup-grid .backup-card {
+    display: grid;
+    align-content: start;
+    grid-template-rows: auto auto 1fr auto;
+    gap: 10px;
+    margin: 0;
+}
+
+.backup-card h2 {
+    margin: 0;
+    font-size: clamp(18px, 2.7vw, 22px);
+}
+
+.backup-card > .backup-value {
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 670;
+}
+
+.backup-detail,
+.backup-feedback,
+.backup-dialog form > p {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--ink-2);
+}
+
+.backup-card .wg-btn {
+    justify-self: start;
+    margin-top: 8px;
+}
+
+.backup-feedback {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 20px;
+}
+
+.backup-feedback [hidden] {
+    display: none;
+}
+
+.backup-error {
+    color: var(--danger);
+}
+
+.backup-dialog {
+    max-width: min(440px, calc(100vw - 32px));
+    color: var(--ink);
+    box-shadow: var(--shadow);
+}
+
+.backup-dialog::backdrop {
+    background: rgb(0 0 0 / .7);
+}
+
+.backup-dialog form {
+    display: grid;
+    gap: 12px;
+}
+
+.backup-dialog form > h2 {
+    font-size: 22px;
+    line-height: 1.2;
+}
+
+.dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+@media (max-width: 570px) {
+    .backup-grid {
+        grid-template-columns: 1fr;
+    }
+}

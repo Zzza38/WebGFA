@@ -1,0 +1,59 @@
+import { getTasteVisit } from "./taste-visit.js";
+
+const frameName = "webgfa-page";
+
+function openAboutBlank() {
+    if (window !== window.top || navigator.userAgent.includes("Firefox")) return;
+
+    const popup = window.open("about:blank", "_blank");
+    if (!popup || popup.closed) return;
+
+    const doc = popup.document;
+    doc.documentElement.lang = "en";
+    doc.title = window.WebGFA?.filterSafe?.(localStorage.getItem("nameAB") ?? "WеbGFА") ?? "WеbGFА";
+
+    const viewport = doc.createElement("meta");
+    viewport.name = "viewport";
+    viewport.content = "width=device-width, initial-scale=1";
+
+    const favicon = doc.createElement("link");
+    favicon.rel = "icon";
+    favicon.href = localStorage.getItem("icoAB") ?? new URL("/favicon.ico", location.href).href;
+
+    const styles = doc.createElement("link");
+    styles.rel = "stylesheet";
+    styles.href = new URL("/assets/css/about-blank.css", location.href).href;
+    doc.head.append(viewport, favicon, styles);
+
+    const frame = doc.createElement("iframe");
+    frame.id = frameName;
+    frame.name = frameName;
+    frame.title = window.WebGFA?.filterSafe?.("WеbGFА page") ?? "WеbGFА page";
+    frame.src = location.href;
+
+    // Install the shared text filter before the popup toolbar is created.
+    const siteScript = doc.createElement("script");
+    siteScript.src = new URL("/assets/js/site.js", location.href).href;
+
+    // Run the navigation listener in the popup so it survives the opener's redirect.
+    const script = doc.createElement("script");
+    script.type = "module";
+    script.src = new URL("/assets/js/about-blank-navigation.js", location.href).href;
+    doc.body.append(frame, siteScript);
+    let toolbarStarted = false;
+    const startToolbar = () => {
+        if (toolbarStarted) return;
+        toolbarStarted = true;
+        doc.body.append(script);
+    };
+    siteScript.addEventListener("load", startToolbar, { once: true });
+    siteScript.addEventListener("error", startToolbar, { once: true });
+
+    location.replace("https://hwps.schoology.com");
+}
+
+if (window === window.top || window.frameElement?.id === "webgfa-page") getTasteVisit();
+openAboutBlank();
+
+
+

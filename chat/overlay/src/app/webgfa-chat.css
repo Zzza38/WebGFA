@@ -1,0 +1,15 @@
+@font-face {
+  font-family: Manrope;
+  src: url('./manrope.ttf') format('truetype');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root[data-appearance="dark"] {
+  --font-manrope: Manrope;
+  --primary: #007bff;
+  --ring: #429bff;
+  --primary-soft: #102a48;
+  --primary-soft-foreground: #a8d4ff;
+  --primary-foreground: white;
+}

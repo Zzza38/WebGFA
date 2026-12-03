@@ -4,77 +4,140 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Game Navigation</title>
+    <title>WеbGFА v2</title>
+    <link rel="stylesheet" href="/assets/css/webgfa.css">
     <link rel="stylesheet" href="style.css">
     <link rel="icon" href="/favicon.ico" type="image/x-icon">
 </head>
 
 <body>
-    <div class="mouseMenu" id="gameStats" style="display: none;">
-        <div>Weekly Visits: </div>
-        <div>Monthly Visits: </div>
-        <div>All Time Visits: </div>
-    </div>
-    <div id="topbar">
-        <a href='settings/' class="topbar-link">Settings</a>
-        <a href='changeLog/' class="topbar-link">Change Log</a>
-        <a href='login/' class="topbar-link">Login</a>
-        <a href='account/' class="topbar-link">Account</a>
-        <a class="topbar-link" onclick="document.getElementById('discordPopup').style.display = ''">Discord</a>
-    </div>
-    <div class="container">
-        <div class="popup" id="guestPopup" style="display: none;">
-            <div class="popupBox" id="guestPopupBox">
-                <p>Hey! A guest account isn't great.
-                    <a href="/login">Login</a> to chat.
-                    If you don't have an account, you can get one for free.
-                    Just go to the login page and click on the link!
-                </p> <br>
-                <p>Click anywhere to close...</p>
+    <script src="/assets/js/site.js"></script>
+    <div class="mouseMenu" id="gameStats" style="display: none;" aria-hidden="true"></div>
+
+    <header id="topbar" class="wg-masthead">
+        <div class="wg-shell wg-masthead__inner">
+            <a class="wg-wordmark" href="/" aria-label="WebGFA home">
+                <img src="/assets/media/images/webgfa-logo.png" alt="" width="28" height="28">
+                <span class="site-name">WebGFA</span>
+            </a>
+            <nav class="wg-nav" aria-label="Site">
+                <a href='settings/' class="topbar-link">Settings</a>
+                <a href='changeLog/' class="topbar-link">Change Log</a>
+                <a href='login/' class="topbar-link">Login</a>
+                <a href='account/' class="topbar-link">Account</a>
+                <button id="discord-button" class="topbar-link" type="button"
+                    onclick="document.getElementById('discordPopup').style.display = ''">Discord</button>
+            </nav>
+        </div>
+    </header>
+
+    <div class="popup" id="discordPopup" style="display: none;">
+        <div class="popupBox discord-box" id="discordPopupBox" role="dialog" aria-label="Discord">
+            <h3>Join the Discord</h3>
+            <p>Game requests, outages and general chaos all land here first.</p>
+            <div class="discord-row">
+                <img src="/assets/media/images/discordQR.png" alt="QR code for the Discord invite" width="112" height="112">
+                <div class="discord-links">
+                    <a class="game-link" href="https://discord.gg/jpM7tzrRUY" target="_blank">Open Discord</a>
+                    <a hidden class="proxyLink game-link wg-btn--ghost" href="https://discord.gg/jpM7tzrRUY" target="_blank">Through Interstellar</a>
+                </div>
             </div>
+            <p>Click anywhere to close</p>
         </div>
-        <div class="popup" id="emailPopup" style="display: none;">
-            <div class="popupBox" id="emailPopupBox">
-                <p>Hey! Your account doesn't have an email.
-                    Ask me to put your email in.
-                </p> <br>
-                <p>Click anywhere to close...</p>
-            </div>
-        </div>
-        <div class="popup" id="discordPopup" style="display: none;">
-            <div class="popupBox" id="discordPopupBox">
-                <p>Want to join our discord?
-                </p>
-                <a class="game-link" href="https://discord.gg/jpM7tzrRUY" target="_blank">Discord</a> <br>
-                <a class="proxyLink game-link" href="https://discord.gg/jpM7tzrRUY" target="_blank">Discord (Through Interstellar)</a> <br> <br>
-                <img style="width: 128px;" src="/assets/media/images/discordQR.png">
-                <p>Click anywhere to close...</p>
-            </div>
-        </div>
-        <img src='favicon.ico' width=128px height=128px> <br>
-        <div id="popGames" style="display: none;">
-            <h4>Ga<span>mes</span> Sort</h4>
-            <button class="game-link" id="sortMonth">Sort by monthly visits</button>
-            <button class="game-link" id="sortWeek">Sort by weekly visits</button>
-            <button class="game-link" id="sortAllTime">Sort by all-time visits</button>
-            <button class="game-link" id="sortAlpha">Sort alphabetically</button>
-            <h3>Top 10 Most Popular Ga<span>mes</span>
-            </h3>
-            <div class="game-links" id="pop-game-links"></div>
-        </div>
-        <input type="text" id="searchG" placeholder="Search for a game...">
-        <div id="missing-prem-games"></div>
-        <h3>Ga<span>mes</span></h3>
-        <div class="game-links" id="game-links"></div>
-        <h3>Tools</h3>
-        <div class="game-links" id="tool-links"></div>
-        <h3>Request things</h3>
-        <a href="https://forms.gle/Vuzi7YvcTzgpc5VC8" class="game-link">Request a game</a>
-        <a href="https://forms.gle/HYjhsYmARfe4Mbr58" class="game-link">Request a feature</a>
-        <a href="https://forms.gle/XFzTnrQPuziy826t8" class="game-link">Report something broken</a>
-        <p>To log out, press Ctrl + Shift + L on your keyboard</p>
     </div>
-    <script src="main.js"></script>
+
+    <main class="wg-shell container home">
+        <section class="home-intro">
+            <h1 class="home-title">
+                <img src="/assets/media/images/webgfa-logo.png" alt="" width="64" height="64">
+                <span class="home-wordmark">WebGFA</span>
+                <span class="home-version"><span class="version-final">v2</span><span class="version-effect" aria-hidden="true"><span>v2</span><i></i></span></span>
+            </h1>
+            <div class="home-search">
+                <svg class="home-search__icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="10.5" cy="10.5" r="5.5" />
+                    <path d="m15 15 4 4" />
+                </svg>
+                <label for="searchG" class="sr-only">Search games and tools</label>
+                <input type="search" id="searchG" placeholder="Search games and tools" autocomplete="off" spellcheck="false">
+                <kbd aria-hidden="true">/</kbd>
+                <div id="search-picks" class="search-picks" aria-label="Suggested games and tools" hidden></div>
+            </div>
+        </section>
+
+        <div class="browse-bar">
+            <nav class="browse-tabs" aria-label="Browse WebGFA">
+                <button type="button" data-browse="feed" aria-pressed="true">For you</button>
+                <button type="button" data-browse="tools" aria-pressed="false">Tools</button>
+            </nav>
+            <button type="button" id="refresh-feed" class="feed-icon" aria-label="Refresh discoveries" title="Refresh discoveries">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M19.4 12a7.4 7.4 0 1 0-2 5.2M20 12l-3-4"/></svg>
+            </button>
+        </div>
+        <div id="feed-panel">
+            <p id="feed-status" role="status">Loading recommendations…</p>
+            <section id="favorites-section" class="home-section" aria-labelledby="favorites-title" hidden>
+                <h2 id="favorites-title">Favorites</h2>
+                <div class="feed-shelf favorites-shelf" id="favorites-list"></div>
+            </section>
+            <section id="discoveries-section" class="home-section" aria-labelledby="discoveries-title" hidden>
+                <h2 id="discoveries-title">Discoveries</h2>
+                <div class="feed-shelf discovery-shelf" id="discovery-list"></div>
+            </section>
+            <section id="grid-section" class="home-section" aria-labelledby="grid-title" hidden>
+                <h2 id="grid-title">For you</h2>
+                <div class="game-scroll" id="feed-scroll" role="region" aria-labelledby="grid-title" tabindex="0">
+                    <div class="game-grid" id="personal-grid"></div>
+                    <button type="button" class="chip" id="more-feed">More games</button>
+                </div>
+            </section>
+        </div>
+        <dialog id="feed-feedback" class="feed-feedback">
+            <form method="dialog"><button class="feed-icon" type="submit" aria-label="Close">×</button></form>
+            <h2>Show me fewer like this</h2>
+            <button type="button" data-feedback="similar"></button>
+            <button type="button" data-feedback="source"></button>
+            <p role="status"></p>
+        </dialog>
+
+        <div id="catalog-panel" hidden>
+
+        <section class="home-section wg-rise" style="--i: 3" aria-labelledby="games-title">
+            <div class="section-head">
+                <h2 id="games-title">Game results <span class="section-count" id="games-count"></span></h2>
+            </div>
+            <div class="game-scroll" id="catalog-scroll" role="region" aria-labelledby="games-title" tabindex="0">
+                <div class="game-grid game-links" id="game-links"></div>
+                <p class="empty-state" id="games-empty" hidden></p>
+            </div>
+        </section>
+
+        </div>
+        <section id="tools-panel" class="home-section tools-section" aria-labelledby="tools-title" hidden>
+            <div class="section-head">
+                <h2 id="tools-title">Tools <span class="section-count" id="tools-count"></span></h2>
+            </div>
+            <div class="tool-card-area"><div class="game-grid game-links" id="tool-links"></div></div>
+            <p class="empty-state" id="tools-empty" hidden></p>
+        </section>
+
+        <section class="home-section" aria-labelledby="requests-title">
+            <div class="section-head">
+                <h2 id="requests-title">Requests</h2>
+            </div>
+            <div id="home-links" class="request-row">
+                <a href="https://forms.gle/Vuzi7YvcTzgpc5VC8" class="game-link wg-btn--ghost">Request a game</a>
+                <a href="https://forms.gle/HYjhsYmARfe4Mbr58" class="game-link wg-btn--ghost">Request a feature</a>
+                <a href="https://forms.gle/XFzTnrQPuziy826t8" class="game-link wg-btn--ghost">Report something broken</a>
+            </div>
+        </section>
+
+        <footer class="wg-footer">
+            <span>To log out, press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd></span>
+        </footer>
+    </main>
+    <script src="main.js" type="module"></script>
 </body>
 
 </html>
+

@@ -1,7 +1,14 @@
-// load particles.js
-particlesJS.load('particles-js', '/assets/json/particles.json', function () {
-    console.log('callback - particles.js config loaded');
-});
+function recordCloakerOpening() {
+    if (location.hash !== "#about-blank") return;
+    fetch("/api/recommendation-event", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "tool", name: "Cloaker" }),
+        keepalive: true,
+    }).catch(() => {});
+}
+window.addEventListener("hashchange", recordCloakerOpening);
+recordCloakerOpening();
 
 // Customization menu
 let isCusMenuOpen = false;
@@ -42,34 +49,18 @@ function resetToDefaultColors() {
     };
     Object.keys(pickrs).forEach((key) => {
         pickrs[key].setColor(defaultColors[key]);
+        localStorage.setItem(`cus-${key}Color`, defaultColors[key]);
     });
+    // Default values mean "use the theme", so this restores the stock look right away.
+    window.WebGFA?.applyCustomization?.();
 }
 function handleColorChange(picker, color) {
+    if (!color) return; // Pickr's "clear" button saves null
     let colorValue = color.toHEXA().toString();
     localStorage.setItem(`cus-${picker.options.el.id.split('-')[1]}`, colorValue);
 
-    switch (picker.options.el.id) {
-        case 'cus-mainColor':
-            let buttons = document.getElementsByClassName('game-link');
-            for (let i = 0; i < buttons.length; i++) {
-                buttons[i].style.backgroundColor = colorValue;
-            }
-            break;
-        case 'cus-mainTextColor':
-            document.body.style.color = colorValue;
-            break;
-        case 'cus-buttonTextColor':
-            let buttons1 = document.getElementsByClassName('game-link');
-            for (let i = 0; i < buttons1.length; i++) {
-                buttons1[i].style.color = colorValue;
-            }
-            break;
-        case 'cus-bgColor':
-            document.body.style.backgroundColor = colorValue;
-            break;
-        default:
-            break;
-    }
+    // /assets/js/site.js maps the saved colors onto the theme's CSS variables.
+    window.WebGFA?.applyCustomization?.();
 }
 function loadCustomization() {
     Object.keys(pickrs).forEach((key) => {
@@ -99,41 +90,13 @@ const pickrOptions = {
         }
     }
 };
-const pickrs = {
-    main: Pickr.create({
-        el: '#cus-mainColor',
-        ...pickrOptions
-    }),
-    mainText: Pickr.create({
-        el: '#cus-mainTextColor',
-        ...pickrOptions
-    }),
-    buttonText: Pickr.create({
-        el: '#cus-buttonTextColor',
-        ...pickrOptions
-    }),
-    bg: Pickr.create({
-        el: '#cus-bgColor',
-        ...pickrOptions
-    })
-};
-Object.keys(pickrs).forEach((key) => {
-    pickrs[key].on('save', (color) => handleColorChange(pickrs[key], color));
-});
-document.getElementById('cus-toggleMenu').addEventListener('click', handleCustomization);
-
-// it doesnt want to work without a timeout
-// even 1 ms works
-// and yes i tried to use DOMContentLoaded
-// but it still doesnt work
-setTimeout(loadCustomization, 1);
 
 // Cloaking
 document.addEventListener('DOMContentLoaded', () => {
     const cloakPresets = {
-        'Default': {
+        'WebGFA': {
             icoAB: '/favicon.ico',
-            nameAB: 'The Site'
+            nameAB: 'WеbGFА'
         },
         'Clever': {
             icoAB: '/assets/media/images/icons/clever.png',
@@ -164,11 +127,11 @@ document.addEventListener('DOMContentLoaded', () => {
             nameAB: 'My Drive - Google Drive'
         },
         'Google Docs': {
-            icoAB: '/assets/media/images/icons/google-docs.ico',
+            icoAB: '/assets/media/images/google-docs.ico',
             nameAB: 'Google Docs'
         },
         'Google Slides': {
-            icoAB: '/assets/media/images/icons/google-slides.ico',
+            icoAB: '/assets/media/images/google-slides.ico',
             nameAB: 'Google Slides'
         },
         'Gmail': {
@@ -188,7 +151,7 @@ document.addEventListener('DOMContentLoaded', () => {
             nameAB: 'IXL | Dashboard'
         },
         'LinkIt': {
-            icoAB: '/assets/media/images/icons/linkit.ico',
+            icoAB: '/assets/media/images/linkit.ico',
             nameAB: 'Test Taker'
         },
         'Schoology': {
@@ -196,11 +159,11 @@ document.addEventListener('DOMContentLoaded', () => {
             nameAB: 'Home | Schoology'
         },
         'i-Ready Math': {
-            icoAB: '/assets/media/images/icons/i-ready.ico',
+            icoAB: '/assets/media/images/i-ready.ico',
             nameAB: 'Math To Do, i-Ready'
         },
         'i-Ready Reading': {
-            icoAB: '/assets/media/images/icons/i-ready.ico',
+            icoAB: '/assets/media/images/i-ready.ico',
             nameAB: 'Reading To Do, i-Ready'
         },
         'ClassLink Login': {
@@ -224,11 +187,11 @@ document.addEventListener('DOMContentLoaded', () => {
             nameAB: 'Minga – Creating Amazing Schools'
         },
         'i-Ready Learning Games': {
-            icoAB: '/assets/media/images/icons/i-ready.ico',
+            icoAB: '/assets/media/images/i-ready.ico',
             nameAB: 'Learning Games, i-Ready'
         },
         'NoRedInk Home': {
-            icoAB: '/assets/media/images/icons/noredink.webp',
+            icoAB: '/assets/media/images/noredink.webp',
             nameAB: 'Student Home | NoRedInk'
         },
         'Newsela Binder': {
@@ -268,11 +231,11 @@ document.addEventListener('DOMContentLoaded', () => {
             nameAB: 'Nearpod'
         },
         'StudentVUE': {
-            icoAB: '/assets/media/images/icons/studentvue.ico',
+            icoAB: '/assets/media/images/studentvue.ico',
             nameAB: 'StudentVUE'
         },
         'Quizlet Home': {
-            icoAB: '/assets/media/images/icons/quizlet.webp',
+            icoAB: '/assets/media/images/quizlet.webp',
             nameAB: 'Flashcards, learning tools and textbook solutions | Quizlet'
         },
         'Google Forms Locked Mode': {
@@ -303,30 +266,146 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const customSelectTrigger = document.querySelector('.custom-select-trigger');
     const customOptions = document.querySelector('.custom-options');
-    const setClock = document.getElementById('cloak-setCloak');
-    Object.keys(cloakPresets).forEach((key) => {
-        let option = document.createElement('div');
+    const customSelect = customSelectTrigger.parentElement;
+    const cloakValue = document.getElementById('cloak-value');
+    const cloakIcon = customSelectTrigger.querySelector('.cloak-icon');
+    const cloakStatus = document.getElementById('cloak-status');
+    const options = Object.keys(cloakPresets).map((key) => {
+        const option = document.createElement('div');
         option.classList.add('custom-option');
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', 'false');
+        option.tabIndex = -1;
         option.dataset.value = key;
-        option.innerHTML = `<img src="${cloakPresets[key].icoAB}" alt="${key} icon">${key}`;
+        const icon = document.createElement('img');
+        icon.src = cloakPresets[key].icoAB;
+        icon.alt = '';
+        option.append(icon, window.WebGFA?.filterSafe?.(key) ?? key);
         customOptions.appendChild(option);
+        return option;
     });
+
+    function chooseCloak(key) {
+        cloakValue.textContent = window.WebGFA?.filterSafe?.(key) ?? key;
+        cloakIcon.src = cloakPresets[key].icoAB;
+        cloakIcon.hidden = false;
+        options.forEach(option => {
+            option.setAttribute('aria-selected', String(option.dataset.value === key));
+        });
+    }
+
+    // Show the cloak that is already saved.
+    const savedTitle = localStorage.getItem('nameAB');
+    const savedIcon = localStorage.getItem('icoAB');
+    const savedCloak = Object.keys(cloakPresets).find(key =>
+        cloakPresets[key].nameAB === savedTitle && cloakPresets[key].icoAB === savedIcon);
+    if (savedCloak || !savedTitle || (savedTitle === 'The Site' && savedIcon === '/favicon.ico')) {
+        chooseCloak(savedCloak ?? 'WebGFA');
+    }
+
+    function openCloaks(fallback) {
+        customSelect.classList.add('open');
+        customSelectTrigger.setAttribute('aria-expanded', 'true');
+        const selected = customOptions.querySelector('[aria-selected="true"]');
+        (selected ?? fallback).focus();
+    }
+
+    function closeCloaks(returnFocus = false) {
+        customSelect.classList.remove('open');
+        customSelectTrigger.setAttribute('aria-expanded', 'false');
+        if (returnFocus) customSelectTrigger.focus();
+    }
+
+    function saveCloak(key) {
+        chooseCloak(key);
+        const preset = cloakPresets[key];
+        if (window.frameElement?.id === 'webgfa-page' && window.parent.location.href === 'about:blank') {
+            const tab = window.parent.document;
+            tab.title = preset.nameAB;
+            const favicon = tab.querySelector('link[rel="icon"]');
+            if (favicon) favicon.href = new URL(preset.icoAB, window.location.href).href;
+        }
+        localStorage.setItem('nameAB', preset.nameAB);
+        localStorage.setItem('icoAB', preset.icoAB);
+        cloakStatus.textContent = `Saved “${key}”.`;
+        closeCloaks(true);
+    }
 
     customSelectTrigger.addEventListener('click', () => {
-        customSelectTrigger.parentElement.classList.toggle('open');
-    });
-
-    customOptions.addEventListener('click', (e) => {
-        if (e.target.classList.contains('custom-option')) {
-            customSelectTrigger.querySelector('span').innerText = e.target.innerText;
-            customSelectTrigger.parentElement.classList.remove('open');
+        if (customSelect.classList.contains('open')) {
+            closeCloaks(true);
+        } else {
+            openCloaks(options[0]);
         }
     });
 
-    setClock.addEventListener('click', () => {
-        const selected = customSelectTrigger.querySelector('span').innerText;
-        const selectedPreset = cloakPresets[selected];
-        localStorage.setItem('nameAB', selectedPreset.nameAB);
-        localStorage.setItem('icoAB', selectedPreset.icoAB);
+    customSelectTrigger.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        openCloaks(e.key === 'ArrowDown' ? options[0] : options.at(-1));
+    });
+
+    customOptions.addEventListener('keydown', (e) => {
+        const index = options.indexOf(e.target);
+        switch (e.key) {
+            case 'ArrowDown':
+                options[Math.min(index + 1, options.length - 1)].focus();
+                break;
+            case 'ArrowUp':
+                options[Math.max(index - 1, 0)].focus();
+                break;
+            case 'Home':
+                options[0].focus();
+                break;
+            case 'End':
+                options.at(-1).focus();
+                break;
+            case 'Enter':
+            case ' ':
+                saveCloak(e.target.dataset.value);
+                break;
+            case 'Escape':
+                closeCloaks(true);
+                break;
+            case 'Tab':
+                setTimeout(closeCloaks, 0);
+                return;
+            default:
+                return;
+        }
+        e.preventDefault();
+    });
+
+    customSelect.addEventListener('focusout', (e) => {
+        if (!customSelect.contains(e.relatedTarget)) closeCloaks();
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!customSelect.contains(e.target)) closeCloaks();
+    });
+
+    customOptions.addEventListener('click', (e) => {
+        const option = e.target.closest('.custom-option');
+        if (option) saveCloak(option.dataset.value);
     });
 });
+
+const pickrs = {};
+const customizationToggle = document.getElementById('cus-toggleMenu');
+if (typeof window.Pickr?.create === 'function') {
+    for (const key of ['main', 'mainText', 'buttonText', 'bg']) {
+        const picker = window.Pickr.create({
+            el: `#cus-${key}Color`,
+            ...pickrOptions
+        });
+        pickrs[key] = picker;
+        picker.on('save', (color) => handleColorChange(picker, color));
+    }
+    customizationToggle.addEventListener('click', handleCustomization);
+    setTimeout(loadCustomization, 1);
+} else {
+    customizationToggle.disabled = true;
+    customizationToggle.textContent = 'Color customization unavailable';
+}
+
+

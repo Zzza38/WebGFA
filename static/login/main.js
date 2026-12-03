@@ -31,7 +31,8 @@ form.addEventListener('submit', function (event) {
     })
         .then(response => {
             if (response.ok) {
-                window.location.href = '/';
+                const next = new URLSearchParams(window.location.search).get('next');
+                window.location.href = next === '/tools/messages/' ? next : '/';
             } else {
                 return response.text();
             }

@@ -1,401 +1,115 @@
 <!DOCTYPE html>
-<html>
-    <head>
-        <title>Error 404</title>
-    </head>
+<html lang="en">
 
-    <body>
-        <style>
-            @import url('https://fonts.googleapis.com/css?family=Fira+Mono:400');
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.ico">
+    <title>Error 404</title>
+    <link rel="stylesheet" href="/assets/css/webgfa.css">
+    <style>
+        .error-page {
+            display: grid;
+            place-content: center;
+            min-height: 100vh;
+            min-height: 100dvh;
+            padding: 48px var(--gutter);
+        }
 
-            body {
-                background: repeating-linear-gradient(0deg, #0e0d0e 25%, #0e0d0e 50%, #171819 50%, #171819 75%);
-                background-size: 10px 10px;
-                height: 100vh;
-                width: 100vw;
-                font-size: 5vw;
-                overflow: hidden;
-                display: flex;
-                flex-direction: column;
-                font-family: 'Fira Mono', monospace;
-                justify-content: center;
-                align-items: center;
-            }
+        .error-code {
+            position: relative;
+            margin: 14px 0 6px;
+            font-size: clamp(120px, 26vw, 260px);
+            font-weight: 800;
+            line-height: .82;
+            letter-spacing: -.06em;
+        }
 
-            .wisedom {
-                font-family: url(VGA.tff);
-                font-weight: 400;
-                text-rendering: optimizelegibility;
-                color: #009400;
-                letter-spacing: 0px;
-                font-size: 40px;
-                min-height: 50px;
-                animation: typing 2s steps(22), blink 0.5s step-end infinite alternate;
-                border-right: 3px solid #009400;
-            }
+        .error-code span {
+            color: var(--accent);
+        }
 
-            @keyframes blink {
-                50% {
-                    border-color: transparent;
-                }
-            }
-            .glitch {
-                font-size: 10vw;
-                position: relative;
-                color: #fff;
-            }
-            .line:not(:first-child) {
-                position: absolute;
-                top: 0;
-                left: 0;
-            }
-            .line:nth-child(1) {
-                animation: clip 3000ms -300ms linear infinite, glitch1 500ms -184ms linear infinite;
-            }
-            @keyframes glitch1 {
-                0% {
-                    transform: translateX(0);
-                }
-                80% {
-                    transform: translateX(0);
-                    color: #fff;
-                }
-                85% {
-                    transform: translateX(2px);
-                    color: #4e9a26;
-                }
-                90% {
-                    transform: translateX(5px);
-                    color: #ac1212;
-                }
-                95% {
-                    transform: translateX(1px);
-                    color: #fff;
-                }
-                100% {
-                    transform: translateX(0);
-                }
-            }
-            .line:nth-child(2) {
-                animation: clip 3000ms -600ms linear infinite, glitch2 500ms -740ms linear infinite;
-            }
-            @keyframes glitch2 {
-                0% {
-                    transform: translateX(0);
-                }
-                80% {
-                    transform: translateX(0);
-                    color: #fff;
-                }
-                85% {
-                    transform: translateX(5px);
-                    color: #4e9a26;
-                }
-                90% {
-                    transform: translateX(-1px);
-                    color: #ac1212;
-                }
-                95% {
-                    transform: translateX(-1px);
-                    color: #fff;
-                }
-                100% {
-                    transform: translateX(0);
-                }
-            }
-            .line:nth-child(3) {
-                animation: clip 3000ms -900ms linear infinite, glitch3 500ms -333ms linear infinite;
-            }
-            @keyframes glitch3 {
-                0% {
-                    transform: translateX(0);
-                }
-                80% {
-                    transform: translateX(0);
-                    color: #fff;
-                }
-                85% {
-                    transform: translateX(-2px);
-                    color: #4e9a26;
-                }
-                90% {
-                    transform: translateX(3px);
-                    color: #ac1212;
-                }
-                95% {
-                    transform: translateX(0px);
-                    color: #fff;
-                }
-                100% {
-                    transform: translateX(0);
-                }
-            }
-            .line:nth-child(4) {
-                animation: clip 3000ms -1200ms linear infinite, glitch4 500ms -733ms linear infinite;
-            }
-            @keyframes glitch4 {
-                0% {
-                    transform: translateX(0);
-                }
-                80% {
-                    transform: translateX(0);
-                    color: #fff;
-                }
-                85% {
-                    transform: translateX(-4px);
-                    color: #4e9a26;
-                }
-                90% {
-                    transform: translateX(5px);
-                    color: #ac1212;
-                }
-                95% {
-                    transform: translateX(0px);
-                    color: #fff;
-                }
-                100% {
-                    transform: translateX(0);
-                }
-            }
-            .line:nth-child(5) {
-                animation: clip 3000ms -1500ms linear infinite, glitch5 500ms -896ms linear infinite;
-            }
-            @keyframes glitch5 {
-                0% {
-                    transform: translateX(0);
-                }
-                80% {
-                    transform: translateX(0);
-                    color: #fff;
-                }
-                85% {
-                    transform: translateX(-3px);
-                    color: #4e9a26;
-                }
-                90% {
-                    transform: translateX(5px);
-                    color: #ac1212;
-                }
-                95% {
-                    transform: translateX(3px);
-                    color: #fff;
-                }
-                100% {
-                    transform: translateX(0);
-                }
-            }
-            .line:nth-child(6) {
-                animation: clip 3000ms -1800ms linear infinite, glitch6 500ms -815ms linear infinite;
-            }
-            @keyframes glitch6 {
-                0% {
-                    transform: translateX(0);
-                }
-                80% {
-                    transform: translateX(0);
-                    color: #fff;
-                }
-                85% {
-                    transform: translateX(-4px);
-                    color: #4e9a26;
-                }
-                90% {
-                    transform: translateX(-4px);
-                    color: #ac1212;
-                }
-                95% {
-                    transform: translateX(-3px);
-                    color: #fff;
-                }
-                100% {
-                    transform: translateX(0);
-                }
-            }
-            .line:nth-child(7) {
-                animation: clip 3000ms -2100ms linear infinite, glitch7 500ms -34ms linear infinite;
-            }
-            @keyframes glitch7 {
-                0% {
-                    transform: translateX(0);
-                }
-                80% {
-                    transform: translateX(0);
-                    color: #fff;
-                }
-                85% {
-                    transform: translateX(2px);
-                    color: #4e9a26;
-                }
-                90% {
-                    transform: translateX(5px);
-                    color: #ac1212;
-                }
-                95% {
-                    transform: translateX(-3px);
-                    color: #fff;
-                }
-                100% {
-                    transform: translateX(0);
-                }
-            }
-            .line:nth-child(8) {
-                animation: clip 3000ms -2400ms linear infinite, glitch8 500ms -842ms linear infinite;
-            }
-            @keyframes glitch8 {
-                0% {
-                    transform: translateX(0);
-                }
-                80% {
-                    transform: translateX(0);
-                    color: #fff;
-                }
-                85% {
-                    transform: translateX(4px);
-                    color: #4e9a26;
-                }
-                90% {
-                    transform: translateX(1px);
-                    color: #ac1212;
-                }
-                95% {
-                    transform: translateX(-4px);
-                    color: #fff;
-                }
-                100% {
-                    transform: translateX(0);
-                }
-            }
-            .line:nth-child(9) {
-                animation: clip 3000ms -2700ms linear infinite, glitch9 500ms -751ms linear infinite;
-            }
-            @keyframes glitch9 {
-                0% {
-                    transform: translateX(0);
-                }
-                80% {
-                    transform: translateX(0);
-                    color: #fff;
-                }
-                85% {
-                    transform: translateX(1px);
-                    color: #4e9a26;
-                }
-                90% {
-                    transform: translateX(2px);
-                    color: #ac1212;
-                }
-                95% {
-                    transform: translateX(-4px);
-                    color: #fff;
-                }
-                100% {
-                    transform: translateX(0);
-                }
-            }
-            .line:nth-child(10) {
-                animation: clip 3000ms -3000ms linear infinite, glitch10 500ms -648ms linear infinite;
-            }
-            @keyframes glitch10 {
-                0% {
-                    transform: translateX(0);
-                }
-                80% {
-                    transform: translateX(0);
-                    color: #fff;
-                }
-                85% {
-                    transform: translateX(-3px);
-                    color: #4e9a26;
-                }
-                90% {
-                    transform: translateX(2px);
-                    color: #ac1212;
-                }
-                95% {
-                    transform: translateX(3px);
-                    color: #fff;
-                }
-                100% {
-                    transform: translateX(0);
-                }
-            }
-            @keyframes clip {
-                0% {
-                    clip-path: polygon(0 100%, 100% 100%, 100% 120%, 0 120%);
-                }
-                100% {
-                    clip-path: polygon(0 -20%, 100% -20%, 100% 0%, 0 0);
-                }
-            }
+        .error-page h1 {
+            font-size: clamp(26px, 4vw, 38px);
+        }
 
-            a {
-                padding: 10px 20px;
-                background-color: #00fa00;
-                color: #000;
-                border-radius: 5px;
-                text-decoration: none;
-                cursor: pointer;
-                transition: 0s;
-            }
+        .error-page .wg-lede {
+            margin-top: 12px;
+        }
 
-            a:hover {
-                filter: brightness(90%);
+        .wisedom {
+            display: inline-block;
+            min-height: 1.6em;
+            margin-top: 22px;
+            padding-right: 4px;
+            border-right: 2px solid var(--accent-2);
+            color: var(--ink-2);
+            font: 500 13px/1.6 var(--font-mono);
+            animation: blink .6s step-end infinite alternate;
+        }
+
+        @keyframes blink {
+            50% {
+                border-color: transparent;
             }
-        </style>
-        <div class="glitch">
-            <div class="line">Error 404</div>
-            <div class="line">Error 404</div>
-            <div class="line">Error 404</div>
-            <div class="line">Error 404</div>
-            <div class="line">Error 404</div>
-            <div class="line">Error 404</div>
-            <div class="line">Error 404</div>
-            <div class="line">Error 404</div>
-            <div class="line">Error 404</div>
+        }
+    </style>
+</head>
+
+<body>
+    <script src="/assets/js/site.js"></script>
+    <main class="error-page">
+        <div class="wg-rise">
+            <p class="error-code" aria-hidden="true">4<span>0</span>4</p>
+            <h1>Not in the catalog</h1>
+            <p class="wg-lede">This page doesn't exist, or the game hasn't been added yet.</p>
+            <span class="wisedom" aria-hidden="true"></span>
+            <div class="wg-actions">
+                <a class="wg-btn" href="/">Return home</a>
+                <a class="wg-btn wg-btn--ghost" href="https://forms.gle/Vuzi7YvcTzgpc5VC8" target="_blank">Request a game</a>
+            </div>
         </div>
-        <span class="wisedom"></span>
-        <h6><a href="/">Return home?</a></h6>
-        <script>
-            const wiseness = [
-                'Welcome to the land of Nothing!',
-                'Here there is absolutely nothing for you.',
-                'I recommend you to go back home',
-                'Please. Go.',
-                'Why are you here?',
-                'I will not repeat this once more.',
-                'GO. NOW.',
-            ];
-            const element = document.getElementsByClassName('wisedom')[0];
-            const button = document.getElementsByTagName('a')[0];
+    </main>
+    <script>
+        const wiseness = [
+            'Welcome to the land of Nothing!',
+            'Here there is absolutely nothing for you.',
+            'I recommend you to go back home',
+            'Please. Go.',
+            'Why are you here?',
+            'I will not repeat this once more.',
+            'GO. NOW.',
+        ];
+        const element = document.getElementsByClassName('wisedom')[0];
 
-            let currentTextIndex = 0;
-            let charIndex = 0;
+        let currentTextIndex = 0;
+        let charIndex = 0;
 
-            function type() {
-                let text = wiseness[currentTextIndex];
-                let typeSpeed = 100;
-
-                if (charIndex < text.length) {
-                    element.innerHTML += text.charAt(charIndex);
-                    charIndex++;
-                    setTimeout(type, typeSpeed);
-                } else {
-                    setTimeout(deleteText, 3000); // wait 1 second before deleting the text
-                }
+        function type() {
+            const text = wiseness[currentTextIndex];
+            if (charIndex < text.length) {
+                charIndex++;
+                element.textContent = text.slice(0, charIndex);
+                setTimeout(type, 80);
+            } else {
+                setTimeout(deleteText, 2600);
             }
+        }
 
-            function deleteText() {
-                let text = wiseness[currentTextIndex];
-                let deleteSpeed = 100;
-
-                if (charIndex > 0) {
-                    element.innerHTML = text.substring(0, charIndex - 1);
-                    charIndex--;
-                    setTimeout(deleteText, deleteSpeed);
-                }
+        function deleteText() {
+            const text = wiseness[currentTextIndex];
+            if (charIndex > 0) {
+                charIndex--;
+                element.textContent = text.slice(0, charIndex);
+                setTimeout(deleteText, 40);
+            } else if (currentTextIndex < wiseness.length - 1) {
+                currentTextIndex++;
+                setTimeout(type, 500);
             }
+        }
 
-            setTimeout(type, 2000);
-        </script>
-    </body>
+        setTimeout(type, 1200);
+    </script>
+</body>
+
 </html>

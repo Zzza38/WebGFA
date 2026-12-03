@@ -4,16 +4,65 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link rel="stylesheet" href="./style.css">
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
-  <title>Game Save Data Retrieval</title>
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="./style.css">
+  <title>Save Data Manager · WebGFA</title>
 </head>
 
 <body>
-  <h2>Game Save Data Retrieval</h2>
-  <h3 id="message"></h3>
-  <button id="saveButton">Restore Save Data</button>
-  <p>Your save data is stored in a small file on your computer. If you change computers, then the file changes and you lose the game save data. You might think, how can I restore the file if I never exported it in the first place? Well, as this site runs, a script uploads that file once a minute. Here, it gets that file and lets you get your game save data back. This will overwrite any existing save data, so if you were level 3 in a game now and in the save you were level 2, the level 2 would be put in. But, if you were level 5 in a game and there is no entry for the game (you never played it before), then the save would stay since it doesn't delete data, only overwrites.</p>
-  <script src="main.js"></script>
+  <script src="/assets/js/site.js"></script>
+
+  <header class="wg-masthead">
+    <div class="wg-shell wg-masthead__inner">
+      <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+      <nav class="wg-nav" aria-label="Site">
+        <a href="/">Catalog</a>
+        <a href="/settings/">Settings</a>
+        <a href="/login/">Login</a>
+        <a href="/account/">Account</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wg-shell wg-page wg-page--narrow" id="backup-manager">
+    <div class="wg-heading wg-rise">
+      <h1 class="wg-title">Save Data Manager</h1>
+      <p>Move your game progress between browsers with an account backup.</p>
+    </div>
+
+    <div class="backup-grid wg-rise" style="--i: 1">
+      <section class="wg-panel backup-card">
+        <h2>This browser</h2>
+        <p class="backup-value" id="local-summary">Checking this browser…</p>
+        <p class="backup-detail">Copy the saves on this device to your account.</p>
+        <button id="back-up" class="wg-btn" type="button" disabled>Back up now</button>
+      </section>
+      <section class="wg-panel backup-card">
+        <h2>Account backup</h2>
+        <p class="backup-value" id="backup-summary">Checking for a backup…</p>
+        <p class="backup-detail" id="backup-detail">A backup can replace matching saves in this browser.</p>
+        <button id="restore" class="wg-btn wg-btn--ghost" type="button" disabled>Restore backup</button>
+      </section>
+    </div>
+
+    <div class="backup-feedback">
+      <p id="backup-status" role="status"></p>
+      <a id="backup-login" class="wg-btn" href="/login/" hidden>Log in</a>
+      <button id="backup-retry" class="wg-btn wg-btn--ghost" type="button" hidden>Try again</button>
+    </div>
+
+    <dialog id="backup-confirmation" class="wg-panel backup-dialog" aria-labelledby="confirmation-title">
+      <form method="dialog">
+        <h2 id="confirmation-title"></h2>
+        <p id="confirmation-detail"></p>
+        <div class="dialog-actions">
+          <button class="wg-btn wg-btn--ghost" value="cancel" autofocus>Cancel</button>
+          <button class="wg-btn" id="confirmation-action" value="confirm">Continue</button>
+        </div>
+      </form>
+    </dialog>
+  </main>
+  <script src="main.js" type="module"></script>
 </body>
 </html>

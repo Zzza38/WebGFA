@@ -2,31 +2,63 @@
 <html lang="en">
 
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.ico">
     <title>Server Error</title>
+    <link rel="stylesheet" href="/assets/css/webgfa.css">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;700&display=swap');
+        .error-page {
+            display: grid;
+            place-content: center;
+            min-height: 100vh;
+            min-height: 100dvh;
+            padding: 48px var(--gutter);
+        }
 
-        body {
-            font-family: 'Ubuntu', sans-serif;
-            text-align: center;
-            background-color: #000;
-            color: #FFF;
-            margin: 0;
-            padding: 0;
+        .error-code {
+            margin: 14px 0 6px;
+            font-size: clamp(120px, 26vw, 260px);
+            font-weight: 800;
+            line-height: .82;
+            letter-spacing: -.06em;
+        }
+
+        .error-code span {
+            color: var(--accent);
+        }
+
+        .error-page h1 {
+            font-size: clamp(26px, 4vw, 38px);
+        }
+
+        .error-notes {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-width: 58ch;
+            margin-top: 14px;
+            color: var(--ink-2);
         }
     </style>
 </head>
 
 <body>
-    <img src='favicon.ico' width=128px height=128px> <br>
-    <h1>Server Error</h1>
-    <p>
-        Someone did something, and because I wrote the code wrong the server errored. <br>
-        This page exists to stop the school from blocking this URL. <br>
-        You do not need to tell me that the server broke. I probably know by now. <br>
-        You only need to tell me if the server is still broken after a few hours. <br>
-    </p>
+    <script src="/assets/js/site.js"></script>
+    <main class="error-page">
+        <div class="wg-rise">
+            <p class="error-code" aria-hidden="true">5<span>0</span>0</p>
+            <h1>Server Error</h1>
+            <div class="error-notes">
+                <p>Someone did something, and because I wrote the code wrong the server errored.</p>
+                <p>This page exists to stop the school from blocking this URL.</p>
+                <p>You do not need to tell me that the server broke. I probably know by now. You only need to tell me if the server is still broken after a few hours.</p>
+            </div>
+            <div class="wg-actions">
+                <a class="wg-btn wg-btn--ghost" href="/">Try the catalog again</a>
+            </div>
+        </div>
+    </main>
 </body>
 
 </html>

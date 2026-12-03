@@ -1,0 +1,388 @@
+const HOUR = 60 * 60 * 1000;
+const PAGE_SIZE = 36;
+const byId = id => document.getElementById(id);
+const batchId = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+
+function stored(key) {
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+function store(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* The feed still works without persistence. */ }
+}
+function post(event) {
+    return fetch('/api/recommendation-event', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(event), keepalive: true,
+    }).then(response => {
+        if (!response.ok) throw new Error('Could not save that preference.');
+    });
+}
+
+export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, plainName, filterGames, playsText, attachStats, getGames, getTools }) {
+    const profile = document.querySelector('meta[name="webgfa-player"]')?.content;
+    const key = 'webgfa-feed-v2-' + profile;
+    const snapshotKey = key + '-cards';
+    const state = profile ? stored(key) : null;
+    const returning = state && Date.now() - state.lastSeen < HOUR;
+    const buttons = [...document.querySelectorAll('[data-browse]')];
+    const picks = byId('search-picks');
+    const feedback = byId('feed-feedback');
+    const refreshButton = byId('refresh-feed');
+    const more = byId('more-feed');
+    const favoritesList = byId('favorites-list');
+    const discoveryList = byId('discovery-list');
+    const grid = byId('personal-grid');
+    const feedScroll = byId('feed-scroll');
+    const catalogScroll = byId('catalog-scroll');
+    let tab = returning && buttons.some(b => b.dataset.browse === state.tab) ? state.tab : 'feed';
+    let batch = returning && typeof state.batch === 'string' ? state.batch : batchId();
+    let rendered = 0;
+    let feed;
+    let games;
+    let tools;
+    let ready = false;
+    let requestId = 0;
+    let leftAt = document.hidden ? Date.now() : null;
+    let wasNavigatedAway = false;
+    let saveTimer;
+    let feedbackItem;
+    let liveSuggestions = [];
+    const timers = new Map();
+    const seen = new Set();
+    const pending = new Set();
+    let flushTimer;
+    let observer;
+
+    if (returning) searchInput.value = state.query ?? '';
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
+    function savePosition() {
+        if (!ready || !profile) return;
+        store(key, { tab, batch, lastSeen: leftAt ?? Date.now(), y: scrollY, count: rendered,
+            favoritesX: favoritesList.scrollLeft, discoveriesX: discoveryList.scrollLeft,
+            feedY: feedScroll.scrollTop, catalogY: catalogScroll.scrollTop, query: searchInput.value });
+    }
+
+    function flush() {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+        if (!pending.size) return;
+        const items = [...pending].slice(0, 32);
+        for (const name of items) pending.delete(name);
+        const visit = batch;
+        post({ type: 'impressions', items, visit }).catch(() => {
+            if (batch === visit) for (const name of items) seen.delete(name);
+        });
+        if (pending.size) flushTimer = setTimeout(flush, 200);
+    }
+
+    function cancelTimers() {
+        for (const timer of timers.values()) clearTimeout(timer);
+        timers.clear();
+    }
+
+    function watchCards() {
+        if (!('IntersectionObserver' in window)) return;
+        observer ??= new IntersectionObserver(entries => {
+            for (const entry of entries) {
+                const card = entry.target;
+                clearTimeout(timers.get(card));
+                timers.delete(card);
+                if (document.hidden || byId('feed-panel').hidden || entry.intersectionRatio < .6 || seen.has(card.dataset.name)) continue;
+                timers.set(card, setTimeout(() => {
+                    timers.delete(card);
+                    if (document.hidden || byId('feed-panel').hidden || !card.isConnected || seen.has(card.dataset.name)) return;
+                    seen.add(card.dataset.name);
+                    pending.add(card.dataset.name);
+                    flushTimer ??= setTimeout(() => { flushTimer = null; flush(); }, 500);
+                }, 1200));
+            }
+        }, { threshold: [.6] });
+    }
+
+    function updatePanels() {
+        const searching = Boolean(searchInput.value.trim());
+        byId('feed-panel').hidden = searching || tab !== 'feed';
+        byId('catalog-panel').hidden = !searching;
+        byId('tools-panel').hidden = !searching && tab !== 'tools';
+        refreshButton.hidden = byId('feed-panel').hidden;
+        for (const button of buttons) button.setAttribute('aria-pressed', String(!searching && button.dataset.browse === tab));
+        updatePicks();
+    }
+
+    function choice(item, group, fromSearch = false) {
+        savePosition();
+        post({ type: 'choice', name: item.name, lane: item.lane ?? '', group, fromSearch }).catch(() => {});
+    }
+
+    document.addEventListener('click', event => {
+        const link = event.target.closest?.('a');
+        if (!link || !tools || link.origin === location.origin) return;
+        const tool = [...tools.values()].find(item => new URL(item.link, location.href).href === link.href);
+        if (tool) post({ type: 'tool', name: tool.name }).catch(() => {});
+    });
+
+    function showFeedback(item) {
+        feedbackItem = item;
+        feedback.querySelector('[data-feedback="similar"]').textContent = 'Fewer games like ' + plainName(item.name);
+        const source = feedback.querySelector('[data-feedback="source"]');
+        source.hidden = !item.source;
+        source.textContent = item.source ? 'Fewer picks from ' + plainName(item.source) : '';
+        feedback.querySelector('[role="status"]').textContent = '';
+        feedback.showModal();
+    }
+
+    for (const action of feedback.querySelectorAll('[data-feedback]')) action.addEventListener('click', async () => {
+        const item = feedbackItem;
+        const actions = feedback.querySelectorAll('[data-feedback]');
+        for (const button of actions) button.disabled = true;
+        try {
+            await post({ type: action.dataset.feedback, game: item.name, source: item.source ?? '' });
+            feedback.close();
+            byId('feed-status').textContent = action.textContent + ' on your next refresh.';
+        } catch {
+            feedback.querySelector('[role="status"]').textContent = 'Couldn’t save that preference. Try again.';
+        } finally {
+            for (const button of actions) button.disabled = false;
+        }
+    });
+
+    function card(item, group) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'feed-card';
+        wrapper.dataset.name = item.name;
+        const link = createCatalogTile(item);
+        link.href = item.url;
+        link.addEventListener('click', () => choice(item, group));
+        const caption = link.querySelector('.tile-caption');
+        const reason = document.createElement('span');
+        reason.className = 'feed-reason';
+        reason.textContent = plainName(item.reason || '');
+        caption.append(reason);
+        if (item.kind === 'Game') {
+            const game = games.get(item.name);
+            if (game) {
+                link._game = game;
+                attachStats(link);
+                if (group !== 'favorite') {
+                    const meta = document.createElement('span');
+                    meta.className = 'tile-meta';
+                    meta.textContent = playsText(game, 'monthly');
+                    caption.append(meta);
+                }
+            }
+        }
+        applyArtwork(link, link.querySelector('.tile-cover'), item.kind === 'App' ? 'tool' : 'game');
+        wrapper.append(link);
+        if (item.kind === 'Game' && group !== 'favorite') {
+            const menu = document.createElement('button');
+            menu.type = 'button';
+            menu.className = 'card-feedback feed-icon';
+            menu.textContent = '···';
+            menu.setAttribute('aria-label', 'Show me fewer like ' + plainName(item.name));
+            menu.setAttribute('aria-haspopup', 'dialog');
+            menu.title = 'Show me fewer like this';
+            menu.addEventListener('click', () => showFeedback(item));
+            wrapper.append(menu);
+            observer?.observe(wrapper);
+        }
+        return wrapper;
+    }
+
+    function appendGrid(amount) {
+        if (!feed) return;
+        const next = feed.grid.slice(rendered, rendered + amount);
+        grid.append(...next.map(item => card(item, 'grid')));
+        rendered += next.length;
+        more.hidden = rendered >= feed.grid.length;
+    }
+
+    function render(count = PAGE_SIZE) {
+        observer?.disconnect();
+        cancelTimers();
+        favoritesList.replaceChildren(...feed.favorites.map(item => card(item, 'favorite')));
+        discoveryList.replaceChildren(...feed.discoveries.map(item => card(item, 'discovery')));
+        byId('favorites-section').hidden = !feed.favorites.length;
+        byId('discoveries-section').hidden = !feed.discoveries.length;
+        byId('grid-section').hidden = !feed.grid.length;
+        grid.replaceChildren();
+        rendered = 0;
+        appendGrid(count);
+        renderPicks();
+        updatePanels();
+    }
+
+    function renderPicks() {
+        liveSuggestions = feed?.search ?? [];
+        const group = document.createDocumentFragment();
+        for (const [key, title] of [['favorite', 'Favorites'], ['discovery', 'Discoveries']]) {
+            const matches = liveSuggestions.filter(item => item.group === key);
+            if (!matches.length) continue;
+            const label = document.createElement('div');
+            label.className = 'suggest-heading';
+            label.textContent = title;
+            group.append(label);
+            for (const item of matches) {
+                const link = document.createElement('a');
+                link.href = item.url;
+                link.textContent = item.kind + ' › ' + plainName(item.name);
+                link.addEventListener('click', () => choice(item, key, true));
+                group.append(link);
+            }
+        }
+        picks.replaceChildren(group);
+        updatePicks();
+    }
+    function updatePicks() {
+        picks.hidden = !(picks.children.length && !searchInput.value && searchInput.parentElement.contains(document.activeElement));
+    }
+    searchInput.addEventListener('focus', updatePicks);
+    searchInput.parentElement.addEventListener('focusout', () => setTimeout(updatePicks, 0));
+    searchInput.parentElement.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { picks.hidden = true; return; }
+        if (!['ArrowDown', 'ArrowUp'].includes(event.key) || picks.hidden) return;
+        const links = [...picks.querySelectorAll('a')];
+        if (!links.length) return;
+        event.preventDefault();
+        const current = links.indexOf(document.activeElement);
+        const next = (current < 0 && event.key === 'ArrowUp') ? links.length - 1 :
+            (current + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length;
+        links[next].focus();
+    });
+
+    function available(item) {
+        const entry = (item?.kind === 'App' ? tools : games)?.get(item?.name);
+        return entry && item.url === entry.link;
+    }
+    function checked(data) {
+        const result = {};
+        for (const group of ['favorites', 'discoveries', 'grid', 'search']) {
+            if (!Array.isArray(data?.[group])) throw new Error('Incomplete recommendations');
+            result[group] = data[group].filter(available);
+        }
+        return result;
+    }
+
+    async function load({ refresh = false, resume = false } = {}) {
+        const id = ++requestId;
+        const old = feed;
+        const nextBatch = refresh || !resume ? batchId() : batch;
+        const params = new URLSearchParams({ seed: nextBatch, home: 'true' });
+        if (refresh) for (const item of old?.discoveries ?? []) params.append('avoid', item.name);
+        refreshButton.disabled = true;
+        const status = byId('feed-status');
+        try {
+            const response = await fetch('/api/recommendations?' + params, { cache: 'no-store' });
+            if (!response.ok) throw new Error('Feed unavailable');
+            const data = await response.json();
+            if (id !== requestId) return;
+            const fresh = checked(data);
+            if (resume && old) {
+                const played = new Set(data.played ?? []);
+                const retained = old.discoveries.filter(item => !played.has(item.name));
+                for (const item of fresh.discoveries) {
+                    if (retained.length >= old.discoveries.length) break;
+                    if (!retained.some(oldItem => oldItem.name === item.name)) retained.push(item);
+                }
+                fresh.discoveries = retained;
+                fresh.grid = old.grid.filter(item => !retained.some(pick => pick.name === item.name));
+                fresh.favorites = old.favorites.length ? old.favorites : fresh.favorites;
+            }
+            const occupied = new Set([...fresh.favorites, ...fresh.discoveries].map(i => i.kind + ':' + i.name));
+            fresh.grid = fresh.grid.filter(i => !occupied.has(i.kind + ':' + i.name));
+            flush();
+            feed = fresh;
+            batch = nextBatch;
+            if (!resume) seen.clear();
+            if (profile) store(snapshotKey, { batch, feed });
+            status.textContent = feed.grid.length || feed.discoveries.length || feed.favorites.length ? '' : 'No games available yet.';
+        } catch {
+            if (id !== requestId) return;
+            status.textContent = 'Recommendations couldn’t update. Use refresh to try again.';
+        } finally {
+            if (id === requestId) refreshButton.disabled = false;
+        }
+        if (feed) render(resume ? Math.max(PAGE_SIZE, Number(state?.count) || 0) : PAGE_SIZE);
+    }
+
+    function restorePosition() {
+        favoritesList.scrollLeft = state.favoritesX || 0;
+        discoveryList.scrollLeft = state.discoveriesX || 0;
+        feedScroll.scrollTop = state.feedY || 0;
+        catalogScroll.scrollTop = state.catalogY || 0;
+        window.scrollTo({ top: state.y || 0, behavior: 'instant' });
+    }
+    async function start() {
+        games = new Map(getGames().map(item => [item.name, item]));
+        tools = new Map(getTools().map(item => [item.name, item]));
+        watchCards();
+        if (returning) {
+            const saved = stored(snapshotKey);
+            if (saved?.batch === batch) {
+                try { feed = checked(saved.feed); } catch { /* Request a fresh copy. */ }
+            }
+        }
+        await load({ resume: Boolean(returning) });
+        filterGames();
+        if (returning) restorePosition();
+        ready = true;
+        savePosition();
+        if ('IntersectionObserver' in window) {
+            new IntersectionObserver(entries => {
+                if (entries.some(entry => entry.isIntersecting) && !more.hidden) appendGrid(PAGE_SIZE);
+            }, { root: feedScroll, rootMargin: '450px 0px' }).observe(more);
+        }
+    }
+    more.addEventListener('click', () => appendGrid(PAGE_SIZE));
+    refreshButton.addEventListener('click', async () => {
+        if (!ready) return;
+        await load({ refresh: true });
+        savePosition();
+    });
+    for (const button of buttons) button.addEventListener('click', () => {
+        tab = button.dataset.browse;
+        searchInput.value = '';
+        filterGames();
+        savePosition();
+    });
+
+    function queueSave() {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(savePosition, 180);
+    }
+    for (const surface of [window, feedScroll, catalogScroll]) surface.addEventListener('scroll', queueSave, { passive: true });
+    function leave() {
+        leftAt ??= Date.now();
+        savePosition();
+        cancelTimers();
+        flush();
+    }
+    async function enter() {
+        if (wasNavigatedAway || document.hidden || leftAt === null) return;
+        const away = Date.now() - leftAt;
+        leftAt = null;
+        if (ready && away >= HOUR) {
+            tab = 'feed';
+            searchInput.value = '';
+            filterGames();
+            await load({ refresh: true });
+            window.scrollTo({ top: 0, behavior: 'instant' });
+        } else if (ready) {
+            observer?.disconnect();
+            for (const card of document.querySelectorAll('#feed-panel .card-feedback')) observer?.observe(card.parentElement);
+        }
+        savePosition();
+    }
+    document.addEventListener('visibilitychange', () => document.hidden ? leave() : enter());
+    window.addEventListener('pagehide', () => {
+        wasNavigatedAway = true;
+        leave();
+    });
+    window.addEventListener('pageshow', event => {
+        // Back can revive an old document after gameplay or a change of account.
+        // A fresh response supplies the current profile and rechecks played titles.
+        if (event.persisted) location.reload();
+        else enter();
+    });
+    return { start, updatePanels };
+}

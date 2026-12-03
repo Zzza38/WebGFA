@@ -1,8 +1,3 @@
-// load particles.js
-particlesJS.load('particles-js', '/assets/json/particles.json', function () {
-    console.log('callback - particles.js config loaded');
-});
-
 const urlParams = new URLSearchParams(window.location.search);
 const username = urlParams.get('username');
 const creationID = urlParams.get('creationID');

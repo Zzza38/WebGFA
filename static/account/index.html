@@ -2,52 +2,80 @@
 <html lang="en">
 
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.ico">
     <title>Account Manager</title>
+    <link rel="stylesheet" href="/assets/css/webgfa.css">
     <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
-    <div id="container">
-        <div class="popup" id="emailPopup" style="display: none;">
-            <div class="popupBox" id="emailPopupBox">
-                <p>Currently, the email system is not working. <br>
-                    Ask me directly for account creation or password reset. <br>
-                </p> <br>
-                <p>Click anywhere to close...</p>
+    <script src="/assets/js/site.js"></script>
+
+    <header class="wg-masthead">
+        <div class="wg-shell wg-masthead__inner">
+            <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+            <nav class="wg-nav" aria-label="Site">
+                <a href="/">Catalog</a>
+                <a href="/settings/">Settings</a>
+                <a href="/changeLog/">Change Log</a>
+                <a href="/login/">Login</a>
+                <a href="/account/" aria-current="page">Account</a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="wg-shell wg-page">
+        <div class="wg-heading wg-rise">
+            <h1 class="wg-title">Account manager</h1>
+            <p class="wg-lede">Make an account or reset your password. Both steps finish from a link in your email.</p>
+        </div>
+
+        <div id="container" class="account-grid">
+            <div class="popup" id="emailPopup" style="display: none;">
+                <div class="popupBox" id="emailPopupBox" role="dialog" aria-label="Email unavailable">
+                    <h3>Email is offline right now</h3>
+                    <p>Ask me directly to create an account or reset a password.</p>
+                    <p>Click anywhere to close</p>
+                </div>
             </div>
+            <section id="create" class="accountBox wg-panel wg-rise" style="--i: 1">
+                <span class="wg-panel__tag">New</span>
+                <h2>Account Creation</h2>
+                <p>Enter a username and your email. Open the link we send to finish setting up the account.</p>
+                <form>
+                    <div class="wg-field">
+                        <label for="usernameCreate">Username</label>
+                        <input id="usernameCreate" type="text" autocomplete="username">
+                    </div>
+                    <div class="wg-field">
+                        <label for="emailCreate">Email</label>
+                        <input id="emailCreate" type="email" autocomplete="email">
+                    </div>
+                    <div class="wg-actions">
+                        <button id="createAccount" class="wg-btn" type="submit">Send Email</button>
+                    </div>
+                </form>
+                <p class="alertText" id="createAlert" role="alert"></p>
+            </section>
+            <section id="edit" class="accountBox wg-panel wg-rise" style="--i: 2">
+                <span class="wg-panel__tag">Reset</span>
+                <h2>Password Reset</h2>
+                <p>Type your username. We email a reset link to the address on the account. Change your password there, then log in.</p>
+                <form>
+                    <div class="wg-field">
+                        <label for="usernameReset">Username</label>
+                        <input id="usernameReset" type="text" autocomplete="username">
+                    </div>
+                    <div class="wg-actions">
+                        <button id="resetPassword" class="wg-btn" type="submit">Send Email</button>
+                    </div>
+                </form>
+                <p class="alertText" id="resetAlert" role="alert"></p>
+            </section>
         </div>
-        <div id="create" class="accountBox">
-            <h2>Account Creation</h2>
-            <p>
-                To create an account, enter a username and your email. <br>
-                An email should arrive into your inbox. <br>
-                Click the link to finish the account creation process. <br>
-            </p>
-            <form>
-                <label>Username</label> <br> <br>
-                <input id="usernameCreate" type="text"> <br> <br>
-                <label>Email</label> <br> <br>
-                <input id="emailCreate" type="email"> <br> <br>
-                <button id="createAccount" type="submit">Send Email</button>
-            </form>
-            <p class="alertText" id="createAlert"></p>
-        </div>
-        <div id="edit" class="accountBox">
-            <h2>Password Reset</h2>
-            <p>
-                If you forgot your password, then type in your username here. <br> 
-                You should receive an email based on your email that you put in when it was first created. <br>
-                Click the link in the email, and change your password. Then try to login. <br>
-            </p>
-            <form>
-                <label>Username</label> <br> <br>
-                <input id="usernameReset" type="username"> <br> <br>
-                <button id="resetPassword" type="submit">Send Email</button>
-            </form>
-            <p class="alertText" id="resetAlert"></p>
-        </div>
-    </div>
+    </main>
     <script src="main.js"></script>
 </body>
 

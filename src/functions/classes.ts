@@ -19,7 +19,6 @@ export interface DatabaseSchema {
             monthly: number;
             weekly: number;
             url: string;
-            premium: boolean;
         }
             | {
             month: string;
