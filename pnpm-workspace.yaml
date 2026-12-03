@@ -1,0 +1,8 @@
+# pnpm 11 only runs dependency build scripts listed here.
+# better-sqlite3 compiles its native addon and esbuild installs its binary.
+# The other two are optional postinstall steps the server does not need.
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true
+  '@firebase/util': false
+  protobufjs: false
