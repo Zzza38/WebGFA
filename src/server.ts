@@ -144,9 +144,9 @@ for (const [image, fallback] of run3ImageFallbacks) {
   }
 }
 
-// Most downloaded game bundles are copies of public GitHub repos. When a heavy
-// file (data, wasm, media) isn't on disk, the server redirects to a public
-// mirror of the pinned commit. No single mirror is reliable: cdn.jsdelivr.net
+// Most downloaded game bundles are copies of public GitHub repos. Heavy files
+// (data, wasm, media) redirect to a public mirror of the pinned commit, which
+// saves the home connection's upload bandwidth. No single mirror is reliable: cdn.jsdelivr.net
 // refuses uncached files from repos over 50 MB, for example. So each file is
 // probed across mirrors in order and the first one that answers is remembered.
 // Raw GitHub is left out on purpose; it isn't meant to be used as a CDN.
@@ -222,7 +222,8 @@ fastify.addHook("onRequest", async (request, reply) => {
     return;
   }
   if (localBundleFile.test(file) || source.keep.has(file) || file.split("/").includes("..")) return;
-  if (fs.existsSync(path.join(staticRoot, "games/bundle-files", match[1], file))) return;
+  // Mirrors come first even when the file is on disk, so game data uses free CDN
+  // bandwidth and not the home connection. The local copy is the last resort.
   const target = await pickMirror(match[1] + "/" + file, bundleMirrors(source, file));
   if (!target) return;
   return reply.header("Cache-Control", "public, max-age=3600").redirect(target, 302);
