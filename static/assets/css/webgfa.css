@@ -233,6 +233,11 @@ img {
     color: var(--ink);
 }
 
+/* Inside the About Blank shell the toolbar already handles navigation. */
+.in-frame .wg-masthead {
+    display: none;
+}
+
 /* ---------- Type helpers ---------- */
 
 .wg-kicker {
