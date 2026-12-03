@@ -1,0 +1,1637 @@
+{
+ "00fc513de784758c66b7": {
+  "source": "jmhq20120212-cmd/GangBeast-WebPort@main",
+  "base": "https://cdn.jsdelivr.net/gh/jmhq20120212-cmd/GangBeast-WebPort@4943afeebe714d8c0a2a1aa0614d0e6779eec02b/",
+  "pinned": true,
+  "keep": [
+   "Build/data-e4a1c7a5d457/part-000.bin",
+   "Build/data-e4a1c7a5d457/part-001.bin",
+   "Build/data-e4a1c7a5d457/part-002.bin",
+   "Build/data-e4a1c7a5d457/part-003.bin",
+   "Build/data-e4a1c7a5d457/part-004.bin",
+   "Build/data-e4a1c7a5d457/part-005.bin",
+   "Build/data-e4a1c7a5d457/part-006.bin",
+   "Build/data-e4a1c7a5d457/part-007.bin",
+   "Build/data-e4a1c7a5d457/part-008.bin",
+   "Build/data-e4a1c7a5d457/part-009.bin",
+   "Build/data-e4a1c7a5d457/part-010.bin",
+   "Build/data-e4a1c7a5d457/part-011.bin",
+   "Build/data-e4a1c7a5d457/part-012.bin",
+   "Build/data-e4a1c7a5d457/part-013.bin",
+   "Build/data-e4a1c7a5d457/part-014.bin",
+   "Build/data-e4a1c7a5d457/part-015.bin",
+   "Build/data-e4a1c7a5d457/part-016.bin",
+   "Build/data-e4a1c7a5d457/part-017.bin",
+   "Build/data-e4a1c7a5d457/part-018.bin",
+   "Build/WebGLValidation.wasm"
+  ]
+ },
+ "021586519a98f31000c8": {
+  "source": "web-ports/jsab@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/jsab@d641f8b750b201bdac7acb00482fbf77c5b7c175/",
+  "pinned": true,
+  "keep": []
+ },
+ "02348670e3762ee64238": {
+  "source": "web-ports/terraria@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/terraria@47731568354ea43e84e73a99a9e63328351d7194/",
+  "pinned": true,
+  "keep": []
+ },
+ "02d7eec31c28d36ec1b0": {
+  "source": "bubblfan/google-class@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/google-class@300ed9885585131efb4e07f26bb835e100e542ff/",
+  "pinned": true,
+  "keep": []
+ },
+ "02d8710dd37b1fa866d8": {
+  "source": "Stinkalistic/UGS@main",
+  "base": "https://cdn.jsdelivr.net/gh/Stinkalistic/UGS@bc13cc7651ca3e238d734ba1e37964c3b8607071/",
+  "pinned": true,
+  "keep": [
+   "MISC/brotato/index.pck.part1",
+   "MISC/brotato/index.pck.part2",
+   "MISC/brotato/index.pck.part3",
+   "MISC/brotato/index.pck.part4",
+   "MISC/brotato/index.pck.part5",
+   "MISC/brotato/index.pck.part6",
+   "MISC/brotato/index.wasm.part1",
+   "MISC/endoparasitic2/index.pck.part1",
+   "MISC/endoparasitic2/index.pck.part2",
+   "MISC/endoparasitic2/index.pck.part3",
+   "MISC/endoparasitic2/index.pck.part4",
+   "MISC/endoparasitic2/index.wasm.part1",
+   "MISC/postal/index.data.part1",
+   "MISC/postal/index.data.part10",
+   "MISC/postal/index.data.part11",
+   "MISC/postal/index.data.part12",
+   "MISC/postal/index.data.part13",
+   "MISC/postal/index.data.part14",
+   "MISC/postal/index.data.part15",
+   "MISC/postal/index.data.part16",
+   "MISC/postal/index.data.part17",
+   "MISC/postal/index.data.part18",
+   "MISC/postal/index.data.part19",
+   "MISC/postal/index.data.part2",
+   "MISC/postal/index.data.part20",
+   "MISC/postal/index.data.part21",
+   "MISC/postal/index.data.part22",
+   "MISC/postal/index.data.part23",
+   "MISC/postal/index.data.part3",
+   "MISC/postal/index.data.part4",
+   "MISC/postal/index.data.part5",
+   "MISC/postal/index.data.part6",
+   "MISC/postal/index.data.part7",
+   "MISC/postal/index.data.part8",
+   "MISC/postal/index.data.part9",
+   "UNITY/treeshateyou/Build/data.br.part1",
+   "UNITY/treeshateyou/Build/data.br.part2",
+   "UNITY/treeshateyou/Build/data.br.part3",
+   "UNITY/treeshateyou/Build/data.br.part4",
+   "UNITY/treeshateyou/Build/wasm.br",
+   "UNITY/treeshateyou/Build/wasm.br.part1",
+   "UNITY/treeshateyou/Build/wasm.br.part2",
+   "UNITY/treeshateyou/Build/wasm.br.part3"
+  ]
+ },
+ "03209913f16ed0e65219": {
+  "source": "bubblfan/vex@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/vex@0a8c9667e3ca81b70d82b388130fb75c65ad6699/",
+  "pinned": true,
+  "keep": []
+ },
+ "03e512a604f870f941bd": {
+  "source": "web-ports/fnac@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/fnac@ba0ff4088706af7db1da0a60a77b5b8704863376/",
+  "pinned": true,
+  "keep": [
+   "1/resources.zip.part1",
+   "1/resources.zip.part2",
+   "1/resources.zip.part3",
+   "1/resources.zip.part4",
+   "1/resources.zip.part5",
+   "1/resources.zip.part6",
+   "2/resources.zip.part1",
+   "2/resources.zip.part10",
+   "2/resources.zip.part11",
+   "2/resources.zip.part2",
+   "2/resources.zip.part3",
+   "2/resources.zip.part4",
+   "2/resources.zip.part5",
+   "2/resources.zip.part6",
+   "2/resources.zip.part7",
+   "2/resources.zip.part8",
+   "2/resources.zip.part9"
+  ]
+ },
+ "05cfa1a7c25bbe3a2f44": {
+  "source": "bubbls/youtube-playables@main",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@7a07c4e4e329f22db1493829dafaa992c62bc783/",
+  "pinned": true,
+  "keep": [
+   "going-balls/StreamingAssets/aa/WebGL/levels_assets_all_c0fee66fd4e827f8587343bcdcc13f1f.bundle"
+  ]
+ },
+ "06542e987d178b949f4d": {
+  "source": "blazerida/fnaf@f9b32ba6486504f1f6a2117c3201590fcbb132c5",
+  "base": "https://cdn.jsdelivr.net/gh/blazerida/fnaf@f9b32ba6486504f1f6a2117c3201590fcbb132c5/",
+  "pinned": true,
+  "keep": []
+ },
+ "0654c0e7e18c9c51c744": {
+  "source": "web-ports/daddygame@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/daddygame@494236f0a6db3434242d7ea632b7cd83f19e3a63/",
+  "pinned": true,
+  "keep": []
+ },
+ "088241ad3bb1e33fac0c": {
+  "source": "bubbls/cheesechomp@7adf6b379977b88fe2becd36070c546d462f1eec",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/cheesechomp@7adf6b379977b88fe2becd36070c546d462f1eec/",
+  "pinned": true,
+  "keep": []
+ },
+ "092f51272eac88581b79": {
+  "source": "bubblfan/web-port@latest",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/web-port@a8bea5fd11f88e5a9192857f434e299c40efe7e6/",
+  "pinned": true,
+  "keep": []
+ },
+ "09ce80d3c06fcccc1261": {
+  "source": "woahhcrackers/BATIMWeb@main",
+  "base": "https://cdn.jsdelivr.net/gh/woahhcrackers/BATIMWeb@dd8327c808bd393c82683bae274ce6a2218ab903/",
+  "pinned": true,
+  "keep": [
+   "StreamingAssets/TheEnd.mp4"
+  ]
+ },
+ "0ac17dcc303fac396b10": {
+  "source": "blazerida/fnaf@latest",
+  "base": "https://cdn.jsdelivr.net/gh/blazerida/fnaf@2bb119488b921da59a24521a2458a0a8272d9fd8/",
+  "pinned": true,
+  "keep": []
+ },
+ "0c97dc37027b216b4c30": {
+  "source": "bubbls/fnf-mods@5e7d07a86897704b437d208136f3f694c27ea074",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/fnf-mods@5e7d07a86897704b437d208136f3f694c27ea074/",
+  "pinned": true,
+  "keep": []
+ },
+ "0f5e962aec4993fa1d49": {
+  "source": "usheje883-maker/60-Seconds-Webport@main",
+  "base": "https://cdn.jsdelivr.net/gh/usheje883-maker/60-Seconds-Webport@4a1ebbeb5d93e269e12530cd6f56fae314cea8f0/",
+  "pinned": true,
+  "keep": [
+   "Build/Build.data.unityweb.0",
+   "Build/Build.data.unityweb.1",
+   "Build/Build.data.unityweb.2",
+   "Build/Build.data.unityweb.3",
+   "Build/Build.data.unityweb.4"
+  ]
+ },
+ "0fdcd0409c8217cb33f9": {
+  "source": "bubblfan/biologyexams@main",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/biologyexams@acfea3c40aaf3f2d64b32691bb93c6c93c69796a/",
+  "pinned": true,
+  "keep": []
+ },
+ "110742684fb43c425424": {
+  "source": "UGBONTOP/ugs-soniccd@main",
+  "base": "https://cdn.jsdelivr.net/gh/UGBONTOP/ugs-soniccd@7e9986cf80bee594e550fbf4c39a69b9b18d3154/",
+  "pinned": true,
+  "keep": []
+ },
+ "1144ca9a797048114193": {
+  "source": "bubbls/UGS-Assets@d7f8079f5d979182e04f05b1ade24f2a757253a3",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@d7f8079f5d979182e04f05b1ade24f2a757253a3/",
+  "pinned": true,
+  "keep": []
+ },
+ "115d99999cd7c4c07790": {
+  "source": "selenite-cc/selenite-old@9c743188888af0986c8c7b293dbac8f9e421a4ee",
+  "base": "https://cdn.jsdelivr.net/gh/selenite-cc/selenite-old@9c743188888af0986c8c7b293dbac8f9e421a4ee/",
+  "pinned": true,
+  "keep": [
+   "adventure-capitalist/Release/webgl.data",
+   "adventure-capitalist/Release/webgl.js"
+  ]
+ },
+ "130a4671dddbb454196b": {
+  "source": "faralong/all@main",
+  "base": "https://cdn.jsdelivr.net/gh/faralong/all@2a0be0c4c0786006c6db36caf87099b373f5b97b/",
+  "pinned": true,
+  "keep": []
+ },
+ "13c48a56df3b5ad030cb": {
+  "source": "SomeRandomFella/portsandrips@master",
+  "base": "https://cdn.jsdelivr.net/gh/SomeRandomFella/portsandrips@f316a528ca7ca22fa799294b9d128a6b3bf6d4d3/",
+  "pinned": true,
+  "keep": []
+ },
+ "15146266ab44feaaa69f": {
+  "source": "freebuisness/assets@main",
+  "base": "https://cdn.jsdelivr.net/gh/freebuisness/assets@32336199d528563886f7670e0e17a12b288aa4aa/",
+  "pinned": true,
+  "keep": [
+   "116/Build/bike.data.unityweb",
+   "256/index.wasm",
+   "308/nzp/game.pk3",
+   "game-recovery/they-are-coming.wasm"
+  ]
+ },
+ "165efcc759405dff1795": {
+  "source": "web-ports/slendytubbies@latest",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/slendytubbies@efd9ef91acd1282a9ec4cae5bfd2fadc4f9f07ce/",
+  "pinned": true,
+  "keep": [
+   "2d/Release/Build.datagz"
+  ]
+ },
+ "1762d102a12225a9bcd2": {
+  "source": "bubbls/ruffle@cffc5228787a33d303fc45db671a9dd7de905fd5",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/ruffle@cffc5228787a33d303fc45db671a9dd7de905fd5/",
+  "pinned": true,
+  "keep": []
+ },
+ "19f9deb86213cf1d715f": {
+  "source": "st39/sdk@main",
+  "base": "https://cdn.jsdelivr.net/gh/st39/sdk@8d7d79eb2547de4c91ee0943f0b5bf13ba3bd837/",
+  "pinned": true,
+  "keep": []
+ },
+ "1b9609705e96e6927c4a": {
+  "source": "web-ports/power-hover@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/power-hover@c67e34e316cac468a24cfcdf543dc9878a9e23ff/",
+  "pinned": true,
+  "keep": []
+ },
+ "1bdb28d315b324364995": {
+  "source": "web-ports/peaks-of-yore@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/peaks-of-yore@2ea4ff35ac44352b72ca74cf7d8d824e756ff848/",
+  "pinned": true,
+  "keep": []
+ },
+ "1c6fc34ff048714e9931": {
+  "source": "degloved-net/s.p.l.i.t@main",
+  "base": "https://cdn.jsdelivr.net/gh/degloved-net/s.p.l.i.t@157d2a8c0c23e7d1e489c3ca98a9d5d7fd98cf95/",
+  "pinned": true,
+  "keep": [
+   "s.p.l.i.t/split.pck.part00",
+   "s.p.l.i.t/split.pck.part01",
+   "s.p.l.i.t/split.pck.part02",
+   "s.p.l.i.t/split.pck.part03",
+   "s.p.l.i.t/split.pck.part04",
+   "s.p.l.i.t/split.pck.part05",
+   "s.p.l.i.t/split.pck.part06",
+   "s.p.l.i.t/split.wasm"
+  ]
+ },
+ "1ca2cb986dfca2648199": {
+  "source": "web-ports/pvz@latest",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/pvz@e3b5ddce5a318df69698d906a6d78313e327f965/",
+  "pinned": true,
+  "keep": []
+ },
+ "1dd99734f1266c66466c": {
+  "source": "waycrosspublicmedia/maths@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/maths@19a7910572966b9604b81bf6e9b85cacacc785ab/",
+  "pinned": true,
+  "keep": []
+ },
+ "1f6c9ffb0e956a8dfc9a": {
+  "source": "reeyuki/frickbears3port@4e185a27651d1d331a2e37f40f3d4e7a431b5b03",
+  "base": "https://cdn.jsdelivr.net/gh/reeyuki/frickbears3port@4e185a27651d1d331a2e37f40f3d4e7a431b5b03/",
+  "pinned": true,
+  "keep": []
+ },
+ "1f9f9847dbccbc23e5d6": {
+  "source": "bubbls/youtube-playables@86ba622d4f23e944352f50b6052fa16f22c5250d",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@86ba622d4f23e944352f50b6052fa16f22c5250d/",
+  "pinned": true,
+  "keep": []
+ },
+ "203f57da7c6cbd2e26b0": {
+  "source": "UGBONTOP/Sonic-Mania-InYourBrowser@main",
+  "base": "https://cdn.jsdelivr.net/gh/UGBONTOP/Sonic-Mania-InYourBrowser@4f0a7e1fa05f5c0be3f4fc392a9b7379f840d965/",
+  "pinned": true,
+  "keep": []
+ },
+ "23963a91cda49aa1c9ec": {
+  "source": "fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@main",
+  "base": "https://cdn.jsdelivr.net/gh/fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@de2858a9fa7b7176cee2788842d4278686969811/",
+  "pinned": true,
+  "keep": []
+ },
+ "240f7d75bd0c3ea2cb10": {
+  "source": "web-ports/milk-bag-games@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/milk-bag-games@b807a5dbb662c604418d9484820522f597c3d810/",
+  "pinned": true,
+  "keep": [
+   "inside/renpy.wasm",
+   "outside/renpy.wasm"
+  ]
+ },
+ "25aed8d578e0b432867e": {
+  "source": "web-ports/slime-ranchers@f0c5856ac43cf0cfbab4c58139282fc75f9b1861",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/slime-ranchers@f0c5856ac43cf0cfbab4c58139282fc75f9b1861/",
+  "pinned": true,
+  "keep": []
+ },
+ "26e1f1dafd9bbd54bd13": {
+  "source": "bubblfan/survivor@main",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/survivor@2786d321316c08c722d684a4b34ac9a5b3527605/",
+  "pinned": true,
+  "keep": [
+   "Build/46b4b31a113ea8dea963ad56252333b5.data.br",
+   "Build/85546b86fc5c6deaf6ce95da9fa3aadd.wasm.br"
+  ]
+ },
+ "295213c2553d09d31b3b": {
+  "source": "web-ports/baldi-mods@a9a006b703c35330ec3925de5a1edcc99df123c8",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/baldi-mods@a9a006b703c35330ec3925de5a1edcc99df123c8/",
+  "pinned": true,
+  "keep": []
+ },
+ "2cf1976d1f5bd522b6ad": {
+  "source": "shayderrr/portsv4@5a492db2b4d7a2b409989961977f882530416920",
+  "base": "https://cdn.jsdelivr.net/gh/shayderrr/portsv4@5a492db2b4d7a2b409989961977f882530416920/",
+  "pinned": true,
+  "keep": []
+ },
+ "2d9d7ed01c718533c8d9": {
+  "source": "bubbls/fnf-mods@f9179ae13bdc17ffe99a2d942b11971c8cf421d4",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/fnf-mods@f9179ae13bdc17ffe99a2d942b11971c8cf421d4/",
+  "pinned": true,
+  "keep": []
+ },
+ "2dc2f169c1776939ee9b": {
+  "source": "bubbls/ruffle@31ceb2935f9422effe7c04c3e981d45d94ddf8b3",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/ruffle@31ceb2935f9422effe7c04c3e981d45d94ddf8b3/",
+  "pinned": true,
+  "keep": []
+ },
+ "2f41050ce3865dbea3c0": {
+  "source": "web-dashers/web-dashers.github.io@9f086b9cd3297b9ab9625cf49ccb602a547ecae6",
+  "base": "https://cdn.jsdelivr.net/gh/web-dashers/web-dashers.github.io@9f086b9cd3297b9ab9625cf49ccb602a547ecae6/",
+  "pinned": true,
+  "keep": []
+ },
+ "306eb63f58a9e0108cfd": {
+  "source": "web-ports/gash@latest",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/gash@2f811e80f6fe649d0dafac7df6599d64e4fee9a3/",
+  "pinned": true,
+  "keep": []
+ },
+ "333f8ab29608c2950b3b": {
+  "source": "web-ports/baldi-mods@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/baldi-mods@debd42e16b6c6a59045e177c791c7ac779aa9c9f/",
+  "pinned": true,
+  "keep": []
+ },
+ "3427469d82bfea476458": {
+  "source": "web-ports/la-madriguera@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/la-madriguera@382bd4121bf0b484f8f8b4112cb9541d4774bf10/",
+  "pinned": true,
+  "keep": []
+ },
+ "37697fc364131591ea89": {
+  "source": "ytsodacan/tf2-build@main",
+  "base": "https://cdn.jsdelivr.net/gh/ytsodacan/tf2-build@66cc5543ea151498aec477ab3a09cb48e862b79e/",
+  "pinned": true,
+  "keep": []
+ },
+ "3a82e9235e88ce3206e2": {
+  "source": "bubbls/youtube-playables@ec4484a07a5d576d25b4bc577df6801b2e8ffb84",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@ec4484a07a5d576d25b4bc577df6801b2e8ffb84/",
+  "pinned": true,
+  "keep": []
+ },
+ "3b970fca5cbfdcc5c5da": {
+  "source": "Camzzz-vrgt/chain-chillas-web@main",
+  "base": "https://cdn.jsdelivr.net/gh/Camzzz-vrgt/chain-chillas-web@eb819b5cb33da2f97d85ed36f00a3bc8e889fa38/",
+  "pinned": true,
+  "keep": []
+ },
+ "3ca7b76f16f15969e05c": {
+  "source": "Reeyuki/lobcorp@main",
+  "base": "https://cdn.jsdelivr.net/gh/Reeyuki/lobcorp@a8815a5edf746b24ebd8028273c4de80c8f67821/",
+  "pinned": true,
+  "keep": [
+   "Build/web.data.unityweb00",
+   "Build/web.data.unityweb01",
+   "Build/web.data.unityweb02",
+   "Build/web.data.unityweb03",
+   "Build/web.data.unityweb04",
+   "Build/web.data.unityweb05",
+   "Build/web.data.unityweb06",
+   "Build/web.data.unityweb07",
+   "Build/web.data.unityweb08",
+   "Build/web.data.unityweb09",
+   "Build/web.data.unityweb10",
+   "Build/web.data.unityweb11",
+   "Build/web.data.unityweb12",
+   "Build/web.data.unityweb13",
+   "Build/web.data.unityweb14",
+   "Build/web.data.unityweb15",
+   "Build/web.data.unityweb16",
+   "Build/web.data.unityweb17",
+   "Build/web.data.unityweb18",
+   "Build/web.data.unityweb19",
+   "Build/web.data.unityweb20",
+   "Build/web.data.unityweb21",
+   "Build/web.data.unityweb22",
+   "Build/web.data.unityweb23",
+   "Build/web.data.unityweb24",
+   "Build/web.data.unityweb25",
+   "Build/web.data.unityweb26",
+   "Build/web.data.unityweb27",
+   "Build/web.data.unityweb28",
+   "Build/web.data.unityweb29",
+   "Build/web.data.unityweb30",
+   "Build/web.data.unityweb31",
+   "Build/web.data.unityweb32",
+   "Build/web.data.unityweb33",
+   "Build/web.data.unityweb34",
+   "Build/web.data.unityweb35",
+   "Build/web.data.unityweb36",
+   "Build/web.data.unityweb37",
+   "Build/web.data.unityweb38",
+   "Build/web.data.unityweb39",
+   "Build/web.data.unityweb40",
+   "Build/web.data.unityweb41",
+   "Build/web.data.unityweb42",
+   "Build/web.data.unityweb43",
+   "Build/web.data.unityweb44",
+   "Build/web.data.unityweb45",
+   "Build/web.data.unityweb46",
+   "Build/web.data.unityweb47",
+   "Build/web.data.unityweb48",
+   "Build/web.data.unityweb49",
+   "Build/web.data.unityweb50",
+   "Build/web.data.unityweb51",
+   "Build/web.data.unityweb52",
+   "Build/web.data.unityweb53",
+   "Build/web.data.unityweb54",
+   "Build/web.data.unityweb55",
+   "Build/web.data.unityweb56"
+  ]
+ },
+ "3ea23229542495ab6f47": {
+  "source": "web-ports/soft-and-wet@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/soft-and-wet@fbe43573ce7d5ebd7bb677d48978707c80e6fdad/",
+  "pinned": true,
+  "keep": []
+ },
+ "3ef822f5f3eb91b54fde": {
+  "source": "web-ports/hollow-knight-silksong@latest",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/hollow-knight-silksong@bcbe014765f2f6ca4b1d82ac25755a0299a600ab/",
+  "pinned": true,
+  "keep": []
+ },
+ "3feba3d4cb3d5ce6a01b": {
+  "source": "web-ports/hollow-knight-silksong@master",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/hollow-knight-silksong@bcbe014765f2f6ca4b1d82ac25755a0299a600ab/",
+  "pinned": true,
+  "keep": []
+ },
+ "4000cfe4ebcde09733cb": {
+  "source": "bubbls/escape-road@45b2d69c626dc365753f6922d2c48c4075683ef5",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/escape-road@45b2d69c626dc365753f6922d2c48c4075683ef5/",
+  "pinned": true,
+  "keep": []
+ },
+ "420fe994256b32e8e28d": {
+  "source": "bubbls/UGS-Assets@e4eef50361d9e575bc7cd834e14388c6e675a67e",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@e4eef50361d9e575bc7cd834e14388c6e675a67e/",
+  "pinned": true,
+  "keep": []
+ },
+ "4227274694a3e2b48538": {
+  "source": "waycrosspublicmedia/assets@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/assets@2331744b42e682e6e4514b47c1d15d746185a137/",
+  "pinned": true,
+  "keep": []
+ },
+ "42fbf1e16021c2320829": {
+  "source": "InsayneBoko/fih-port@latest",
+  "base": "https://cdn.jsdelivr.net/gh/InsayneBoko/fih-port@08fb20b217370f5e2373af88d9e207df08d638cb/",
+  "pinned": true,
+  "keep": []
+ },
+ "4425a87701a7f6b4a1a1": {
+  "source": "larpinguser/fa72c1decf204689a638fe1ed96acaed@latest",
+  "base": "https://cdn.jsdelivr.net/gh/larpinguser/fa72c1decf204689a638fe1ed96acaed@2519d48e756f1dd73271897ecde81c44c6a8c2b8/",
+  "pinned": true,
+  "keep": []
+ },
+ "456057cdd1aad2d17771": {
+  "source": "web-ports/untitled-goose-game@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/untitled-goose-game@fbdd0473a0f35fabaea9790e7d60330be1788e26/",
+  "pinned": true,
+  "keep": []
+ },
+ "45e7dc729132bcfd4c17": {
+  "source": "67-Factory/web-ports@main",
+  "base": "https://cdn.jsdelivr.net/gh/67-Factory/web-ports@7c982a2d5582ef5bad2fb98451cfabdb3898ec9d/",
+  "pinned": true,
+  "keep": [
+   "stupidbartbash/useless/index.pck",
+   "stupidbartbash/useless/index.wasm"
+  ]
+ },
+ "4a381a0ec2ea2839d9cf": {
+  "source": "aKevbo/lumassets@39dcf72cfd3d38396758105fcd0a41ac651a0bc1",
+  "base": "https://cdn.jsdelivr.net/gh/aKevbo/lumassets@39dcf72cfd3d38396758105fcd0a41ac651a0bc1/",
+  "pinned": true,
+  "keep": []
+ },
+ "4c13f1ad6fb784bc4e93": {
+  "source": "coppersalts/HTML5b@master",
+  "base": "https://cdn.jsdelivr.net/gh/coppersalts/HTML5b@bcab9d685b66969ab95271be1c4851b475ab5c5f/",
+  "pinned": true,
+  "keep": [
+   "data/the fiber 16x loop.wav"
+  ]
+ },
+ "5188992ca7e381783062": {
+  "source": "bubblfan/ice-dodo@b950830c255518c930fbc2a0bd3182e7d4cc920c",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/ice-dodo@b950830c255518c930fbc2a0bd3182e7d4cc920c/",
+  "pinned": true,
+  "keep": []
+ },
+ "51d9d53fcaa2699cd971": {
+  "source": "shayderrr/newports@501858e7d2d24dad4467463cdad972db0b19cd37",
+  "base": "https://cdn.jsdelivr.net/gh/shayderrr/newports@501858e7d2d24dad4467463cdad972db0b19cd37/",
+  "pinned": true,
+  "keep": []
+ },
+ "540f47dd82f8e2211224": {
+  "source": "bubblfan/escape-road-3@main",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/escape-road-3@ce369b3812532300e39eb549592a040e7d896aa4/",
+  "pinned": true,
+  "keep": [
+   "Build/webgl/data.unity3d"
+  ]
+ },
+ "5504c0924a19fa185852": {
+  "source": "bubbls/youtube-playables@f86d947cd3a8c7271fc251ae687bb8c9ffd2a170",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@f86d947cd3a8c7271fc251ae687bb8c9ffd2a170/",
+  "pinned": true,
+  "keep": []
+ },
+ "563e0871dda536bd8573": {
+  "source": "wnasmile/LAMAR@main",
+  "base": "https://cdn.jsdelivr.net/gh/wnasmile/LAMAR@bf8ff775baa0b9d6e530315b2553db29093bca5a/",
+  "pinned": true,
+  "keep": []
+ },
+ "5a2d02e02cbca664ac84": {
+  "source": "web-ports/buster-jam@7a9737da466721600bbecdb63e870a9eb7d5bcc6",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/buster-jam@7a9737da466721600bbecdb63e870a9eb7d5bcc6/",
+  "pinned": true,
+  "keep": []
+ },
+ "5a68162ea6fad5578d4f": {
+  "source": "web-ports/the-joy-of-creation-story-mode@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/the-joy-of-creation-story-mode@68cfd3bc098cc62819508197e4047db5ccbc0439/",
+  "pinned": true,
+  "keep": []
+ },
+ "5ceff45551f7e6827ab8": {
+  "source": "bubbls/youtube-playables@1b8d5d149e9498d3ea95aad1037d1411511d41d3",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@1b8d5d149e9498d3ea95aad1037d1411511d41d3/",
+  "pinned": true,
+  "keep": []
+ },
+ "6047b58ec92df4d9abb8": {
+  "source": "waycrosspublicmedia/maths@19a7910572966b9604b81bf6e9b85cacacc785ab",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/maths@19a7910572966b9604b81bf6e9b85cacacc785ab/",
+  "pinned": true,
+  "keep": []
+ },
+ "605c93480a28672f84ce": {
+  "source": "web-ports/fnaf-world-refreshed@52b7014293d2da62edae40a0287779e049321f60",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/fnaf-world-refreshed@52b7014293d2da62edae40a0287779e049321f60/",
+  "pinned": true,
+  "keep": []
+ },
+ "606afd403dae05e4e252": {
+  "source": "mistirk/google@eebffdf79a14f6e01e153d5cd4bed23c432874fb",
+  "base": "https://cdn.jsdelivr.net/gh/mistirk/google@eebffdf79a14f6e01e153d5cd4bed23c432874fb/",
+  "pinned": true,
+  "keep": []
+ },
+ "637e2a2acb34359cfd84": {
+  "source": "web-ports/roam0120@22de8d3b5659723c4c6986439ab13349e79320c3",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/roam0120@22de8d3b5659723c4c6986439ab13349e79320c3/",
+  "pinned": true,
+  "keep": []
+ },
+ "6458ecdb82c51a5dc840": {
+  "source": "bubbls/fnf-mods@main",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/fnf-mods@073b2f4f1e5bf5ad0b7ef794498f7fd025729694/",
+  "pinned": true,
+  "keep": [
+   "imposter-v4 copy/assets/songs/triple-trouble/Inst.ogg",
+   "imposter-v4 copy/assets/songs/triple-trouble/Voices.ogg"
+  ]
+ },
+ "647fa39616e7124f1ce8": {
+  "source": "faralong/test@main",
+  "base": "https://cdn.jsdelivr.net/gh/faralong/test@bd1be4c86598d78d0bafaa63dbbe64ea5d82cbe4/",
+  "pinned": true,
+  "keep": []
+ },
+ "656290185af8f087ebe9": {
+  "source": "waycrosspublicmedia/livediesmos@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/livediesmos@69085bfe77b9096300d1b5cd05eb9e92c72c34bc/",
+  "pinned": true,
+  "keep": []
+ },
+ "65700dd8e1f4b30eab17": {
+  "source": "bubbls/UGS-Assets@6abd0105b36398d6479b3c064d3520d52ff0c96e",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@6abd0105b36398d6479b3c064d3520d52ff0c96e/",
+  "pinned": true,
+  "keep": []
+ },
+ "65b48bd65fbdceee1a3a": {
+  "source": "bubbls/UGS-Assets@ac5cdfc0042aca584e72619375b4aca948a9243c",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@ac5cdfc0042aca584e72619375b4aca948a9243c/",
+  "pinned": true,
+  "keep": []
+ },
+ "6642436267f41c5c9402": {
+  "source": "genizymath/fnfm@main",
+  "base": "https://cdn.jsdelivr.net/gh/genizymath/fnfm@908e9c01a7978a00a00282f00f7a8753259f9713/",
+  "pinned": true,
+  "keep": []
+ },
+ "6698aa20ec7f08f3ff49": {
+  "source": "mario1D240/undertale-last-breath-remake-bad-time-simulator@master",
+  "base": "https://cdn.jsdelivr.net/gh/mario1D240/undertale-last-breath-remake-bad-time-simulator@bed41b7f9849c9cbe3634fe78bc112110f46d02a/",
+  "pinned": true,
+  "keep": []
+ },
+ "67a77fb961bd78dd14d0": {
+  "source": "bubbls/UGS-Assets@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@9cf433220236bb0471ab3a68ec8fe3e0a2799e36/",
+  "pinned": true,
+  "keep": []
+ },
+ "67d6fe6ffd246307a844": {
+  "source": "bubblfan/sprunki@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/sprunki@7ff2329186eb8b8c80d16826cd319e3c7d2cf776/",
+  "pinned": true,
+  "keep": []
+ },
+ "68a6428c325093e9476d": {
+  "source": "Stinkalistic/junk@main",
+  "base": "https://cdn.jsdelivr.net/gh/Stinkalistic/junk@135501a3c705c8795f185c8cda4911ee2f14313d/",
+  "pinned": true,
+  "keep": [
+   "iwbtg/resources.zip.part1",
+   "iwbtg/resources.zip.part2",
+   "iwbtg/resources.zip.part3",
+   "iwbtg/resources.zip.part4",
+   "iwbtg/resources.zip.part5"
+  ]
+ },
+ "69ccb493d544faa036ec": {
+  "source": "web-ports/garten-of-banban@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/garten-of-banban@a82c94ea3e9a2f2cbc2e1d925007947134b4f156/",
+  "pinned": true,
+  "keep": []
+ },
+ "6cd2842ef258f5dfa3d8": {
+  "source": "blazerida/fnaf@main",
+  "base": "https://cdn.jsdelivr.net/gh/blazerida/fnaf@2bb119488b921da59a24521a2458a0a8272d9fd8/",
+  "pinned": true,
+  "keep": []
+ },
+ "6d1e63a1d2fa3359008b": {
+  "source": "mll-enh/die@fe0e5b08118dacdefc79f2b1427b283be80a9447",
+  "base": "https://cdn.jsdelivr.net/gh/mll-enh/die@fe0e5b08118dacdefc79f2b1427b283be80a9447/",
+  "pinned": true,
+  "keep": []
+ },
+ "6e8ea54ffcaa5bc05685": {
+  "source": "larpinguser/pikuniku@main",
+  "base": "https://cdn.jsdelivr.net/gh/larpinguser/pikuniku@595fa59fa1432b0e10151da1c89d1a5a733b967d/",
+  "pinned": true,
+  "keep": []
+ },
+ "6f7bd732841b5ee3383c": {
+  "source": "web-ports/duck-8@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/duck-8@e383317e834db183a3893b0303b4d7d9be2a473b/",
+  "pinned": true,
+  "keep": []
+ },
+ "6fb50e321d75a7b0a43c": {
+  "source": "bodrumkat/hardes1@main",
+  "base": "https://cdn.jsdelivr.net/gh/bodrumkat/hardes1@cb665a96ea6f58ab2ed0305af074750a245cbab6/",
+  "pinned": true,
+  "keep": []
+ },
+ "709fc468b6ff27ac999a": {
+  "source": "web-ports/christmas-massacre@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/christmas-massacre@156b0e5a5665eadc9258d2d3d9c93c21b4cfceb7/",
+  "pinned": true,
+  "keep": []
+ },
+ "718d062734fb4f59d621": {
+  "source": "greeniYT/y@main",
+  "base": "https://cdn.jsdelivr.net/gh/greeniYT/y@1ef2ddb02b3f4741033f8221ed1f97d47fbe3f5b/",
+  "pinned": true,
+  "keep": []
+ },
+ "728d722a6f9a5e7b13ae": {
+  "source": "bubbls/youtube-playables@7c0b0f0a4803764b608f96649e0970d56c2b860a",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@7c0b0f0a4803764b608f96649e0970d56c2b860a/",
+  "pinned": true,
+  "keep": []
+ },
+ "72f5d622201d841debd6": {
+  "source": "bubbls/youtube-playables@c5eefc5c13316b94c58e63cb5270b99a13c88fea",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@c5eefc5c13316b94c58e63cb5270b99a13c88fea/",
+  "pinned": true,
+  "keep": [
+   "solar-smash/StreamingAssets/AssetBundles/WebGL/planets",
+   "solar-smash/StreamingAssets/AssetBundles/WebGL/planets2"
+  ]
+ },
+ "731e19c49f54bd192912": {
+  "source": "bubbls/ports@main",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/ports@6358736132208699cda37b554c75510a5fb77e41/",
+  "pinned": true,
+  "keep": []
+ },
+ "735f8e8d08fdfc858173": {
+  "source": "reeyuki/frickbears3port@664d858164fd6ce6302002b2196f2c3be02656af",
+  "base": "https://cdn.jsdelivr.net/gh/reeyuki/frickbears3port@664d858164fd6ce6302002b2196f2c3be02656af/",
+  "pinned": true,
+  "keep": [
+   "game.unx00",
+   "music.dat00",
+   "music.dat01",
+   "music.dat02",
+   "music.dat03",
+   "voicelines_ingame.dat00"
+  ]
+ },
+ "73c940b7f1296b62405e": {
+  "source": "wnasmile/LAMAR@4e2ced5ad916836e4d6bc31dab3b9c660b51d678",
+  "base": "https://cdn.jsdelivr.net/gh/wnasmile/LAMAR@4e2ced5ad916836e4d6bc31dab3b9c660b51d678/",
+  "pinned": true,
+  "keep": []
+ },
+ "7494ba1099d63a2e306a": {
+  "source": "3dcrazycattle/jride2@main",
+  "base": "https://cdn.jsdelivr.net/gh/3dcrazycattle/jride2@6aa843be765438f1035d1f93680330a6ba28e014/",
+  "pinned": true,
+  "keep": []
+ },
+ "762b9f5571df88c328c5": {
+  "source": "clever-portal/useless@main",
+  "base": "https://cdn.jsdelivr.net/gh/clever-portal/useless@1af9de080eb8e49569ef55682ee452f6b7ab1078/",
+  "pinned": true,
+  "keep": []
+ },
+ "7645df2f81318475bea2": {
+  "source": "web-ports/sugary-spire-pizzano@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/sugary-spire-pizzano@238a454522ebd6e214e262ad39fa25334154425c/",
+  "pinned": true,
+  "keep": []
+ },
+ "78af0853fe26c0a37440": {
+  "source": "web-ports/scoutdingo@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/scoutdingo@4ca3ad113377a4131bba76bf41bea35834a7bfcb/",
+  "pinned": true,
+  "keep": []
+ },
+ "7910de7fcab9248cbe5a": {
+  "source": "bubbls/UGS-Assets@b8b1d16cab9dacd3362af133b63e9c782de5cd1d",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@b8b1d16cab9dacd3362af133b63e9c782de5cd1d/",
+  "pinned": true,
+  "keep": []
+ },
+ "7961edbbef50c4990547": {
+  "source": "web-ports/clover-pit@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/clover-pit@2ea4c7c5e25f56caacbec13c8540bc70cc81ff66/",
+  "pinned": true,
+  "keep": []
+ },
+ "7cc82d72d535a511c817": {
+  "source": "bubbls/UGS-Assets@354e3c6939a08e472482653567d566ba3a2aa527",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@354e3c6939a08e472482653567d566ba3a2aa527/",
+  "pinned": true,
+  "keep": []
+ },
+ "7f484801dfef2e6d8a89": {
+  "source": "bubbls/fnf-mods@6b6680f79ab8c4e8349a920c2a240c5e7ee689ea",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/fnf-mods@6b6680f79ab8c4e8349a920c2a240c5e7ee689ea/",
+  "pinned": true,
+  "keep": []
+ },
+ "7f5c09c799404b0ad457": {
+  "source": "web-ports/yomi-hustle@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/yomi-hustle@dab11bc3c2f53ab921c773f24939d7da7b293577/",
+  "pinned": true,
+  "keep": []
+ },
+ "80306e15a886905bf39e": {
+  "source": "web-ports/pet-the-cat@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/pet-the-cat@82c47ef19c710a970b0a3a63d6e3827310afb583/",
+  "pinned": true,
+  "keep": []
+ },
+ "80322addb7d9a39c6672": {
+  "source": "web-ports/needy-streamer-overload@latest",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/needy-streamer-overload@59681566ec4e499caf20511e288aeb26c27daa08/",
+  "pinned": true,
+  "keep": []
+ },
+ "8043df834613f92f2efd": {
+  "source": "New25Said/new25said.github.io@0d8f7bc91a54202f225dc78152649433108637ef",
+  "base": "https://cdn.jsdelivr.net/gh/New25Said/new25said.github.io@0d8f7bc91a54202f225dc78152649433108637ef/",
+  "pinned": true,
+  "keep": []
+ },
+ "81f0fab2346da9126b2f": {
+  "source": "bubblfan/brainrot@main",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/brainrot@62d9ad5dc24b75038d4effe4f7e2cb889eb7b886/",
+  "pinned": true,
+  "keep": []
+ },
+ "837a2a8ff6cf379591a7": {
+  "source": "larpinguser/HelloWorldScriptBasicFunctionCSharpIsCool@main",
+  "base": "https://cdn.jsdelivr.net/gh/larpinguser/HelloWorldScriptBasicFunctionCSharpIsCool@6a6cf53d66fe8452ca6c1896ce0ce41f1ba12e0e/",
+  "pinned": true,
+  "keep": []
+ },
+ "855562c0732ccb889f25": {
+  "source": "EndemansetNEW/eaglercraft1.5.2@main",
+  "base": "https://cdn.jsdelivr.net/gh/EndemansetNEW/eaglercraft1.5.2@306c0e4894eb8b7e5151c8d7ed89b5b7b4dfec83/",
+  "pinned": true,
+  "keep": []
+ },
+ "85764f5329730163433c": {
+  "source": "Reeyuki/PlagueIncEvolved@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/Reeyuki/PlagueIncEvolved@79306ef07b5456ebdc6d25dc023aa61184c1ae27/",
+  "pinned": true,
+  "keep": [
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part00",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part01",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part02",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part03",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part04",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part05",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part06",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part07",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part08",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part09",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part10",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part11",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part12",
+   "Build/3719aa6c33bf126ed64864ee5fc2fafc.data.part13",
+   "Build/6b69ec426bff8a6bd4e760a1d5f507b9.wasm.part00"
+  ]
+ },
+ "85ebaa76555dc7ba900a": {
+  "source": "web-ports/srb2@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/srb2@f6702b8f077bf7b23a8e40cbbb6c18d4fe061cf8/",
+  "pinned": true,
+  "keep": []
+ },
+ "8664c777d9324c7bbce5": {
+  "source": "waycrosspublicmedia/images@9ef355430f540158e43461a9aba4908bb1a78d8e",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/images@9ef355430f540158e43461a9aba4908bb1a78d8e/",
+  "pinned": true,
+  "keep": []
+ },
+ "87916bdcfa19ce0cc38f": {
+  "source": "web-ports/tabs@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/tabs@f03af105ef2a57a6a7c6ccf1831c95da3327c6f0/",
+  "pinned": true,
+  "keep": []
+ },
+ "883fa471338f2c740b17": {
+  "source": "taskmaster773/google-class@98d73056bfa9d476eb9fb3df8eaf418fba6d6f01",
+  "base": "https://cdn.jsdelivr.net/gh/taskmaster773/google-class@98d73056bfa9d476eb9fb3df8eaf418fba6d6f01/",
+  "pinned": true,
+  "keep": [
+   "bad-parenting/Build/Build.data",
+   "bad-parenting/Build/Build.wasm"
+  ]
+ },
+ "885fab2aa0728f882b37": {
+  "source": "taskmaster773/google-class@27c6b09079ae1e75e5fe401aa75276c7a72005fc",
+  "base": "https://cdn.jsdelivr.net/gh/taskmaster773/google-class@27c6b09079ae1e75e5fe401aa75276c7a72005fc/",
+  "pinned": true,
+  "keep": []
+ },
+ "8d30a1264620fcc4ab7a": {
+  "source": "Camzzz-vrgt/the-one-fish-web@main",
+  "base": "https://cdn.jsdelivr.net/gh/Camzzz-vrgt/the-one-fish-web@6206af991991cc6903f1e020c542e5ee26023dbd/",
+  "pinned": true,
+  "keep": []
+ },
+ "8d7d5fc9babcc4ef90a0": {
+  "source": "web-ports/cuphead@c9ff1b6b16f9d402b78a42fc2200e1c076c0ab6e",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/cuphead@c9ff1b6b16f9d402b78a42fc2200e1c076c0ab6e/",
+  "pinned": true,
+  "keep": []
+ },
+ "8f1c2ee14211cf221732": {
+  "source": "larpinguser/ravenfield@main",
+  "base": "https://cdn.jsdelivr.net/gh/larpinguser/ravenfield@40f45e83e251afdeb002033456d266f0ec4d3cc7/",
+  "pinned": true,
+  "keep": []
+ },
+ "910a0e1cfdcd81c76f6c": {
+  "source": "bubbls/youtube-playables@8c0add17e99e4cbe9eaf6bb9e7487c3ad08c915a",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@8c0add17e99e4cbe9eaf6bb9e7487c3ad08c915a/",
+  "pinned": true,
+  "keep": []
+ },
+ "928e36f53936ab3b1d1f": {
+  "source": "web-ports/20-minutes@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/20-minutes@e82366ecffd3ed46f804da050d02a44422986204/",
+  "pinned": true,
+  "keep": []
+ },
+ "953db8ea7ceffe12462b": {
+  "source": "bubblfan/cg-rip@main",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/cg-rip@151f9126d2ccb6b81dc0f93155e305900d423d5c/",
+  "pinned": true,
+  "keep": []
+ },
+ "95df7a7a05327ca7521e": {
+  "source": "Camzzz-vrgt/gamble-with-your-friends-web@main",
+  "base": "https://cdn.jsdelivr.net/gh/Camzzz-vrgt/gamble-with-your-friends-web@d7b3ac61ce6d2cb98e212dfa01ba0df413539a53/",
+  "pinned": true,
+  "keep": []
+ },
+ "984b71be8833a577be6f": {
+  "source": "bubbls/ruffle@58d9d25357dc8597da2691dc003f35c4ca25ac65",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/ruffle@58d9d25357dc8597da2691dc003f35c4ca25ac65/",
+  "pinned": true,
+  "keep": []
+ },
+ "984db3c028f2af0ed7a8": {
+  "source": "waycrosspublicmedia/fnfmods@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/fnfmods@8679c0fe47a99f5657f04958fd06c5abdaa4a6b9/",
+  "pinned": true,
+  "keep": []
+ },
+ "9858b1b89419f9b1ee19": {
+  "source": "waycrosspublicmedia/fnf@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/fnf@3d3a75f09cc25b4591d679ff89e6a4d71c619714/",
+  "pinned": true,
+  "keep": []
+ },
+ "98b8be54c81810bedb2b": {
+  "source": "web-ports/raldi@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/raldi@6eb333ffc206cc36a18b496a6dcd2229aa1ace1c/",
+  "pinned": true,
+  "keep": []
+ },
+ "9941e9769f519acb1f97": {
+  "source": "playlettee/wbwwb@main",
+  "base": "https://cdn.jsdelivr.net/gh/playlettee/wbwwb@7dd9bdb74222707302274e7851985392776a40e5/",
+  "pinned": true,
+  "keep": []
+ },
+ "9d951c8ed6d01512e7b6": {
+  "source": "bubbls/UGS-Assets@a39ea4b5ce534bf7b1c21000a2a0929fef178a1e",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@a39ea4b5ce534bf7b1c21000a2a0929fef178a1e/",
+  "pinned": true,
+  "keep": []
+ },
+ "9e4eae67d0f024ee27dc": {
+  "source": "bubbls/ports@latest",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/ports@6358736132208699cda37b554c75510a5fb77e41/",
+  "pinned": true,
+  "keep": []
+ },
+ "9ea59d26a065b20fc64f": {
+  "source": "shayderrr/port@main",
+  "base": "https://cdn.jsdelivr.net/gh/shayderrr/port@2f3494b96640dccaf62b7ab12f416eea756017b9/",
+  "pinned": true,
+  "keep": []
+ },
+ "9eed5c773631abb8f183": {
+  "source": "slqntdevss/Kindergarten3Port@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/slqntdevss/Kindergarten3Port@54992074c0e47888db4187134a8952ec92d3d30f/",
+  "pinned": true,
+  "keep": [
+   "Build/Kindergarten3Port.data",
+   "Build/Kindergarten3Port.wasm"
+  ]
+ },
+ "9f23610a071d702ab17b": {
+  "source": "web-ports/granny@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/granny@60c96c26856a76aac5e8aa15fc7310bf0fc01b4e/",
+  "pinned": true,
+  "keep": []
+ },
+ "a06c3d9d3ec09a38c527": {
+  "source": "bubbls/UGS-Assets@main",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@9cf433220236bb0471ab3a68ec8fe3e0a2799e36/",
+  "pinned": true,
+  "keep": [
+   "gardenless/assets/resources/native/1a/1aae2f737.07144.pvr"
+  ]
+ },
+ "a10c45f592700395b6d2": {
+  "source": "waycrosspublicmedia/fnf@00d21c48bb912e5b6b3373ca21c793c135aae5d8",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/fnf@00d21c48bb912e5b6b3373ca21c793c135aae5d8/",
+  "pinned": true,
+  "keep": []
+ },
+ "a118f2c18890d8ac543e": {
+  "source": "waycrosspublicmedia/whatver@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/whatver@f7553d10209f816c80ea9b8fb4e2342fc9750777/",
+  "pinned": true,
+  "keep": [
+   "nextyou/Build/web.data.unityweb",
+   "underwheels/index.wasm"
+  ]
+ },
+ "a326cfc7e14fc1ff9fe4": {
+  "source": "bubblfan/fancade@main",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/fancade@12e8c2fbd608c19711d799e4e46759ac6eb16df3/",
+  "pinned": true,
+  "keep": []
+ },
+ "a3a80b10c37529419cc7": {
+  "source": "larpinguser/granny3-webport@main",
+  "base": "https://cdn.jsdelivr.net/gh/larpinguser/granny3-webport@021df1a56e140b7708fd948625630964a5192439/",
+  "pinned": true,
+  "keep": []
+ },
+ "a40eb26e69beb7e6222c": {
+  "source": "web-ports/SLENDYTUBBIES@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/SLENDYTUBBIES@efd9ef91acd1282a9ec4cae5bfd2fadc4f9f07ce/",
+  "pinned": true,
+  "keep": []
+ },
+ "a4120396f0c406ba5232": {
+  "source": "bubbls/youtube-playables@7a07c4e4e329f22db1493829dafaa992c62bc783",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@7a07c4e4e329f22db1493829dafaa992c62bc783/",
+  "pinned": true,
+  "keep": []
+ },
+ "a5959702a4be933a5a44": {
+  "source": "bubbls/UGS-Assets@df3f505bea1fcfbe3f7e0e64c384e9ec15b47ee1",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@df3f505bea1fcfbe3f7e0e64c384e9ec15b47ee1/",
+  "pinned": true,
+  "keep": []
+ },
+ "a84c3e93162f75da7ac4": {
+  "source": "web-ports/jumbo-mario@3c8edc6da0583e9c87d39a6f01969da5c7478ef1",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/jumbo-mario@3c8edc6da0583e9c87d39a6f01969da5c7478ef1/",
+  "pinned": true,
+  "keep": []
+ },
+ "a90c144969c5c2e84129": {
+  "source": "web-ports/ac-gamecube@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/ac-gamecube@02e63512555558da9a4a1db5fc8c7ea7a0baffdc/",
+  "pinned": true,
+  "keep": []
+ },
+ "aa9a5834ff760ae323ec": {
+  "source": "fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@de2858a9fa7b7176cee2788842d4278686969811",
+  "base": "https://cdn.jsdelivr.net/gh/fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@de2858a9fa7b7176cee2788842d4278686969811/",
+  "pinned": true,
+  "keep": [
+   "games/dadish3d/Build/1e1205ddd913941ee03ba9e2184e5318.data",
+   "games/dadish3d/Build/95c35c14f99c257b8362061616967b38.wasm",
+   "games/idle-lumber-inc-main/idle-lumber-inc-main/Build/Web_IdleLumber.data.unityweb",
+   "games/idle-lumber-inc-main/idle-lumber-inc-main/Build/Web_IdleLumber.wasm.unityweb",
+   "games/merge-harvest-main/merge-harvest-main/Build/WebBuildGD_231.data.unityweb",
+   "games/parking-fury-3d-main/parking-fury-3d-main/Build/ParkingFury3D.asm.code.unityweb"
+  ]
+ },
+ "ad77e61e87084ab40170": {
+  "source": "web-ports/celeste@4f043a5ce121b74dc54ce56d74f213a2eeea6b4e",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/celeste@4f043a5ce121b74dc54ce56d74f213a2eeea6b4e/",
+  "pinned": true,
+  "keep": []
+ },
+ "add7309ae0589e225e19": {
+  "source": "bubblfan/polytrack@feb7f045e85fdf07e0d7f7e6d0f08984b9fe20d6",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/polytrack@feb7f045e85fdf07e0d7f7e6d0f08984b9fe20d6/",
+  "pinned": true,
+  "keep": []
+ },
+ "ae0c2e722cfada3de013": {
+  "source": "web-ports/fear-and-hunger@491156e1a00da0992cea9f9985a72f04874b8b79",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/fear-and-hunger@491156e1a00da0992cea9f9985a72f04874b8b79/",
+  "pinned": true,
+  "keep": []
+ },
+ "ae55d17b0be3276f969e": {
+  "source": "bubblfan/google-class@23207b238c7c587d12da3cac4233366120ea47c0",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/google-class@23207b238c7c587d12da3cac4233366120ea47c0/",
+  "pinned": true,
+  "keep": []
+ },
+ "afb8cd7e5fc4bcaad27d": {
+  "source": "angrybirds-s4uk/angrybirdschrome-source-html5@main",
+  "base": "https://cdn.jsdelivr.net/gh/angrybirds-s4uk/angrybirdschrome-source-html5@e2ce95b41d3917560a2501f1478d6749e1b92b65/",
+  "pinned": true,
+  "keep": []
+ },
+ "b01c62d118fa22cf6808": {
+  "source": "web-ports/miside@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/miside@323f1ee5eb61b9ed3221656ce3790136f979557a/",
+  "pinned": true,
+  "keep": []
+ },
+ "b1220c0d5b2a8e6465c4": {
+  "source": "waycrosspublicmedia/teardrop@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/teardrop@9861ef74314cba5b6a98bd27bb979889b5eef666/",
+  "pinned": true,
+  "keep": []
+ },
+ "b17af91f07d35f1a2b34": {
+  "source": "web-ports/sally-face@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/sally-face@2a30dae2e11272c279dd9483094c37894a27f23a/",
+  "pinned": true,
+  "keep": []
+ },
+ "b18b4345e4db0b6e8745": {
+  "source": "web-ports/gorilla-tag@latest",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/gorilla-tag@01e75c72bbf0d5a2dabf465e7f4d650bd66249f6/",
+  "pinned": true,
+  "keep": []
+ },
+ "b34efb3a96557e50f513": {
+  "source": "waycrosspublicmedia/waycrosspublicmedia.github.io@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/waycrosspublicmedia.github.io@155005f1bd737dab1ff21649e33d0d74b7d3a02d/",
+  "pinned": true,
+  "keep": [
+   "lobotomy/assets/images/hous/lobotomy/logodomy/bgfire.png"
+  ]
+ },
+ "b3f6987dbb92a1083d85": {
+  "source": "pegege-classroom/swwq@main",
+  "base": "https://cdn.jsdelivr.net/gh/pegege-classroom/swwq@9f1ee6c3ddba74535060a43db38194ded2c4d665/",
+  "pinned": true,
+  "keep": []
+ },
+ "b405691a412048f79753": {
+  "source": "bubbls/UGS-Assets@5d03e63d760d24f4d1a0d3d7757cfae820b58814",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@5d03e63d760d24f4d1a0d3d7757cfae820b58814/",
+  "pinned": true,
+  "keep": [
+   "fruit ninja/vendors.bundle.js"
+  ]
+ },
+ "b7de6153c3c52398999c": {
+  "source": "bubbls/youtube-playables@af7a20f1ed51753e07b394f8680eaa5699d1fc2c",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@af7a20f1ed51753e07b394f8680eaa5699d1fc2c/",
+  "pinned": true,
+  "keep": []
+ },
+ "b8bae150a7e314df0cbf": {
+  "source": "larpinguser/q8j@main",
+  "base": "https://cdn.jsdelivr.net/gh/larpinguser/q8j@db4fc57d357e7112b1fec84f0c1428cd78214910/",
+  "pinned": true,
+  "keep": []
+ },
+ "b8fcca9bde8dc1d93a1c": {
+  "source": "web-ports/mindwave@latest",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/mindwave@df0638158961ee1c7ac987ffa48188982ed3bfc1/",
+  "pinned": true,
+  "keep": []
+ },
+ "b9e77e8f21a22e741796": {
+  "source": "web-ports/flying-gorilla@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/flying-gorilla@b6873536e2b227d76800f08a42183949f9b1beb5/",
+  "pinned": true,
+  "keep": []
+ },
+ "ba85e40d92079837d840": {
+  "source": "web-ports/talking-hippo@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/talking-hippo@76dbedecc0e65c585d90b295b996fd0984349d4e/",
+  "pinned": true,
+  "keep": []
+ },
+ "bb0a0186c223e31dd538": {
+  "source": "web-ports/adgac@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/adgac@af2c9445175376a5f9b5d7446e59594571f17e54/",
+  "pinned": true,
+  "keep": []
+ },
+ "bc7542bd009e99d9578d": {
+  "source": "bubbls/fnf-mods@72c8d4c250ac08d604f1c928274e52373d998fad",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/fnf-mods@72c8d4c250ac08d604f1c928274e52373d998fad/",
+  "pinned": true,
+  "keep": []
+ },
+ "be26dbca1cbbd539d4f8": {
+  "source": "thirstygithub/mcsmw@76c4bf57bc51fbaa6728f0e93ec51797dda94731",
+  "base": "https://cdn.jsdelivr.net/gh/thirstygithub/mcsmw@76c4bf57bc51fbaa6728f0e93ec51797dda94731/",
+  "pinned": true,
+  "keep": []
+ },
+ "be598818036f81ceb0f9": {
+  "source": "web-ports/fnae@c9c8b513a27155bf37c4ab3dee74e99b12b895ba",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/fnae@c9c8b513a27155bf37c4ab3dee74e99b12b895ba/",
+  "pinned": true,
+  "keep": []
+ },
+ "c054e231d5086576353a": {
+  "source": "slqntdevss/ShiftAtMidnightPort@9d5cffa1e1b7ca2e35e1fb6154c77eb87c4f0a4a",
+  "base": "https://cdn.jsdelivr.net/gh/slqntdevss/ShiftAtMidnightPort@9d5cffa1e1b7ca2e35e1fb6154c77eb87c4f0a4a/",
+  "pinned": true,
+  "keep": []
+ },
+ "c2b3fa53969d0c812d27": {
+  "source": "bubbls/UGS-Assets@9defddfd6a5653144cd8c423f6fb83d532dc9967",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@9defddfd6a5653144cd8c423f6fb83d532dc9967/",
+  "pinned": true,
+  "keep": []
+ },
+ "c44b6d1c8804ea264606": {
+  "source": "thirstygithub/castlecrashers@ea13505deba6eee1af52532ca4945ab15bf9d00c",
+  "base": "https://cdn.jsdelivr.net/gh/thirstygithub/castlecrashers@ea13505deba6eee1af52532ca4945ab15bf9d00c/",
+  "pinned": true,
+  "keep": []
+ },
+ "c668a7ad4919238748d2": {
+  "source": "bubblfan/bl@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/bl@4bbb440dc3e51a8cd135fdbdd64f027f689866bc/",
+  "pinned": true,
+  "keep": []
+ },
+ "c7f92e68c55932fb4029": {
+  "source": "clever-portal/endacopia@main",
+  "base": "https://cdn.jsdelivr.net/gh/clever-portal/endacopia@0d32b3028964f14814ffbe4d143ce6fab8203ed6/",
+  "pinned": true,
+  "keep": []
+ },
+ "c8c93e97465e99f4d76c": {
+  "source": "waycrosspublicmedia/fnf@main",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/fnf@3d3a75f09cc25b4591d679ff89e6a4d71c619714/",
+  "pinned": true,
+  "keep": []
+ },
+ "c9d793ae6e70899fbdde": {
+  "source": "bubbls/UGS-Assets@latest",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@9cf433220236bb0471ab3a68ec8fe3e0a2799e36/",
+  "pinned": true,
+  "keep": []
+ },
+ "cb4db42899f783912c0b": {
+  "source": "shayderrr/portsv4@f062252f3248db5a493ede8b57e68a29ae96dee3",
+  "base": "https://cdn.jsdelivr.net/gh/shayderrr/portsv4@f062252f3248db5a493ede8b57e68a29ae96dee3/",
+  "pinned": true,
+  "keep": []
+ },
+ "cbb1c175f1911b4f2f1a": {
+  "source": "bubbls/ruffle@8ba7f083496ec787377881857d02bb2012cd7ffa",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/ruffle@8ba7f083496ec787377881857d02bb2012cd7ffa/",
+  "pinned": true,
+  "keep": []
+ },
+ "cc8f4c85579529891cb1": {
+  "source": "Nailington/3kh0-assets@aeb371b7e88542fd5e61eeed9e967a446d84fe1b",
+  "base": "https://cdn.jsdelivr.net/gh/Nailington/3kh0-assets@aeb371b7e88542fd5e61eeed9e967a446d84fe1b/",
+  "pinned": true,
+  "keep": []
+ },
+ "cc9b333e82f1d047ce0c": {
+  "source": "bubblfan/ice-dodo@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/ice-dodo@60a66beea9d2a1aacb6ca48384112029cd52cebd/",
+  "pinned": true,
+  "keep": []
+ },
+ "cdb82ed47360564727a1": {
+  "source": "mll-enh/diesmosfilehost@8679c0fe47a99f5657f04958fd06c5abdaa4a6b9",
+  "base": "https://cdn.jsdelivr.net/gh/mll-enh/diesmosfilehost@8679c0fe47a99f5657f04958fd06c5abdaa4a6b9/",
+  "pinned": true,
+  "keep": []
+ },
+ "ce5580b00327687eba81": {
+  "source": "bubbls/youtube-playables@213d19aad1db5acdebe8e07a80ae4998f3146e33",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@213d19aad1db5acdebe8e07a80ae4998f3146e33/",
+  "pinned": true,
+  "keep": []
+ },
+ "ce85d01f0e5728fcae41": {
+  "source": "my-files-schoolum/spi@main",
+  "base": "https://cdn.jsdelivr.net/gh/my-files-schoolum/spi@99fca596d055f3592d0bc46c8d2ca6a4b14b1cd2/",
+  "pinned": true,
+  "keep": []
+ },
+ "cf131ce5a7519fa235bc": {
+  "source": "waycrosspublicmedia/fnf-mods@6b6680f79ab8c4e8349a920c2a240c5e7ee689ea",
+  "base": "https://cdn.jsdelivr.net/gh/waycrosspublicmedia/fnf-mods@6b6680f79ab8c4e8349a920c2a240c5e7ee689ea/",
+  "pinned": true,
+  "keep": []
+ },
+ "d02e684ebc71320f3a24": {
+  "source": "bubbls/UGS-Assets@5765230aac4c0072a5b1021eab4a6a4b9df597f9",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@5765230aac4c0072a5b1021eab4a6a4b9df597f9/",
+  "pinned": true,
+  "keep": []
+ },
+ "d0b0f69f816419789adf": {
+  "source": "greeniYT/man@main",
+  "base": "https://cdn.jsdelivr.net/gh/greeniYT/man@6bd1ed41d06061c1fbe0fa04d181e2241264de0e/",
+  "pinned": true,
+  "keep": []
+ },
+ "d1ba4f1a21d7dc3e0feb": {
+  "source": "bubbls/UGS-Assets@c8207b769940d128480c318e32b5d366a665db5b",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@c8207b769940d128480c318e32b5d366a665db5b/",
+  "pinned": true,
+  "keep": [
+   "highway racer 2/Build/game.data.unityweb"
+  ]
+ },
+ "d2d4369d692d203ad25d": {
+  "source": "bubbls/ruffle@a25d711e6294241dd4ad89f5ef65dc6bf34fcb24",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/ruffle@a25d711e6294241dd4ad89f5ef65dc6bf34fcb24/",
+  "pinned": true,
+  "keep": []
+ },
+ "d3a0123d989495ca6c59": {
+  "source": "bubbls/UGS-Assets@73c3ee879d029ed516e299c98849af5bc14871ff",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@73c3ee879d029ed516e299c98849af5bc14871ff/",
+  "pinned": true,
+  "keep": []
+ },
+ "d4f1396cc3ea88ff98f6": {
+  "source": "jargdev/openWheels@main",
+  "base": "https://cdn.jsdelivr.net/gh/jargdev/openWheels@33d018440c27e8a7df5b19b71979a1ba19adea33/",
+  "pinned": true,
+  "keep": []
+ },
+ "d637502b6b954967aa29": {
+  "source": "greeniYT/gug@main",
+  "base": "https://cdn.jsdelivr.net/gh/greeniYT/gug@20594ffaf574a2bedf15cb694644187369e5e658/",
+  "pinned": true,
+  "keep": []
+ },
+ "d8eaf148c3dcfe842b52": {
+  "source": "web-ports/antonblast@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/antonblast@1534cf1f683ccd14679813b3f7d2bb403875d8be/",
+  "pinned": true,
+  "keep": []
+ },
+ "da002287af99d7c5be7a": {
+  "source": "bubbls/youtube-playables@149c5018a75690eac83f052bfc6601e31ec0459b",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@149c5018a75690eac83f052bfc6601e31ec0459b/",
+  "pinned": true,
+  "keep": []
+ },
+ "da303dfc994b42f015b0": {
+  "source": "bubblfan/quake3@master",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/quake3@57acb6f5de92d7fa83992d7470779f1e8dce2776/",
+  "pinned": true,
+  "keep": []
+ },
+ "da414e28be93e9cf2519": {
+  "source": "bubblfan/mcpeweb@latest",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/mcpeweb@969af2350ff5872b067283fd1dd227c048439942/",
+  "pinned": true,
+  "keep": [
+   "web-build.zip"
+  ]
+ },
+ "dd2c355e8d6d461ad896": {
+  "source": "web-ports/fish@latest",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/fish@e11b1e847859e1fbba6cb102b7d7ffac576327fc/",
+  "pinned": true,
+  "keep": []
+ },
+ "dd737e9889aa2cfb3b4c": {
+  "source": "67-Factory/oneshotthing@main",
+  "base": "https://cdn.jsdelivr.net/gh/67-Factory/oneshotthing@168f34c60799ab6559e1e6c4ddc2d79ff3a71d3f/",
+  "pinned": true,
+  "keep": []
+ },
+ "ddf8073a618ed9a682a8": {
+  "source": "bubbls/youtube-playables@ed57fd6dbc91143221b05fdf61be73bacc375843",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@ed57fd6dbc91143221b05fdf61be73bacc375843/",
+  "pinned": true,
+  "keep": []
+ },
+ "deb60f309667482567f7": {
+  "source": "bubbls/UGS-Assets@104c364f36401fd94165923f6b5a76c113e3540e",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@104c364f36401fd94165923f6b5a76c113e3540e/",
+  "pinned": true,
+  "keep": []
+ },
+ "df17da2a06544993e8a4": {
+  "source": "bubbls/UGS-Assets@60243fe19e191ac4fc09b71c48b965cf25f30f5c",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@60243fe19e191ac4fc09b71c48b965cf25f30f5c/",
+  "pinned": true,
+  "keep": [
+   "station 141/Build/WebGL.data.unityweb"
+  ]
+ },
+ "df58cdadd54c73a63195": {
+  "source": "bubbls/fnf-mods@latest",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/fnf-mods@073b2f4f1e5bf5ad0b7ef794498f7fd025729694/",
+  "pinned": true,
+  "keep": []
+ },
+ "dfd7b9b20db892bbacb8": {
+  "source": "shayderrr/portsv4@6542ad4a02294cc773642ca7f7a8f75683c45fe7",
+  "base": "https://cdn.jsdelivr.net/gh/shayderrr/portsv4@6542ad4a02294cc773642ca7f7a8f75683c45fe7/",
+  "pinned": true,
+  "keep": []
+ },
+ "e07278913243bc0a74a6": {
+  "source": "web-ports/in-stars-and-time@27e9333ba913797a32bd6c4c630e532aff97e967",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/in-stars-and-time@27e9333ba913797a32bd6c4c630e532aff97e967/",
+  "pinned": true,
+  "keep": []
+ },
+ "e3a5e44d994b182df354": {
+  "source": "bubbls/ruffle@716475a57912e1ed4ac40db3a155b5e862be48ad",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/ruffle@716475a57912e1ed4ac40db3a155b5e862be48ad/",
+  "pinned": true,
+  "keep": []
+ },
+ "e431ae54c657db745e45": {
+  "source": "bubbls/ugss@main",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/ugss@b4ad0afb174a2c482c3d6c13b748095704e17b4d/",
+  "pinned": true,
+  "keep": []
+ },
+ "e47737c478e5ade517e5": {
+  "source": "freebuisness/assets@f10a05af96d9a4b0f1852310e50866825c083210",
+  "base": "https://cdn.jsdelivr.net/gh/freebuisness/assets@f10a05af96d9a4b0f1852310e50866825c083210/",
+  "pinned": true,
+  "keep": []
+ },
+ "e4e3472b5dea3df4f099": {
+  "source": "bubbls/UGS-Assets@ae6706e5224c55594c491edfc7f5ad541e2ea02b",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@ae6706e5224c55594c491edfc7f5ad541e2ea02b/",
+  "pinned": true,
+  "keep": []
+ },
+ "e5ca3407ae49639c7f12": {
+  "source": "Deformed-steve/x@main",
+  "base": "https://cdn.jsdelivr.net/gh/Deformed-steve/x@0d63f6ba508dee9ad28416db44f25ee87b9d3031/",
+  "pinned": true,
+  "keep": []
+ },
+ "e76b412f1eef8b356692": {
+  "source": "Paracks342/ENDROLL@master",
+  "base": "https://cdn.jsdelivr.net/gh/Paracks342/ENDROLL@194e93aee7801175aaea5e69ba530b688b68f9e9/",
+  "pinned": true,
+  "keep": []
+ },
+ "e7cc3cca10af53c4d168": {
+  "source": "bubbls/UGS-Assets@1523e1e73e0b1c006b7e17639135d68b79f6e4d8",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@1523e1e73e0b1c006b7e17639135d68b79f6e4d8/",
+  "pinned": true,
+  "keep": []
+ },
+ "e99de8577b68285792b2": {
+  "source": "web-ports/cruelty-squad@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/cruelty-squad@19362b389fecb3c75593584d26f8d6c051430124/",
+  "pinned": true,
+  "keep": []
+ },
+ "e9fd03a190434f7924b7": {
+  "source": "lee2sman/everyday@d45d601d2c4d60adf809a0b677c00b7d12aba7e9",
+  "base": "https://cdn.jsdelivr.net/gh/lee2sman/everyday@d45d601d2c4d60adf809a0b677c00b7d12aba7e9/",
+  "pinned": true,
+  "keep": []
+ },
+ "ecb13085d33fdb474bf9": {
+  "source": "bubblfan/google-doodles@40ec0a87ee9f32365afcf40edc257ae8afacde26",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/google-doodles@40ec0a87ee9f32365afcf40edc257ae8afacde26/",
+  "pinned": true,
+  "keep": []
+ },
+ "ed5876136c584cec1266": {
+  "source": "goobertime/math@12f2387f37be9b093112414ab5e6ab148c154c94",
+  "base": "https://cdn.jsdelivr.net/gh/goobertime/math@12f2387f37be9b093112414ab5e6ab148c154c94/",
+  "pinned": true,
+  "keep": []
+ },
+ "ef2d065ec57041e5ae0c": {
+  "source": "Loseless02/traffic-racer@main",
+  "base": "https://cdn.jsdelivr.net/gh/Loseless02/traffic-racer@9d32bf76916519d1d731558c228cb062d5afcf2d/",
+  "pinned": true,
+  "keep": []
+ },
+ "f03fb857308603621d87": {
+  "source": "3kh0/3kh0-lite@d5cf6bb79a6427ada99e7f2e31425325f454565d",
+  "base": "https://cdn.jsdelivr.net/gh/3kh0/3kh0-lite@d5cf6bb79a6427ada99e7f2e31425325f454565d/",
+  "pinned": true,
+  "keep": [
+   "projects/superhot/webgl.jsgz"
+  ]
+ },
+ "f0b711dda73dfb39d441": {
+  "source": "web-ports/lethal-ape@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/lethal-ape@9cc72f44a8bc4c42225b874523e92cc17de5f2d0/",
+  "pinned": true,
+  "keep": []
+ },
+ "f0e3869eb78fc75e703e": {
+  "source": "FirePlayz132/Fnf_Bob.s_onslaught@HEAD",
+  "base": "https://cdn.jsdelivr.net/gh/FirePlayz132/Fnf_Bob.s_onslaught@c2a51b7ddac59d4a7187b8dfa2a350eeae275c22/",
+  "pinned": true,
+  "keep": []
+ },
+ "f191eeb6e95b28014362": {
+  "source": "deformed-steve/yohohoio@main",
+  "base": "https://cdn.jsdelivr.net/gh/deformed-steve/yohohoio@a061e74b3d6b7e674589c5897995357d029e4645/",
+  "pinned": true,
+  "keep": []
+ },
+ "f22eca7a7203c89cb533": {
+  "source": "web-ports/iron-lung@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/iron-lung@609540cad01c7cad3de44271423305c9a57ac2bd/",
+  "pinned": true,
+  "keep": []
+ },
+ "f35c447bb3bb6a9c2756": {
+  "source": "bubblfan/cg-rip@latest",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/cg-rip@151f9126d2ccb6b81dc0f93155e305900d423d5c/",
+  "pinned": true,
+  "keep": []
+ },
+ "f4adb5c2ec36fdf62742": {
+  "source": "bubblfan/vex@1340a1189f16869133a4a42f11554b5d0ccc064b",
+  "base": "https://cdn.jsdelivr.net/gh/bubblfan/vex@1340a1189f16869133a4a42f11554b5d0ccc064b/",
+  "pinned": true,
+  "keep": []
+ },
+ "f5e7111d17de84a5e611": {
+  "source": "giorgirick2-gif/game-webports-onawebsite@latest",
+  "base": "https://cdn.jsdelivr.net/gh/giorgirick2-gif/game-webports-onawebsite@b3042ae7a56b2ede39ea4b4371b1d0ab3af8828a/",
+  "pinned": true,
+  "keep": [
+   "baldi-plus/Build/Export.data.part1",
+   "baldi-plus/Build/Export.wasm.part1",
+   "baldi-plus/Build/Export.wasm.part2"
+  ]
+ },
+ "f830da3b53264d74fb0b": {
+  "source": "Pixelsuft/hl@main",
+  "base": "https://cdn.jsdelivr.net/gh/Pixelsuft/hl@45b6c93ad1c05643946f8036fe51aab38a53deb4/",
+  "pinned": true,
+  "keep": []
+ },
+ "f94da628dbed04115507": {
+  "source": "bubbls/youtube-playables@deb1b2add97f0d2eccb9d8c6a2fc540e54cd4a9e",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@deb1b2add97f0d2eccb9d8c6a2fc540e54cd4a9e/",
+  "pinned": true,
+  "keep": []
+ },
+ "fa6c3ee3ba0c6ca55001": {
+  "source": "taskmaster773/google-class@main",
+  "base": "https://cdn.jsdelivr.net/gh/taskmaster773/google-class@60509e8164a239d3285f7700518d7b5c6a396cb8/",
+  "pinned": true,
+  "keep": []
+ },
+ "fbf6b4f834262872400a": {
+  "source": "web-ports/spaceflight-simulator@main",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/spaceflight-simulator@c10c91692e4e156f8450e4deee29c3a79489dcff/",
+  "pinned": true,
+  "keep": []
+ },
+ "fc3f88e7ce152b5dc58c": {
+  "source": "bubbls/youtube-playables@d81a7682885569a11f3258c4d1ca63d57328f7a4",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/youtube-playables@d81a7682885569a11f3258c4d1ca63d57328f7a4/",
+  "pinned": true,
+  "keep": []
+ },
+ "fc43859cd08d21d58d43": {
+  "source": "Synic-dx/blackJack@main",
+  "base": "https://cdn.jsdelivr.net/gh/Synic-dx/blackJack@9f0622d55fd117c3f013cc7f2b0568e41723768a/",
+  "pinned": true,
+  "keep": []
+ },
+ "fd13b112b4f504b99c9d": {
+  "source": "XxFluffyAsherxX/Eaglercraft-1.12.2@main",
+  "base": "https://cdn.jsdelivr.net/gh/XxFluffyAsherxX/Eaglercraft-1.12.2@350e587a57eef1bd0bc685c339f52a6c5b0a7fde/",
+  "pinned": true,
+  "keep": []
+ },
+ "fdc89f0d0424bfe8f7b2": {
+  "source": "SenpaiX1/ghdfhres@latest",
+  "base": "https://cdn.jsdelivr.net/gh/SenpaiX1/ghdfhres@84992fd55528011c453e5bb9715b79bd54579a11/",
+  "pinned": true,
+  "keep": []
+ },
+ "fdfd693bb0f7f5512341": {
+  "source": "wasm-rip/HellTaker-Web@main",
+  "base": "https://cdn.jsdelivr.net/gh/wasm-rip/HellTaker-Web@78a5a7f72e52053847f9b46e466c6d87f2ae7809/",
+  "pinned": true,
+  "keep": [
+   "helltakerweb/Build/webgl.data",
+   "helltakerweb/Build/webgl.wasm"
+  ]
+ }
+}

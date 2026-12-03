@@ -144,6 +144,36 @@ for (const [image, fallback] of run3ImageFallbacks) {
   }
 }
 
+// Most downloaded game bundles are copies of public GitHub repos. Their heavy
+// files (data, wasm, media) are served from jsDelivr at the pinned commit, so
+// the server doesn't have to store or send them. Pages and scripts stay local
+// because jsDelivr serves HTML as plain text and browsers won't start workers
+// from another origin. Files over jsDelivr's 20 MB limit are listed in `keep`.
+interface BundleCdnEntry { base: string; keep: string[] }
+const bundleCdnFile = path.join(staticRoot, "assets/json/bundle-cdn.json");
+const bundleCdn = new Map<string, { base: string; keep: Set<string> }>();
+if (fs.existsSync(bundleCdnFile)) {
+  const entries = JSON.parse(fs.readFileSync(bundleCdnFile, "utf8")) as Record<string, BundleCdnEntry>;
+  for (const [id, entry] of Object.entries(entries)) bundleCdn.set(id, { base: entry.base, keep: new Set(entry.keep) });
+}
+const localBundleFile = /\.(?:html?|m?js|css)$/i;
+fastify.addHook("onRequest", async (request, reply) => {
+  if (request.method !== "GET" && request.method !== "HEAD") return;
+  const match = /^\/games\/bundle-files\/([0-9a-f]{20})\/([^?#]+)/.exec(request.url);
+  if (!match) return;
+  const entry = bundleCdn.get(match[1]);
+  if (!entry) return;
+  let file: string;
+  try {
+    file = decodeURIComponent(match[2]);
+  } catch {
+    return;
+  }
+  if (localBundleFile.test(file) || entry.keep.has(file) || file.split("/").includes("..")) return;
+  const target = entry.base + file.split("/").map(encodeURIComponent).join("/");
+  return reply.header("Cache-Control", "public, max-age=86400").redirect(target, 302);
+});
+
 // Parsers
 fastify.register(fastifyCookie);
 fastify.register(fastifyFormbody);
