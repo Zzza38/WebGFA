@@ -2,31 +2,55 @@
 <html lang="en">
 
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.ico">
     <title>403 Forbidden</title>
+    <link rel="stylesheet" href="/assets/css/webgfa.css">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;700&display=swap');
+        .error-page {
+            display: grid;
+            place-content: center;
+            min-height: 100vh;
+            min-height: 100dvh;
+            padding: 48px var(--gutter);
+        }
 
-        body {
-            font-family: 'Ubuntu', sans-serif;
-            text-align: center;
-            background-color: #000;
-            color: #FFF;
-            margin: 0;
-            padding: 0;
+        .error-code {
+            margin: 14px 0 6px;
+            font-size: clamp(120px, 26vw, 260px);
+            font-weight: 800;
+            line-height: .82;
+            letter-spacing: -.06em;
+        }
+
+        .error-code span {
+            color: var(--accent);
+        }
+
+        .error-page h1 {
+            font-size: clamp(26px, 4vw, 38px);
+        }
+
+        .error-page .wg-lede {
+            margin-top: 12px;
         }
     </style>
 </head>
 
 <body>
-    <img src='favicon.ico' width=128px height=128px> <br>
-    <h1>Forbidden</h1>
-    <p>
-        You do not have access to this page. <br>
-        You probably are trying to access a premium game. <br>
-        If you believe that you should have access to this page, then message me on discord. <br>
-    </p>
-    <a href="https://discord.gg/nn77bWjBn9">Discord Server</a>
+    <script src="/assets/js/site.js"></script>
+    <main class="error-page">
+        <div class="wg-rise">
+            <p class="error-code" aria-hidden="true">4<span>0</span>3</p>
+            <h1>Forbidden</h1>
+            <p class="wg-lede">You do not have access to this page. If you believe that you should have access to this page, then message me on discord.</p>
+            <div class="wg-actions">
+                <a class="wg-btn" href="https://discord.gg/nn77bWjBn9">Discord Server</a>
+                <a class="wg-btn wg-btn--ghost" href="/">Return home</a>
+            </div>
+        </div>
+    </main>
 </body>
 
 </html>

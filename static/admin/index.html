@@ -4,13 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Panel - WebGFA</title>
+    <link rel="icon" href="/favicon.ico">
+    <link rel="stylesheet" href="/assets/css/webgfa.css">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <script src="/assets/js/site.js"></script>
     <div class="admin-container">
         <!-- Header -->
         <header class="admin-header">
-            <h1>Admin Panel</h1>
+            <div class="admin-title">
+                <h1>Admin Panel</h1>
+            </div>
             <div class="admin-info">
                 <span id="admin-username">Loading...</span>
                 <a href="/" class="back-link">← Back to Site</a>
@@ -21,6 +26,7 @@
         <nav class="tab-nav">
             <button class="tab-btn active" data-tab="users">Users</button>
             <button class="tab-btn" data-tab="messages">Messages</button>
+            <button class="tab-btn" data-tab="analytics">Player counts</button>
             <button class="tab-btn" data-tab="stats">Game Stats</button>
             <button class="tab-btn" data-tab="system">System</button>
         </nav>
@@ -62,14 +68,22 @@
             <div id="messages-tab" class="tab-panel">
                 <div class="panel-header">
                     <h2>Message Moderation</h2>
-                    <button id="refresh-messages-btn" class="secondary-btn">Refresh</button>
+                    <a href="/tools/messages/?room=global" class="primary-btn">Open Global chat</a>
                 </div>
-
-                <div class="messages-container" id="messages-container">
-                    <p style="text-align: center; padding: 20px; color: #888;">Loading messages...</p>
-                </div>
+                <p>Open a message's actions in Global chat to edit or remove it.</p>
             </div>
 
+            <section id="analytics-tab" class="tab-panel" aria-labelledby="analytics-heading">
+<div class="analytics-head"><h2 id="analytics-heading">Player counts</h2>
+<div class="analytics-controls"><fieldset id="analytics-unit"><legend class="analytics-sr">Time interval</legend><label><input type="radio" name="analytics-unit" value="hour" checked><span>Hour</span></label><label><input type="radio" name="analytics-unit" value="day" ><span>Day</span></label><label><input type="radio" name="analytics-unit" value="week" ><span>Week</span></label></fieldset><button type="button" id="analytics-refresh" class="analytics-icon" aria-label="Refresh counts" title="Refresh counts"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5 M19.5 12a7.5 7.5 0 1 0-2.2 5.3"/></svg></button></div></div>
+<div class="analytics-card">
+<div class="analytics-summary"><div><div class="analytics-caption">Unique players</div><strong id="analytics-total">—</strong></div><div class="analytics-dates"><p id="analytics-period" aria-live="polite"></p><div><button type="button" id="analytics-prev" class="analytics-icon" aria-label="Earlier intervals" title="Earlier intervals"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><button type="button" id="analytics-next" class="analytics-icon" aria-label="Later intervals" title="Later intervals"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button></div></div></div>
+<div class="analytics-plot"><div id="analytics-axis" aria-hidden="true" hidden><span></span><span>0</span></div><div id="analytics-bars" role="group" aria-label="Choose a time interval"></div></div></div>
+<div class="analytics-gamehead"><h3>Games played</h3><span id="analytics-games"></span></div>
+<div id="analytics-empty" hidden>No games played during this interval.</div>
+<div id="analytics-table" class="stats-table-container" hidden><table><thead><tr><th>Game</th><th>Players</th><th>Plays</th><th>Playtime</th></tr></thead><tbody id="analytics-rows"></tbody></table></div>
+<p id="analytics-since"></p>
+</section>
             <!-- Stats Tab -->
             <div id="stats-tab" class="tab-panel">
                 <div class="panel-header">
@@ -84,7 +98,7 @@
                                 <th>All-Time</th>
                                 <th>Monthly</th>
                                 <th>Weekly</th>
-                                <th>Type</th>
+                                <th>Total playtime</th>
                             </tr>
                         </thead>
                         <tbody id="stats-tbody">
@@ -103,7 +117,7 @@
                 <div class="system-actions">
                     <div class="action-card">
                         <h3>Database Backup</h3>
-                        <p>Export the entire database as JSON</p>
+                        <p>Export WebGFA users, game stats, and archived messages as JSON.</p>
                         <button id="export-db-btn" class="primary-btn">Export Database</button>
                     </div>
 
@@ -127,9 +141,7 @@
                 <input type="email" id="new-email" placeholder="Email (optional)">
                 <select id="new-permissions">
                     <option value="">Regular User</option>
-                    <option value="prem">Premium User</option>
                     <option value="admin">Admin</option>
-                    <option value="prem,admin">Premium + Admin</option>
                 </select>
                 <input type="number" id="new-coins" placeholder="Initial Coins" value="100">
                 <div class="modal-actions">
@@ -149,9 +161,7 @@
                 <label>Permissions:</label>
                 <select id="edit-permissions">
                     <option value="">Regular User</option>
-                    <option value="prem">Premium User</option>
                     <option value="admin">Admin</option>
-                    <option value="prem,admin">Premium + Admin</option>
                 </select>
 
                 <label>New Password (leave blank to keep current):</label>
@@ -189,23 +199,7 @@
         </div>
     </div>
 
-    <div id="edit-message-modal" class="modal">
-        <div class="modal-content">
-            <h2>Edit Message</h2>
-            <form id="edit-message-form">
-                <input type="hidden" id="edit-message-id">
-
-                <label>Message Content:</label>
-                <textarea id="edit-message-content" rows="4" required></textarea>
-
-                <div class="modal-actions">
-                    <button type="submit" class="primary-btn">Save Message</button>
-                    <button type="button" class="cancel-btn modal-close">Cancel</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
     <script src="main.js"></script>
+    <script type="module" src="./player-analytics.js"></script>
 </body>
 </html>

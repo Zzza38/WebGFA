@@ -1,8 +1,3 @@
-// load particles.js
-particlesJS.load('particles-js', '/assets/json/particles.json', function () {
-    console.log('callback - particles.js config loaded');
-});
-
 // there for vscode intellisense, should be removed / commented in production or the code breaks
 // let config = {};
 
@@ -37,11 +32,14 @@ document.getElementById("createAccount").addEventListener("click", async (event)
     const alertText = document.getElementById("createAlert");
 
     if (accountFetch.ok) {
-        alertText.textContent = "Email has been sent successfully! Email will be from \"alexanderaronov@hwps.net\""
+        alertText.textContent = await accountFetch.text();
         alertText.style.color = "green";
     } else {
         alertText.textContent = "Email was not sent. Error: "
         switch (accountFetch.status) {
+            case 503:
+                alertText.textContent += "Email delivery is unavailable.";
+                break;
             case 409:
                 alertText.textContent += "Account with this email / username already exists.";
                 break;
@@ -77,13 +75,16 @@ document.getElementById("resetPassword").addEventListener("click", async (event)
     const alertText = document.getElementById("resetAlert");
 
     if (accountFetch.ok) {
-        alertText.textContent = "Email has been sent successfully! Email will be from \"alexanderaronov@hwps.net\""
+        alertText.textContent = await accountFetch.text();
         alertText.style.color = "green";
     } else {
         alertText.textContent = "Email was not sent. Error: "
         switch (accountFetch.status) {
             case 404:
                 alertText.textContent += "Username not found.";
+                break;
+            case 503:
+                alertText.textContent += "Email delivery is unavailable.";
                 break;
             default:
                 alertText.textContent += "Unknown Error: Please report this. CODE: " + accountFetch.status;

@@ -2,30 +2,57 @@
 <html lang="en">
 
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.ico">
     <title>Create Account</title>
+    <link rel="stylesheet" href="/assets/css/webgfa.css">
     <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
-    <div id="container">
-        <div id="create" class="accountBox">
-            <h2>Account Creation</h2>
-            <p>This link should only be accessed by email. If you accessed it through a link in your email, and it fails, then report
-                any errors. (Red text)
-            </p>
-            <form>
-                <label>Username</label>
-                <input id="username" type="text"> <br> <br>
-                <label>Password</label>
-                <input id="password" type="password"> <br> <br>
-                <label>Confirm Password</label>
-                <input id="passwordRepeat" type="password"> <br> <br>
-                <button id="createAccount" type="submit">Create Account</button>
-            </form>
-            <p class="alertText" id="alertText"></p>
+    <script src="/assets/js/site.js"></script>
+
+    <header class="wg-masthead">
+        <div class="wg-shell wg-masthead__inner">
+            <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+            <nav class="wg-nav" aria-label="Site">
+                <a href="/">Catalog</a>
+                <a href="/login/">Login</a>
+                <a href="/account/">Account</a>
+            </nav>
         </div>
-    </div>
+    </header>
+
+    <main class="wg-shell wg-page wg-page--form">
+        <div class="wg-heading wg-rise">
+            <h1 class="wg-title">Finish your account</h1>
+        </div>
+        <div id="container">
+            <section id="create" class="accountBox wg-panel wg-rise" style="--i: 1">
+                <h2 class="sr-only">Account Creation</h2>
+                <p class="wg-help">Open this page from the link in your email. If something fails, report the red error text.</p>
+                <form>
+                    <div class="wg-field">
+                        <label for="username">Username</label>
+                        <input id="username" type="text" autocomplete="username">
+                    </div>
+                    <div class="wg-field">
+                        <label for="password">Password</label>
+                        <input id="password" type="password" autocomplete="new-password">
+                    </div>
+                    <div class="wg-field">
+                        <label for="passwordRepeat">Confirm Password</label>
+                        <input id="passwordRepeat" type="password" autocomplete="new-password">
+                    </div>
+                    <div class="wg-actions">
+                        <button id="createAccount" class="wg-btn form-submit" type="submit">Create Account</button>
+                    </div>
+                </form>
+                <p class="alertText" id="alertText" role="alert"></p>
+            </section>
+        </div>
+    </main>
     <script src="main.js"></script>
 </body>
 

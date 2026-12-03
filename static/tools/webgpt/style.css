@@ -5,9 +5,9 @@
 }
 
 body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background: #1a1a1a;
-    color: #fff;
+    font-family: var(--font-display);
+    background: transparent;
+    color: var(--ink);
     height: 100vh;
     display: flex;
     justify-content: center;
@@ -19,7 +19,7 @@ body {
     width: 90%;
     max-width: 1200px;
     height: 90vh;
-    background: #2a2a2a;
+    background: var(--bg-2);
     border-radius: 12px;
     display: flex;
     flex-direction: row;
@@ -30,8 +30,8 @@ body {
 /* Sidebar */
 .chat-sidebar {
     width: 260px;
-    background: #1a1a1a;
-    border-right: 2px solid #444;
+    background: var(--bg);
+    border-right: 2px solid var(--line);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -41,8 +41,8 @@ body {
 
 .sidebar-header {
     padding: 15px;
-    background: #222;
-    border-bottom: 1px solid #444;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -54,9 +54,9 @@ body {
 }
 
 .new-chat-btn {
-    background: #007bff;
+    background: var(--accent);
     border: none;
-    color: #fff;
+    color: var(--on-accent);
     font-size: 24px;
     width: 36px;
     height: 36px;
@@ -71,7 +71,7 @@ body {
 }
 
 .new-chat-btn:hover {
-    background: #0056b3;
+    background: color-mix(in oklab, var(--accent), white 12%);
 }
 
 .chat-list {
@@ -83,13 +83,13 @@ body {
 .chat-list-empty {
     text-align: center;
     padding: 40px 20px;
-    color: #666;
+    color: var(--ink-3);
     font-size: 14px;
 }
 
 .chat-item {
     padding: 12px;
-    background: #2a2a2a;
+    background: var(--bg-2);
     border-radius: 8px;
     margin-bottom: 8px;
     cursor: pointer;
@@ -98,12 +98,12 @@ body {
 }
 
 .chat-item:hover {
-    background: #333;
+    background: var(--bg-3);
 }
 
 .chat-item.active {
-    background: #007bff;
-    border-color: #0056b3;
+    background: var(--accent);
+    border-color: color-mix(in oklab, var(--accent), white 12%);
 }
 
 .chat-item-name {
@@ -117,7 +117,7 @@ body {
 
 .chat-item-preview {
     font-size: 12px;
-    color: #888;
+    color: var(--ink-3);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -125,7 +125,7 @@ body {
 
 .chat-item-time {
     font-size: 11px;
-    color: #666;
+    color: var(--ink-3);
     margin-top: 4px;
 }
 
@@ -135,16 +135,16 @@ body {
 }
 
 .chat-list::-webkit-scrollbar-track {
-    background: #1a1a1a;
+    background: var(--bg);
 }
 
 .chat-list::-webkit-scrollbar-thumb {
-    background: #444;
+    background: var(--bg-3);
     border-radius: 3px;
 }
 
 .chat-list::-webkit-scrollbar-thumb:hover {
-    background: #555;
+    background: var(--bg-4);
 }
 
 /* Sidebar toggle button (mobile) */
@@ -153,9 +153,9 @@ body {
     top: 20px;
     left: 20px;
     z-index: 1001;
-    background: #333;
-    border: 2px solid #007bff;
-    color: #fff;
+    background: var(--bg-3);
+    border: 2px solid var(--accent);
+    color: var(--ink);
     width: 44px;
     height: 44px;
     border-radius: 8px;
@@ -192,11 +192,11 @@ body {
 
 header {
     padding: 20px;
-    background: #333;
+    background: var(--bg-3);
     display: flex;
     justify-content: space-between;
     align-items: center;
-    border-bottom: 2px solid #444;
+    border-bottom: 2px solid var(--line);
     flex-wrap: wrap;
     gap: 10px;
 }
@@ -219,9 +219,9 @@ header h1 {
 }
 
 .icon-btn {
-    background: #444;
+    background: var(--bg-3);
     border: none;
-    color: #fff;
+    color: var(--ink);
     font-size: 16px;
     padding: 6px 10px;
     border-radius: 6px;
@@ -230,12 +230,12 @@ header h1 {
 }
 
 .icon-btn:hover {
-    background: #555;
+    background: var(--bg-4);
     transform: scale(1.05);
 }
 
 .icon-btn.danger-btn:hover {
-    background: #d9534f;
+    background: var(--danger);
 }
 
 .header-actions {
@@ -245,7 +245,7 @@ header h1 {
 }
 
 .coin-display {
-    background: #444;
+    background: var(--bg-3);
     padding: 8px 16px;
     border-radius: 20px;
     font-size: 14px;
@@ -258,32 +258,32 @@ header h1 {
 .mode-selector {
     display: flex;
     padding: 10px;
-    background: #2a2a2a;
+    background: var(--bg-2);
     gap: 10px;
 }
 
 .mode-btn {
     flex: 1;
     padding: 10px;
-    background: #444;
+    background: var(--bg-3);
     border: none;
     border-radius: 8px;
-    color: #fff;
+    color: var(--ink);
     cursor: pointer;
     transition: all 0.2s;
 }
 
 .mode-btn:hover {
-    background: #555;
+    background: var(--bg-4);
 }
 
 .mode-btn.active {
-    background: #007bff;
+    background: var(--accent);
 }
 
 .mode-btn:disabled {
-    background: #333;
-    color: #666;
+    background: var(--bg-3);
+    color: var(--ink-3);
     cursor: not-allowed;
 }
 
@@ -291,8 +291,8 @@ header h1 {
     display: flex;
     gap: 20px;
     padding: 10px 20px;
-    background: #2a2a2a;
-    border-bottom: 1px solid #444;
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--line);
     flex-wrap: wrap;
 }
 
@@ -304,28 +304,28 @@ header h1 {
 
 .setting-group label {
     font-size: 13px;
-    color: #aaa;
+    color: var(--ink-2);
     white-space: nowrap;
 }
 
 .setting-group select {
     padding: 6px 10px;
-    background: #444;
-    border: 1px solid #555;
+    background: var(--bg-3);
+    border: 1px solid var(--line-2);
     border-radius: 4px;
-    color: #fff;
+    color: var(--ink);
     font-size: 13px;
     cursor: pointer;
     outline: none;
 }
 
 .setting-group select:hover {
-    background: #4a4a4a;
+    background: var(--bg-4);
 }
 
 .setting-group select:disabled {
-    background: #333;
-    color: #666;
+    background: var(--bg-3);
+    color: var(--ink-3);
     cursor: not-allowed;
 }
 
@@ -346,31 +346,33 @@ header h1 {
 }
 
 .message.user {
-    background: #007bff;
+    background: var(--accent);
+    color: var(--on-accent);
     align-self: flex-end;
 }
 
 .message.assistant {
-    background: #444;
+    background: var(--bg-3);
     align-self: flex-start;
 }
 
 .message.error {
-    background: #d9534f;
+    background: var(--danger);
+    color: #1a0306;
     align-self: center;
 }
 
 .message.info {
-    background: #5bc0de;
+    background: var(--app);
     align-self: center;
     font-size: 12px;
-    color: #000;
+    color: var(--bg);
 }
 
 .study-form {
     padding: 10px 20px;
-    background: #333;
-    border-top: 1px solid #444;
+    background: var(--bg-3);
+    border-top: 1px solid var(--line);
 }
 
 .study-form.hidden {
@@ -382,10 +384,10 @@ header h1 {
     width: 100%;
     padding: 8px;
     margin-bottom: 8px;
-    background: #444;
-    border: 1px solid #555;
+    background: var(--bg-3);
+    border: 1px solid var(--line-2);
     border-radius: 4px;
-    color: #fff;
+    color: var(--ink);
     font-family: inherit;
 }
 
@@ -396,8 +398,8 @@ header h1 {
 
 .input-container {
     padding: 20px;
-    background: #2a2a2a;
-    border-top: 2px solid #444;
+    background: var(--bg-2);
+    border-top: 2px solid var(--line);
     display: flex;
     gap: 10px;
 }
@@ -405,46 +407,46 @@ header h1 {
 #user-input {
     flex: 1;
     padding: 12px;
-    background: #444;
-    border: 1px solid #555;
+    background: var(--bg-3);
+    border: 1px solid var(--line-2);
     border-radius: 8px;
-    color: #fff;
+    color: var(--ink);
     font-family: inherit;
     resize: none;
     min-height: 50px;
 }
 
 #user-input:disabled {
-    background: #333;
-    color: #666;
+    background: var(--bg-3);
+    color: var(--ink-3);
     cursor: not-allowed;
 }
 
 #send-btn {
     padding: 12px 24px;
-    background: #007bff;
+    background: var(--accent);
     border: none;
     border-radius: 8px;
-    color: #fff;
+    color: var(--on-accent);
     cursor: pointer;
     font-weight: bold;
     transition: background 0.2s;
 }
 
 #send-btn:hover {
-    background: #0056b3;
+    background: color-mix(in oklab, var(--accent), white 12%);
 }
 
 #send-btn:disabled {
-    background: #333;
-    color: #666;
+    background: var(--bg-3);
+    color: var(--ink-3);
     cursor: not-allowed;
 }
 
 .info-text {
     padding: 0 20px 10px;
     text-align: center;
-    color: #888;
+    color: var(--ink-3);
 }
 
 .file-upload-section {
@@ -454,15 +456,15 @@ header h1 {
 .file-upload-label {
     display: inline-block;
     padding: 10px 16px;
-    background: #007bff;
-    color: #fff;
+    background: var(--accent);
+    color: var(--on-accent);
     border-radius: 6px;
     cursor: pointer;
     transition: background 0.2s;
 }
 
 .file-upload-label:hover {
-    background: #0056b3;
+    background: color-mix(in oklab, var(--accent), white 12%);
 }
 
 .upload-icon {
@@ -478,7 +480,7 @@ header h1 {
     justify-content: space-between;
     align-items: center;
     padding: 8px 12px;
-    background: #444;
+    background: var(--bg-3);
     border-radius: 4px;
     margin-bottom: 6px;
 }
@@ -493,14 +495,14 @@ header h1 {
 
 .file-item-size {
     font-size: 11px;
-    color: #888;
+    color: var(--ink-3);
     margin: 0 10px;
 }
 
 .file-item-remove {
-    background: #d9534f;
+    background: var(--danger);
     border: none;
-    color: #fff;
+    color: var(--ink);
     padding: 4px 8px;
     border-radius: 3px;
     cursor: pointer;
@@ -508,7 +510,7 @@ header h1 {
 }
 
 .file-item-remove:hover {
-    background: #c9302c;
+    background: color-mix(in oklab, var(--danger), white 12%);
 }
 
 #guestPopup {
@@ -525,15 +527,15 @@ header h1 {
 }
 
 #guestPopupBox {
-    background: #2a2a2a;
-    border: 2px solid #007bff;
+    background: var(--bg-2);
+    border: 2px solid var(--accent);
     border-radius: 12px;
     padding: 30px;
     max-width: 400px;
     width: 90%;
     box-shadow: 0 4px 20px rgba(0,0,0,0.5);
     text-align: center;
-    color: #fff;
+    color: var(--ink);
 }
 
 #guestPopupBox p {
@@ -542,7 +544,7 @@ header h1 {
 }
 
 #guestPopupBox a {
-    color: #007bff;
+    color: var(--accent);
     text-decoration: none;
     font-weight: bold;
 }
@@ -557,7 +559,7 @@ header h1 {
     right: -150px;
     transition: right 0.3s ease;
     z-index: 100;
-    background: #333;
+    background: var(--bg-3);
     padding: 8px 12px;
     border-radius: 8px 0 0 8px;
     box-shadow: -2px 2px 8px rgba(0,0,0,0.3);
@@ -574,7 +576,7 @@ header h1 {
     cursor: pointer;
     user-select: none;
     font-size: 13px;
-    color: #fff;
+    color: var(--ink);
 }
 
 #show-billing-toggle {

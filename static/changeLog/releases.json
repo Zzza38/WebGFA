@@ -1,0 +1,4579 @@
+[
+  {
+    "version": "2.0.0",
+    "notes": [
+      "The homepage now has Favorites, a Discoveries row for games you haven't played, and a feed that learns as you play. Each discovery tells you why it showed up.",
+      "Refresh your discoveries for another set of picks, or choose “Show me fewer like this” on a card. Returning home within an hour brings you back to where you were scrolling.",
+      "The about:blank toolbar adds back, forward, home, reload, and one search box for games and tools. Changing your cloak updates the tab title and icon immediately.",
+      "Messaging now supports friends, groups, and private conversations with your WebGFA account.",
+      "Game cards show play counts and total playtime. Returning to the same game counts as another play after an hour. Admins can view player counts by time interval and see which games people played.",
+      "The Save Data Manager now includes IndexedDB saves in backups. Creating an account also carries over your guest recommendation history."
+    ]
+  },
+  {
+    "version": "1.13.3",
+    "date": "2026-11-27",
+    "commit": "679b5e83e8628c5c5cf9a5670903955127a09d2e",
+    "note": "Removed the archive notice from the README when development resumed."
+  },
+  {
+    "version": "1.13.2",
+    "date": "2026-09-25",
+    "commit": "7bd27b0f7f7a6619b2bc67a0dc66b12bc49f21a6",
+    "note": "Added an archive notice to the project README."
+  },
+  {
+    "version": "1.13.1",
+    "date": "2026-03-23",
+    "commit": "359c4d5cd310724f247640980d5ecc3faa85a6fd",
+    "note": "Fixed how the server assigns a session ID to guests."
+  },
+  {
+    "version": "1.13.0",
+    "date": "2026-02-28",
+    "commit": "93cc39b67147e0f120b5ba0010fa05f1d7d35b84",
+    "note": "Moved server storage to SQLite and fixed session-related 403 responses."
+  },
+  {
+    "version": "1.12.69",
+    "date": "2026-01-17",
+    "commit": "75347acd3c56eec9d2564647e68fb43d188984c5",
+    "note": "Switched the Interstellar build to its ad-free branch."
+  },
+  {
+    "version": "1.12.68",
+    "date": "2026-01-10",
+    "commit": "e14ae029ba31402b6c76bbf5d7197a480ef21b73",
+    "note": "Corrected PM2's startup target to the compiled server."
+  },
+  {
+    "version": "1.12.67",
+    "date": "2026-01-10",
+    "commit": "96338b636b1c6c228d4c81aae7bcd934d69661dd",
+    "note": "Switched the PM2 configuration to a CommonJS file and updated startup instructions."
+  },
+  {
+    "version": "1.12.66",
+    "date": "2026-01-10",
+    "commit": "39661140e9fbe2c56a5991b107347baac7519606",
+    "note": "Converted the PM2 configuration to module imports."
+  },
+  {
+    "version": "1.12.65",
+    "date": "2026-01-10",
+    "commit": "b256a64884a46dcee5c2673ddd29aa1f3dde3dbe",
+    "note": "Wrote generated JSON synchronously during the build."
+  },
+  {
+    "version": "1.12.64",
+    "date": "2026-01-10",
+    "commit": "ac7eff7edbea92cb68a790c07c6c49e11da280b9",
+    "note": "Read the build directory synchronously."
+  },
+  {
+    "version": "1.12.63",
+    "date": "2026-01-10",
+    "commit": "6247445151dce081b62680badcc8cf9791d69c76",
+    "note": "Resolved configuration paths relative to the compiled script."
+  },
+  {
+    "version": "1.12.62",
+    "date": "2026-01-10",
+    "commit": "60ad422d1d11c0afa570d0d38270f0c9630b52d4",
+    "note": "Ran the compiled configuration wizard and fixed how it resolves file paths."
+  },
+  {
+    "version": "1.12.61",
+    "date": "2026-01-10",
+    "commit": "060a8c32231337488c5d039b2f6ad8bf4cf5ff81",
+    "note": "Corrected how the build finds and creates the default configuration."
+  },
+  {
+    "version": "1.12.60",
+    "date": "2026-01-10",
+    "commit": "8bbc0772106e64137cf9848f2249442da8c63336",
+    "note": "Used the build script's directory to resolve project files."
+  },
+  {
+    "version": "1.12.59",
+    "date": "2026-01-10",
+    "commit": "1b55ccf465a0a4d2609b696c27a1609d566ebdb8",
+    "note": "Corrected the build's path to the configuration file."
+  },
+  {
+    "version": "1.12.58",
+    "date": "2026-01-10",
+    "commit": "420796da58348af07d478c405eb22912c73d8aad",
+    "note": "Added a step to create a configuration file during the build."
+  },
+  {
+    "version": "1.12.57",
+    "date": "2026-01-10",
+    "commit": "f03ae4f7da5dbec44cf5d5ad6b8e2c917029ba9a",
+    "note": "Updated how the build imports its configuration."
+  },
+  {
+    "version": "1.12.56",
+    "date": "2026-01-10",
+    "commit": "efd4a7c273e9abc3f66a600c1135c4946f907706",
+    "note": "Corrected the casing used for the about:blank cloak script."
+  },
+  {
+    "version": "1.12.55",
+    "date": "2026-01-10",
+    "commit": "a8c1a5463014ef13b273b741877e1b0dd01c1e1b",
+    "note": "Corrected JSON filename handling in the build."
+  },
+  {
+    "version": "1.12.54",
+    "date": "2026-01-10",
+    "commit": "ecb9a6acc2695649c4345b2c4f60ca34e392fcdb",
+    "note": "Updated how the shared cloak script opens the tab."
+  },
+  {
+    "version": "1.12.53",
+    "date": "2026-01-10",
+    "commit": "126996cf8541515619d615303eeecbf0b35e78ed",
+    "note": "Fixed about:blank cloaking."
+  },
+  {
+    "version": "1.12.52",
+    "date": "2026-01-10",
+    "commit": "393ea71f1f32ce8903d856cb64b0867d293507a2",
+    "note": "Converted the build script to a JavaScript module."
+  },
+  {
+    "version": "1.12.51",
+    "date": "2026-01-07",
+    "commit": "02db13db2080a10bf36016835b66c5e601e2d7bb",
+    "note": "Added compiled server files and updated development tooling."
+  },
+  {
+    "version": "1.12.50",
+    "date": "2026-01-07",
+    "commit": "97a03c4666e6980b8cc268d89bc8655e2503eeb6",
+    "note": "Added configurable WebGPT support and updated the server and admin configuration."
+  },
+  {
+    "version": "1.12.49",
+    "date": "2025-04-24",
+    "commit": "16ed88f11b4beb09c18568456db27fcf53505f58",
+    "note": "Updated the default title in the shared cloaking script."
+  },
+  {
+    "version": "1.12.48",
+    "date": "2025-04-24",
+    "commit": "56087bf5098ceccd057327904f1b76dce20f22a2",
+    "note": "Fixed a condition in the PM2 startup configuration."
+  },
+  {
+    "version": "1.12.47",
+    "date": "2025-04-24",
+    "commit": "53cffec6826a518acfab64e7138733b984e1863c",
+    "note": "Added server diagnostics and stopped guest requests from falling through the handler."
+  },
+  {
+    "version": "1.12.46",
+    "date": "2025-04-24",
+    "commit": "c372f6170df944627118801d44bf749cd1cceae8",
+    "note": "Updated the default cloaked tab title in Settings."
+  },
+  {
+    "version": "1.12.45",
+    "date": "2025-04-24",
+    "commit": "0d236e567c929177f0595665c6829f38f98482dc",
+    "note": "Loaded the Cookie Clicker script extender before Horticookie."
+  },
+  {
+    "version": "1.12.44",
+    "date": "2025-04-24",
+    "commit": "b6573fe2a829990a446c2c89f5e78e71d0bffad8",
+    "note": "Built the proxy URL from HoopGrids' encoded target."
+  },
+  {
+    "version": "1.12.43",
+    "date": "2025-04-24",
+    "commit": "93729f2b84a40516a9c14f15534f5249a0c83b12",
+    "note": "Loaded the Cookie Clicker script extender before the stock market mod."
+  },
+  {
+    "version": "1.12.42",
+    "date": "2025-04-24",
+    "commit": "7c68e0c345c1e60b636b82782d8f3f02de6645b2",
+    "note": "Updated the save manager's explanation of browser-local saves."
+  },
+  {
+    "version": "1.12.41",
+    "date": "2025-04-24",
+    "commit": "fe29d13dc95f1ad8647dde93792904bf630d1f8d",
+    "note": "Revised the save manager's message for guest users."
+  },
+  {
+    "version": "1.12.40",
+    "date": "2025-04-24",
+    "commit": "e1a8a6fa8c7aec36ba25b97121844110fdeb23af",
+    "note": "Changed the default cloaked tab title."
+  },
+  {
+    "version": "1.12.39",
+    "date": "2025-04-22",
+    "commit": "1f653b6f6af05f705feac896d8198769f3c0203c",
+    "note": "Updated the homepage invitation to the WebGFA Discord."
+  },
+  {
+    "version": "1.12.38",
+    "date": "2025-04-11",
+    "commit": "433d1bcc6cec252aae260b0d29118cc4570b1117",
+    "note": "Stopped handling a user request after sending its 403 response."
+  },
+  {
+    "version": "1.12.37",
+    "date": "2025-04-05",
+    "commit": "d9b63bf8da9b4eb84da844344f4fc8dfb01d311d",
+    "note": "Fixed the log directory ignore rule and updated game data."
+  },
+  {
+    "version": "1.12.36",
+    "date": "2025-04-05",
+    "commit": "aa6d8e4f0c0fb68babd9c8446507b50e9bcaa7e9",
+    "note": "Restored the April 2025 site snapshot, including the server, game catalog and default configuration."
+  },
+  {
+    "version": "1.12.35",
+    "date": "2025-03-27",
+    "commit": "68048bfa699278a161c0c02334f9de3f59910615",
+    "note": "Corrected a condition in the PM2 startup configuration."
+  },
+  {
+    "version": "1.12.34",
+    "date": "2025-03-26",
+    "commit": "5028ec00324ee11b3bbecf2636c67c865fe94711",
+    "note": "Corrected which collection supplies restricted tools in the catalog."
+  },
+  {
+    "version": "1.12.33",
+    "date": "2025-03-26",
+    "commit": "0646c840dd9e2febcd513ab590f91e2de60adeae",
+    "note": "Tested PM2 file watching."
+  },
+  {
+    "version": "1.12.32",
+    "date": "2025-03-26",
+    "commit": "450945a23ae67147d362c23e496e639afb9831bd",
+    "note": "Removed unused image files and updated autosave's local-storage exclusions."
+  },
+  {
+    "version": "1.12.31",
+    "date": "2025-03-26",
+    "commit": "88514289ee7835d6368a333f85274cd2745596f6",
+    "note": "Skipped sending mail when the email service is disabled."
+  },
+  {
+    "version": "1.12.30",
+    "date": "2025-03-26",
+    "commit": "dc5a69d0b2d94f16d3f47e92fb0eecd7921b2f0e",
+    "note": "Adjusted how the PM2 configuration creates log directories."
+  },
+  {
+    "version": "1.12.29",
+    "date": "2025-03-26",
+    "commit": "de01715c429b201246b83f9b06817b1399be159e",
+    "note": "Fixed the condition used by the PM2 directory setup."
+  },
+  {
+    "version": "1.12.28",
+    "date": "2025-03-25",
+    "commit": "fe8da2d8212acb70430621c45b768937307d7ff4",
+    "note": "Revised how the PM2 setup detects an existing directory change."
+  },
+  {
+    "version": "1.12.27",
+    "date": "2025-03-25",
+    "commit": "51e2b235c5554446749d614c5ba782f7ddb75431",
+    "note": "Set the working directory for services started by PM2."
+  },
+  {
+    "version": "1.12.26",
+    "date": "2025-03-21",
+    "commit": "5bda5c393fddbc36efb7720823d0712e138c9a57",
+    "note": "Corrected service port assignments."
+  },
+  {
+    "version": "1.12.25",
+    "date": "2025-03-21",
+    "commit": "d977ba2f0c6a09d64be755e7d3e2044899cc7b28",
+    "note": "Reworked how the server creates its log directory."
+  },
+  {
+    "version": "1.12.24",
+    "date": "2025-03-21",
+    "commit": "6de6a9475f7d5ae21b3f9613d6c7b5e8e87aa376",
+    "note": "Disabled automatic file watching in PM2."
+  },
+  {
+    "version": "1.12.23",
+    "date": "2025-03-21",
+    "commit": "f437996e8b772a053ad3e8b6f0e92d0340436a7b",
+    "note": "Moved service logs into the logs directory."
+  },
+  {
+    "version": "1.12.22",
+    "date": "2025-03-21",
+    "commit": "d0bc36e6e1e00a30081e57a7e803cb50fde196bd",
+    "note": "Fixed a service restart loop."
+  },
+  {
+    "version": "1.12.21",
+    "date": "2025-03-21",
+    "commit": "8c83511585225b3d51d780fef7d545304cc56d9c",
+    "note": "Set WebGFA to use two server instances."
+  },
+  {
+    "version": "1.12.20",
+    "date": "2025-03-20",
+    "commit": "f7dca9a8aec9317d92b096c867a33d5ac26ed6e2",
+    "note": "Added a configuration wizard and moved service management to PM2."
+  },
+  {
+    "version": "1.12.19",
+    "date": "2025-03-19",
+    "commit": "72df1c8cf0b22bd5c49a64401a496fa08589b4fa",
+    "note": "Updated UID validation for the new URL structure."
+  },
+  {
+    "version": "1.12.18",
+    "date": "2025-03-19",
+    "commit": "9ef3a07c5e1fe1a22e490a87f818b100d841a472",
+    "note": "Tracked which optional services are running in the configuration."
+  },
+  {
+    "version": "1.12.17",
+    "date": "2025-03-19",
+    "commit": "4c144266cf82a4f1be9baa3316772c0b56e30ebb",
+    "note": "Added Interstellar to the tool catalog when installed."
+  },
+  {
+    "version": "1.12.16",
+    "date": "2025-03-19",
+    "commit": "fcc7bd3f4a20f46b49987b877e500876bf5c406a",
+    "note": "Added catalog entries for 1v1.LOL and Geometry Dash."
+  },
+  {
+    "version": "1.12.15",
+    "date": "2025-03-18",
+    "commit": "f8ebb5c1e61acafe9f249f3380b82ff9ddb9f691",
+    "note": "Kept a reference to the running HTTP server."
+  },
+  {
+    "version": "1.12.14",
+    "date": "2025-03-18",
+    "commit": "bc2563cf3ffc7fcae214d0c294251512aa68eaae",
+    "note": "Removed a test error from the server."
+  },
+  {
+    "version": "1.12.13",
+    "date": "2025-03-18",
+    "commit": "3db73302441e83bdaffda8f19ad72eaa261110fa",
+    "note": "Updated the default configuration to manage services with PM2."
+  },
+  {
+    "version": "1.12.12",
+    "date": "2025-03-18",
+    "commit": "f5e164070acbb8a0a8d26a53b66801699faccd13",
+    "note": "Updated PM2 output and error log settings."
+  },
+  {
+    "version": "1.12.11",
+    "date": "2025-03-18",
+    "commit": "5ced88791a9dad9d17db06d59554022581d92700",
+    "note": "Removed the old log file utilities after moving logging to PM2."
+  },
+  {
+    "version": "1.12.10",
+    "date": "2025-03-18",
+    "commit": "de341a0cab37cb3de76b7ac30665bd0d29b608e3",
+    "note": "Fixed the server script location used by PM2."
+  },
+  {
+    "version": "1.12.9",
+    "date": "2025-03-18",
+    "commit": "d0369841f3385dad7137142dc005f24337005533",
+    "note": "Added PM2 process management."
+  },
+  {
+    "version": "1.12.8",
+    "date": "2025-03-18",
+    "commit": "02569642a9eb90fd9cc94f7b5329adba7179c3cd",
+    "note": "Added a custom error message."
+  },
+  {
+    "version": "1.12.7",
+    "date": "2025-03-18",
+    "commit": "732ef4a60c4767091f718c213afcdbd66fd0525f",
+    "note": "Updated the catalog link for Interstellar."
+  },
+  {
+    "version": "1.12.6",
+    "date": "2025-03-16",
+    "commit": "57434d0e91a698ee413789c9096009dda9162592",
+    "note": "Normalized the session ID to a string."
+  },
+  {
+    "version": "1.12.5",
+    "date": "2025-03-16",
+    "commit": "cecf3d7154d52c3ee3620ae5b6e6247cad561ba7",
+    "note": "Corrected markup left over from merging the catalog page."
+  },
+  {
+    "version": "1.12.4",
+    "date": "2025-03-16",
+    "commit": "8857653130b8d4fa060cf91d5cbdce7bc38f4b42",
+    "note": "Reconciled changes to the homepage while merging branches."
+  },
+  {
+    "version": "1.12.3",
+    "date": "2025-03-16",
+    "commit": "bee87cf6649df01cd215e4dec84f38efb5e08547",
+    "note": "Reworked game sorting and the popularity display."
+  },
+  {
+    "version": "1.12.2",
+    "date": "2025-03-16",
+    "commit": "760d6e5833a463938891cb1bc0e6f21c813d312b",
+    "note": "Extended the mouse menu to the rest of the catalog."
+  },
+  {
+    "version": "1.12.1",
+    "date": "2025-03-16",
+    "commit": "b1661a32ddb53c23bd1e59dc75b9c70a604c523e",
+    "note": "Displayed game popularity and added a mouse menu."
+  },
+  {
+    "version": "1.12.0",
+    "date": "2025-03-15",
+    "commit": "a62837da96f514d0aaad8b141a7e3363083e286c",
+    "note": "Added the 99v game collection and server-side game popularity tracking."
+  },
+  {
+    "version": "1.11.0",
+    "date": "2025-03-14",
+    "commit": "3c94fa3eead87230a4d1798643c1663baabf90b9",
+    "note": "Added account creation and reset pages and made page particles optional."
+  },
+  {
+    "version": "1.10.37",
+    "date": "2025-03-14",
+    "commit": "749c8698024079eb9fdb79014eac68c7d4c822b3",
+    "note": "Restored the homepage after the test."
+  },
+  {
+    "version": "1.10.36",
+    "date": "2025-03-14",
+    "commit": "d68dc11c1396a644ed70069e4cee863d946b7bad",
+    "note": "Temporarily replaced the homepage for testing."
+  },
+  {
+    "version": "1.10.35",
+    "date": "2025-03-14",
+    "commit": "530fbca9819ce62ae347026ab091beff85384fad",
+    "note": "Changed the markup for the catalog's games heading."
+  },
+  {
+    "version": "1.10.34",
+    "date": "2025-03-13",
+    "commit": "c161e8bf11721e63e56107fead3aa190cc3abb9c",
+    "note": "Added the advertising publisher file."
+  },
+  {
+    "version": "1.10.33",
+    "date": "2025-03-10",
+    "commit": "778ec2f112f1572da40e62cf828909d7fcf4d243",
+    "note": "Added platform checks for Linux and ARM."
+  },
+  {
+    "version": "1.10.32",
+    "date": "2025-03-10",
+    "commit": "0ebfea931f46b24f38a533df543b316fa1538be1",
+    "note": "Reconciled changes to the WebGFA server while merging branches."
+  },
+  {
+    "version": "1.10.31",
+    "date": "2025-03-10",
+    "commit": "202e4c8457c0318bf94bc2e71119c5169dc28519",
+    "note": "Began adding account registration by email."
+  },
+  {
+    "version": "1.10.30",
+    "date": "2025-02-28",
+    "commit": "da91e86862e77af6284bae1fe6240440a18f8d2b",
+    "note": "Moved the browser configuration script into the server's page injection."
+  },
+  {
+    "version": "1.10.29",
+    "date": "2025-02-28",
+    "commit": "d0dec1e346d6ec7ca0c18d36e43096500d4da18d",
+    "note": "Removed the same inline configuration request from a second page."
+  },
+  {
+    "version": "1.10.28",
+    "date": "2025-02-28",
+    "commit": "5dc97670eb207676a4037639be8008559692c9fe",
+    "note": "Removed an inline configuration request from the page."
+  },
+  {
+    "version": "1.10.27",
+    "date": "2025-02-27",
+    "commit": "f3357debeb8cb215bb6d63cd27a48dd1e0e052f6",
+    "note": "Revised how the Change Log editor fetches stored entries."
+  },
+  {
+    "version": "1.10.26",
+    "date": "2025-02-26",
+    "commit": "6afa706bdaf35cb9b461a35d238a590f004be97d",
+    "note": "Added Docker setup, configurable default colors and a login configuration setting."
+  },
+  {
+    "version": "1.10.25",
+    "date": "2025-02-26",
+    "commit": "3e96a31bf54bb24e51cf9594fbb2810963e16103",
+    "note": "Reconciled changes to the WebGFA server while merging branches."
+  },
+  {
+    "version": "1.10.24",
+    "date": "2025-02-25",
+    "commit": "56b477eaf5c25702b21cab80fb40685043d6d33c",
+    "note": "Updated the site scraper and its ignore rules."
+  },
+  {
+    "version": "1.10.23",
+    "date": "2025-02-25",
+    "commit": "3349f067c18ad12b18005da8ffebb936d5d5e9ae",
+    "note": "Set the package author in the project metadata."
+  },
+  {
+    "version": "1.10.22",
+    "date": "2025-02-25",
+    "commit": "f042c6deccfe4a128649a405ea3b39761fff373b",
+    "note": "Opened the Change Log editor's commit-history link in a new tab."
+  },
+  {
+    "version": "1.10.21",
+    "date": "2025-02-25",
+    "commit": "e422f968c73b9e31b139088ecc613533e0412c4b",
+    "note": "Finished the original Change Log editor workflow."
+  },
+  {
+    "version": "1.10.20",
+    "date": "2025-02-25",
+    "commit": "a3ef162e0b9b4e0188cebf849dc1803e100f0e7d",
+    "note": "Adjusted line breaks in the Change Log page."
+  },
+  {
+    "version": "1.10.19",
+    "date": "2025-02-25",
+    "commit": "ec98119849f6583502c41fca4ebdaecc9290b085",
+    "note": "Added a button to submit release notes from the editor."
+  },
+  {
+    "version": "1.10.18",
+    "date": "2025-02-25",
+    "commit": "6c021e272a6140227206247d89171296f75b8c9b",
+    "note": "Reduced extra line breaks in the editor."
+  },
+  {
+    "version": "1.10.17",
+    "date": "2025-02-25",
+    "commit": "94c21846e75fc8333b1cef70c1017de56a6dfd8e",
+    "note": "Added a formatting example to the Change Log editor."
+  },
+  {
+    "version": "1.10.16",
+    "date": "2025-02-25",
+    "commit": "8158ff71e7de77d6f242aecc15492a38b3dc20ef",
+    "note": "Fixed the page scripts' asynchronous startup and the Change Log tab title."
+  },
+  {
+    "version": "1.10.15",
+    "date": "2025-02-25",
+    "commit": "fa2582b27fec115612b794258775ba164258c0be",
+    "note": "Fixed autosave and isolated the Change Log script."
+  },
+  {
+    "version": "1.10.14",
+    "date": "2025-02-25",
+    "commit": "5c3afab561cdb1d3c242ce248689b4d639b49821",
+    "note": "Kept the current username available to the Change Log editor."
+  },
+  {
+    "version": "1.10.13",
+    "date": "2025-02-25",
+    "commit": "a2fb7d2720b24020bcf5ae0cbdafce7e51819f8a",
+    "note": "Corrected the editor's account access check."
+  },
+  {
+    "version": "1.10.12",
+    "date": "2025-02-25",
+    "commit": "425342474a5ed2b2dfa376dbe44cdae50e5f41ba",
+    "note": "Updated how the Change Log editor checks the signed-in user's name."
+  },
+  {
+    "version": "1.10.11",
+    "date": "2025-02-25",
+    "commit": "6a5ca992488c504bb9525b79bed34ba12db7864f",
+    "note": "Added a draft change log editor for the site editor."
+  },
+  {
+    "version": "1.10.10",
+    "date": "2025-02-25",
+    "commit": "cb68fd578384f90b86c9b62312c905278dcaf404",
+    "note": "Clarified the README's account data notice."
+  },
+  {
+    "version": "1.10.9",
+    "date": "2025-02-21",
+    "commit": "7be10cbcf3a3cac21e255a05643f676516ac3e13",
+    "note": "Added a site scraper, the Flash version of Run 3 and Paper.io."
+  },
+  {
+    "version": "1.10.8",
+    "date": "2025-02-21",
+    "commit": "3126db2fec4c519c96a8d593a129b2b4cfc320dc",
+    "note": "Reconciled changes to the project README while merging branches."
+  },
+  {
+    "version": "1.10.7",
+    "date": "2025-02-21",
+    "commit": "ba259c1f5ebe1233274a1114af122b9a46b59dcc",
+    "note": "Added a message for guest users."
+  },
+  {
+    "version": "1.10.6",
+    "date": "2025-02-21",
+    "commit": "bf5af650963ec63c08f406baf13fb0585e0d96c4",
+    "note": "Fixed the login page briefly appearing during sign-in."
+  },
+  {
+    "version": "1.10.5",
+    "date": "2025-02-21",
+    "commit": "03e52c94d4c7bfc5165ac59144303c92fe815128",
+    "note": "Deferred script execution until the page was ready."
+  },
+  {
+    "version": "1.10.4",
+    "date": "2025-02-21",
+    "commit": "1ca7b3a19c7609608ab32b2b06c0691bd7054d92",
+    "note": "Adjusted when Settings populates its color controls."
+  },
+  {
+    "version": "1.10.3",
+    "date": "2025-02-21",
+    "commit": "e15303f1edad77dfbb4131abb1f88e5919e60fd3",
+    "note": "Fixed how custom site colors are handled."
+  },
+  {
+    "version": "1.10.2",
+    "date": "2025-02-21",
+    "commit": "58977522db0a6a48037c139e0e01a5bdc5cb3060",
+    "note": "Filled in the Settings page and updated its controls."
+  },
+  {
+    "version": "1.10.1",
+    "date": "2025-02-21",
+    "commit": "7e5b4df869b82fa3cfa35ce644c547eb86d75732",
+    "note": "Revised the README's explanation of stored account data."
+  },
+  {
+    "version": "1.10.0",
+    "date": "2025-02-21",
+    "commit": "4ca2bcb25612f1ac8e562157973b4d100648641e",
+    "note": "Added a site navigation bar and a Settings page."
+  },
+  {
+    "version": "1.9.120",
+    "date": "2025-02-20",
+    "commit": "a56962c4e1cbd3fb8025cd060b8f9f1c89f43bd8",
+    "note": "Updated the site favicon path."
+  },
+  {
+    "version": "1.9.119",
+    "date": "2025-02-20",
+    "commit": "16a2a7e1ad6da00fd247ec52fafc871f9c7945bb",
+    "note": "Named the process exit and error events in logs."
+  },
+  {
+    "version": "1.9.118",
+    "date": "2025-02-20",
+    "commit": "7df08ef8439311d5ae37bc385d62a84af227c4cf",
+    "note": "Corrected the response headers check."
+  },
+  {
+    "version": "1.9.117",
+    "date": "2025-02-20",
+    "commit": "81478a99cec8287186c4132b557b2b8725a454c0",
+    "note": "Sent an API response after saving changes."
+  },
+  {
+    "version": "1.9.116",
+    "date": "2025-02-20",
+    "commit": "94f521f82986647b31628958cbafd58aa8765a68",
+    "note": "Waited for writes to finish before using the updated database."
+  },
+  {
+    "version": "1.9.115",
+    "date": "2025-02-20",
+    "commit": "844dcc6c195eb543f16bd0cf803a6f87f34ada01",
+    "note": "Revised the browser's request for the signed-in username."
+  },
+  {
+    "version": "1.9.114",
+    "date": "2025-02-20",
+    "commit": "9344138f9768b64ad05dec375556c47ef659527c",
+    "note": "Corrected the get-user service name."
+  },
+  {
+    "version": "1.9.113",
+    "date": "2025-02-20",
+    "commit": "4158db9fd6edf7e4a3c6cc79fff4f05da73b4903",
+    "note": "Loaded scripts as modules to isolate their variables."
+  },
+  {
+    "version": "1.9.112",
+    "date": "2025-02-20",
+    "commit": "ca77d8cf61b759a23c32dcaaea82e2ebf91be158",
+    "note": "Fixed the comparison that identifies a guest session."
+  },
+  {
+    "version": "1.9.111",
+    "date": "2025-02-20",
+    "commit": "73d4a02bb000346f38a85dcb6a831bbaa791d5bc",
+    "note": "Aligned the save endpoint with the browser's autosave requests."
+  },
+  {
+    "version": "1.9.110",
+    "date": "2025-02-20",
+    "commit": "d2a3847cd06f895725defc822d647c77c31bd082",
+    "note": "Added guest handling to the API."
+  },
+  {
+    "version": "1.9.109",
+    "date": "2025-02-20",
+    "commit": "e00f32717c0d01d263d748f128835e7db1aefd44",
+    "note": "Corrected how the server resolves static file paths."
+  },
+  {
+    "version": "1.9.108",
+    "date": "2025-02-20",
+    "commit": "02f3dc37287873195fc395f4932e8ece73417edf",
+    "note": "Logged the resolved path for static file requests."
+  },
+  {
+    "version": "1.9.107",
+    "date": "2025-02-20",
+    "commit": "2cbed69d432e0fa9cf50ac9a21f0ed944b4a163f",
+    "note": "Used the normalized path when serving a static file."
+  },
+  {
+    "version": "1.9.106",
+    "date": "2025-02-20",
+    "commit": "8410fa213e0bb4123fec8854fe4ce5c3196e7a0b",
+    "note": "Read the session ID from the request cookie."
+  },
+  {
+    "version": "1.9.105",
+    "date": "2025-02-20",
+    "commit": "bb707355344b9a1e1b04718f9cee4aaece4cdb3f",
+    "note": "Allowed guests to browse without signing in first."
+  },
+  {
+    "version": "1.9.104",
+    "date": "2025-02-20",
+    "commit": "bc5f53c57e7a506e2303071e37128ae124f4f26b",
+    "note": "Waited for build steps to finish before moving to the next one."
+  },
+  {
+    "version": "1.9.103",
+    "date": "2025-02-20",
+    "commit": "d34ba4082a85a6f7433753bc6668355abb8a189d",
+    "note": "Moved the build command out of the automatic postinstall hook."
+  },
+  {
+    "version": "1.9.102",
+    "date": "2025-02-20",
+    "commit": "3b1e5a5bb7373d5d9e072ac38240cece82ce4da8",
+    "note": "Changed how the build script starts subprocesses to avoid calling itself."
+  },
+  {
+    "version": "1.9.101",
+    "date": "2025-02-20",
+    "commit": "b70925d900669a14f5ea4f4204413b8cd3fe990f",
+    "note": "Fixed the command used to run the optional service."
+  },
+  {
+    "version": "1.9.100",
+    "date": "2025-02-20",
+    "commit": "8d42a24142871b583b26508218dbee053bcccfe8",
+    "note": "Corrected how the configuration references WebSSH."
+  },
+  {
+    "version": "1.9.99",
+    "date": "2025-02-20",
+    "commit": "071df88eccb92bbd5d5cc6cdb040a157cf73481e",
+    "note": "Added WebSSH2 and read service settings from the configuration file."
+  },
+  {
+    "version": "1.9.98",
+    "date": "2025-02-20",
+    "commit": "a504fb5889bd205fbdf73f9d619c1370af5919a6",
+    "note": "Set the build's working directory before starting optional services."
+  },
+  {
+    "version": "1.9.97",
+    "date": "2025-02-20",
+    "commit": "db8f7b5ed405e7dbe7572e0c491504df28090bb1",
+    "note": "Included child-process output during the build."
+  },
+  {
+    "version": "1.9.96",
+    "date": "2025-02-20",
+    "commit": "e9cb04c3658c07adc78f69d1a3388fcb5305642f",
+    "note": "Adjusted the working directory used to start Interstellar."
+  },
+  {
+    "version": "1.9.95",
+    "date": "2025-02-20",
+    "commit": "b6d2da9b621ec2c5aaec051ae86ed6d599a97a3e",
+    "note": "Updated how the project runs its build scripts."
+  },
+  {
+    "version": "1.9.94",
+    "date": "2025-02-20",
+    "commit": "5738146cdaeaaf1c10f3bf99e41041f5f87c2e8d",
+    "note": "Kept optional package installation in the packages directory."
+  },
+  {
+    "version": "1.9.93",
+    "date": "2025-02-20",
+    "commit": "0ef9462757b9653abf4eb94043228ef13b1a9b54",
+    "note": "Tested where the build clones Interstellar."
+  },
+  {
+    "version": "1.9.92",
+    "date": "2025-02-20",
+    "commit": "6831144747f457873147e83e6d8a002e560db445",
+    "note": "Added a configuration file for the server and build tools."
+  },
+  {
+    "version": "1.9.91",
+    "date": "2025-02-20",
+    "commit": "9d417cdb43e11368e9a1a10a794afa7a36b6af4d",
+    "note": "Cleaned up repository ignore rules and unused dependencies."
+  },
+  {
+    "version": "1.9.90",
+    "date": "2025-02-19",
+    "commit": "f738ffe4222aee65dd82444cdf5e43074d02c29a",
+    "note": "Logged the original and normalized paths for a request."
+  },
+  {
+    "version": "1.9.89",
+    "date": "2025-02-19",
+    "commit": "a64fb9cdd16320ed13ad72364100876c239a66eb",
+    "note": "Logged normalized paths when serving HTML."
+  },
+  {
+    "version": "1.9.88",
+    "date": "2025-02-19",
+    "commit": "c4e8c95a82c210fe627538624f0f2a31ac5f0f03",
+    "note": "Revised how the server turns root URLs into file paths."
+  },
+  {
+    "version": "1.9.87",
+    "date": "2025-02-19",
+    "commit": "1b56e60fb71344be4a685806fdc900b2006024c8",
+    "note": "Checked whether headers had already been sent before responding."
+  },
+  {
+    "version": "1.9.86",
+    "date": "2025-02-19",
+    "commit": "072001087047fb8ef37c069ff1ee8c57ff5139cb",
+    "note": "Removed a problematic redirect."
+  },
+  {
+    "version": "1.9.85",
+    "date": "2025-02-19",
+    "commit": "bba5d8d89ad8fd4a3ee3409e436a039910fe6569",
+    "note": "Returned immediately after sending the HTML response."
+  },
+  {
+    "version": "1.9.84",
+    "date": "2025-02-19",
+    "commit": "77998d6b9d2d3d630297053fed949ae64f4746ad",
+    "note": "Corrected the separator when adding an index filename."
+  },
+  {
+    "version": "1.9.83",
+    "date": "2025-02-19",
+    "commit": "9287277b82913e9d6bd2aa7755444077180a907d",
+    "note": "Handled the homepage separately when resolving directory URLs."
+  },
+  {
+    "version": "1.9.82",
+    "date": "2025-02-19",
+    "commit": "f0609623d233bd3a447cf287e6d8cecb642eb22d",
+    "note": "Fixed the URL helpers and revised how the server handles paths."
+  },
+  {
+    "version": "1.9.81",
+    "date": "2025-02-19",
+    "commit": "0752d138215a6136e3d061bc71356d3adf648d76",
+    "note": "Allowed direct access to the login index page."
+  },
+  {
+    "version": "1.9.80",
+    "date": "2025-02-18",
+    "commit": "ff4d16cd2f4d5ddc16f6a588699b307d3280e8b3",
+    "note": "Made the game catalog the homepage and moved sign-in to its own route."
+  },
+  {
+    "version": "1.9.79",
+    "date": "2025-02-18",
+    "commit": "029e05ff075b22eb2bd2b53afce21b839a9f9e78",
+    "note": "Revised the login redirect flow."
+  },
+  {
+    "version": "1.9.78",
+    "date": "2025-02-18",
+    "commit": "d40a6ee9355b0161c7bff7d0c026ceb72be99f28",
+    "note": "Preserved a message's original timestamp when editing it."
+  },
+  {
+    "version": "1.9.77",
+    "date": "2025-02-18",
+    "commit": "5fa8c95d9625c1486c98321b1b03878cb9278b91",
+    "note": "Corrected the position used to read a service name from a URL."
+  },
+  {
+    "version": "1.9.76",
+    "date": "2025-02-18",
+    "commit": "4d3c2f80c98f43cfbf6d3000fafd5ec4bc1e37bf",
+    "note": "Added diagnostics for requests missing a service parameter."
+  },
+  {
+    "version": "1.9.75",
+    "date": "2025-02-18",
+    "commit": "e93d7ae8d3eb8143e834e38cab97d11bc92f98d1",
+    "note": "Moved the API service name into the request path."
+  },
+  {
+    "version": "1.9.74",
+    "date": "2025-02-18",
+    "commit": "b95cf8295905f982b916f16ec3a2b55a7f524a76",
+    "note": "Removed noisy debug output."
+  },
+  {
+    "version": "1.9.73",
+    "date": "2025-02-18",
+    "commit": "c0a75f374cdb120e49e9736a3953b14f3a6e9800",
+    "note": "Removed deleted messages from storage."
+  },
+  {
+    "version": "1.9.72",
+    "date": "2025-02-18",
+    "commit": "8a290fd9d188638272d6c85d5a4225d75c13a0e5",
+    "note": "Made the remaining database operations serialize their data consistently."
+  },
+  {
+    "version": "1.9.71",
+    "date": "2025-02-18",
+    "commit": "dc0186710e616bc251ecf8e6126625eb0a9ce794",
+    "note": "Serialized data before passing it to the server."
+  },
+  {
+    "version": "1.9.70",
+    "date": "2025-02-18",
+    "commit": "454589367118b1d6c919e688d50c994990162c80",
+    "note": "Removed an early return in the save flow."
+  },
+  {
+    "version": "1.9.69",
+    "date": "2025-02-18",
+    "commit": "b1da531e61f7c296c73ee96bb8b1c18c7bdef700",
+    "note": "Added guest checks and completed the autosave flow."
+  },
+  {
+    "version": "1.9.68",
+    "date": "2025-02-18",
+    "commit": "8fcdfe113d66069721e08bede164910e7de2fec2",
+    "note": "Corrected a reference in the log file utilities."
+  },
+  {
+    "version": "1.9.67",
+    "date": "2025-02-18",
+    "commit": "195715170cb52d263ecdedfd10ed49a10a715bc1",
+    "note": "Fixed redirects when a session ID is present."
+  },
+  {
+    "version": "1.9.66",
+    "date": "2025-02-18",
+    "commit": "c54afa1318df05ebc523e19abfe80090a821ca51",
+    "note": "Excluded the database backup from Git."
+  },
+  {
+    "version": "1.9.65",
+    "date": "2025-02-18",
+    "commit": "ff231b50cfeef7a7f74e574b2a34ead2d612dd57",
+    "note": "Removed the old Firestore browser integration."
+  },
+  {
+    "version": "1.9.64",
+    "date": "2025-02-18",
+    "commit": "5292e144acf56a508c316d31c8b30a47528a0497",
+    "note": "Added a GET handler for the API."
+  },
+  {
+    "version": "1.9.63",
+    "date": "2025-02-18",
+    "commit": "33458e11e14c26f791ca083283f2d9cbb69edd5a",
+    "note": "Checked for the database file before accessing it."
+  },
+  {
+    "version": "1.9.62",
+    "date": "2025-02-18",
+    "commit": "e99ee12e7cf149840bafb02ccab40379b8cdc86a",
+    "note": "Updated message edits and deletions to preserve the rest of the database."
+  },
+  {
+    "version": "1.9.61",
+    "date": "2025-02-18",
+    "commit": "9e5bd8cb49ed9c825388fda1b4795ce6106d8548",
+    "note": "Revised how deleting an entry affected stored data."
+  },
+  {
+    "version": "1.9.60",
+    "date": "2025-02-18",
+    "commit": "65bb111d769cd0751002c75de5489eefe9401af2",
+    "note": "Removed a shared flag from the database request handlers."
+  },
+  {
+    "version": "1.9.59",
+    "date": "2025-02-18",
+    "commit": "9ee687073e9d5d47e1aa2f370ffc126b6e2ade60",
+    "note": "Fixed an error that prevented server startup."
+  },
+  {
+    "version": "1.9.58",
+    "date": "2025-02-18",
+    "commit": "fa9dd09640990761e0084e1135183fe1e3f7b18e",
+    "note": "Replaced periodic message fetching with a new update mechanism."
+  },
+  {
+    "version": "1.9.57",
+    "date": "2025-02-17",
+    "commit": "3374067e92c5edc08b3475b578ed5ccd8fed1cf0",
+    "note": "Refreshed the thread as soon as a message was sent."
+  },
+  {
+    "version": "1.9.56",
+    "date": "2025-02-17",
+    "commit": "c6d10624a560c9c8d83e2c0579e8fb8769479ecd",
+    "note": "Corrected the message content field and updated chat rendering."
+  },
+  {
+    "version": "1.9.55",
+    "date": "2025-02-17",
+    "commit": "e54af9ee2f0049a824ee20ce0801ccfc5c01dc15",
+    "note": "Converted the message response object before rendering it."
+  },
+  {
+    "version": "1.9.54",
+    "date": "2025-02-17",
+    "commit": "9362353038117c55cfb8d477545dddb55b356503",
+    "note": "Checked the shape of the message response and logged unexpected values."
+  },
+  {
+    "version": "1.9.53",
+    "date": "2025-02-17",
+    "commit": "197d3f404979e5e2665a8679cb6f2a11305edd72",
+    "note": "Serialized Messaging API requests as JSON."
+  },
+  {
+    "version": "1.9.52",
+    "date": "2025-02-17",
+    "commit": "28dd93b4e5ef68af9371ea84a7df717465f61e98",
+    "note": "Corrected how Messaging requests the signed-in user."
+  },
+  {
+    "version": "1.9.51",
+    "date": "2025-02-17",
+    "commit": "aa3f66e752a91847350c5e223071c8dc2c8acf4c",
+    "note": "Added save persistence, removed the catalog's restricted section and updated message submission."
+  },
+  {
+    "version": "1.9.50",
+    "date": "2025-02-17",
+    "commit": "7f2a1ded626c76170bf4dea529e2908ba4f06c39",
+    "note": "Revised how the server builds the game list using account permissions."
+  },
+  {
+    "version": "1.9.49",
+    "date": "2025-02-17",
+    "commit": "8091e741ec1ab17fa33a1f11e45a75439da13bf3",
+    "note": "Handled users with no extra permissions."
+  },
+  {
+    "version": "1.9.48",
+    "date": "2025-02-17",
+    "commit": "f14630fa371cfbbf108dc4b88361bb591f2c624b",
+    "note": "Corrected how the API reads values from stored objects."
+  },
+  {
+    "version": "1.9.47",
+    "date": "2025-02-17",
+    "commit": "4f1b1117552a865fdd24b9b516eef295d01f3afb",
+    "note": "Adjusted the browser's request for the current user."
+  },
+  {
+    "version": "1.9.46",
+    "date": "2025-02-17",
+    "commit": "70c53fbb38b24e922d1f1b4a4216d5ecd1cb6fa1",
+    "note": "Returned HTTP status codes to identify API failures."
+  },
+  {
+    "version": "1.9.45",
+    "date": "2025-02-17",
+    "commit": "c6a16bb5b6175d9ff33b0cf7328acc58631b8b4b",
+    "note": "Removed unused files and added messaging functionality."
+  },
+  {
+    "version": "1.9.44",
+    "date": "2025-02-17",
+    "commit": "ae34808b2795be5498c90ae8daffd28a45ee56b2",
+    "note": "Revised how the browser looks up the session for API calls."
+  },
+  {
+    "version": "1.9.43",
+    "date": "2025-02-17",
+    "commit": "2a798d810a9c6c3715f4a751bf85b7d548e5fcb4",
+    "note": "Read the session cookie while processing API requests."
+  },
+  {
+    "version": "1.9.42",
+    "date": "2025-02-17",
+    "commit": "d89073b671290a2542dba62038f12af28b9c7bac",
+    "note": "Added server API operations and documented data handling."
+  },
+  {
+    "version": "1.9.41",
+    "date": "2025-02-17",
+    "commit": "fa675852e2d4788c2faa11290d65937861fcb64c",
+    "note": "Included seconds in log filenames."
+  },
+  {
+    "version": "1.9.40",
+    "date": "2025-02-17",
+    "commit": "bc7090bada1dce90843296f001f97677229ffa24",
+    "note": "Created the log folder before writing files."
+  },
+  {
+    "version": "1.9.39",
+    "date": "2025-02-17",
+    "commit": "bf929d84afbf3d0119409b5142c2662102a9ecfc",
+    "note": "Revised how the server locates old and new log files."
+  },
+  {
+    "version": "1.9.38",
+    "date": "2025-02-17",
+    "commit": "a900b7a26e43393716b7852f50ae329778f574ff",
+    "note": "Added the time to log filenames."
+  },
+  {
+    "version": "1.9.37",
+    "date": "2025-02-17",
+    "commit": "d040d5613270f247287c7ae537e4cb30c39685c0",
+    "note": "Corrected file path resolution in log utilities."
+  },
+  {
+    "version": "1.9.36",
+    "date": "2025-02-17",
+    "commit": "4993ae413807085a8b85ca9779853f64c7c8a0a5",
+    "note": "Included the running directory in server diagnostics."
+  },
+  {
+    "version": "1.9.35",
+    "date": "2025-02-17",
+    "commit": "d1ea6231e8c1cac3bb3bcbf26f8ca39857a229cf",
+    "note": "Improved logging and reorganized the deployment webhook."
+  },
+  {
+    "version": "1.9.34",
+    "date": "2025-02-17",
+    "commit": "e3181f216d077bde56f46e5aa2f65925ae84a1ff",
+    "note": "Removed the GitHub Pages domain file and revised deployment setup."
+  },
+  {
+    "version": "1.9.33",
+    "date": "2025-02-17",
+    "commit": "8d25c6ac4f87c891115bf2c3496464a940703340",
+    "note": "Reorganized server log handling and error reporting."
+  },
+  {
+    "version": "1.9.32",
+    "date": "2025-02-17",
+    "commit": "60865c24f9545f1051a532f8dd565c46f1f1e488",
+    "note": "Disabled a log file copy operation during startup."
+  },
+  {
+    "version": "1.9.31",
+    "date": "2025-02-17",
+    "commit": "cdc21220cad50f41ad7be4ab25a48b9315423621",
+    "note": "Retained previous logs across server starts."
+  },
+  {
+    "version": "1.9.30",
+    "date": "2025-02-16",
+    "commit": "a340b8f2296ee5c2c4f0598f3bd22e2bad823a6b",
+    "note": "Restored ID generation and removed temporary login diagnostics."
+  },
+  {
+    "version": "1.9.29",
+    "date": "2025-02-16",
+    "commit": "6587b611cc2febdb696ecb35e746867f26cf1466",
+    "note": "Restored the primary login handler."
+  },
+  {
+    "version": "1.9.28",
+    "date": "2025-02-16",
+    "commit": "38e0e3385e08a8e56108f1bd9d25748f7b24df31",
+    "note": "Reorganized imports and access to the server database."
+  },
+  {
+    "version": "1.9.27",
+    "date": "2025-02-16",
+    "commit": "ddd5a834bb9d3a0c82ec17ae0099467fb6bbcd15",
+    "note": "Temporarily disabled writing the test session ID to the account."
+  },
+  {
+    "version": "1.9.26",
+    "date": "2025-02-15",
+    "commit": "fad4ec3c220bb29cce5a4e470ca4591ab7095d1c",
+    "note": "Used a temporary session ID while testing sign-in."
+  },
+  {
+    "version": "1.9.25",
+    "date": "2025-02-15",
+    "commit": "30b8c57b9ab1761750bfd3b1dcbead2f281a4f61",
+    "note": "Adjusted the return value in the login flow."
+  },
+  {
+    "version": "1.9.24",
+    "date": "2025-02-15",
+    "commit": "7916ac396da6e23514ce3fd8acb3086b7ad61293",
+    "note": "Connected the test handler to the actual sign-in function."
+  },
+  {
+    "version": "1.9.23",
+    "date": "2025-02-15",
+    "commit": "2f791211246289c7737590c00c3bf6153e2c0f3e",
+    "note": "Routed sign-in through a test handler."
+  },
+  {
+    "version": "1.9.22",
+    "date": "2025-02-15",
+    "commit": "c653b9c0a4a5c760032cb3b510cb16f4e01dff1c",
+    "note": "Removed request bodies from login diagnostic messages."
+  },
+  {
+    "version": "1.9.21",
+    "date": "2025-02-15",
+    "commit": "985475bf599d64cae50128a768ea5142943e937a",
+    "note": "Allowed the test route through authentication checks."
+  },
+  {
+    "version": "1.9.20",
+    "date": "2025-02-15",
+    "commit": "ed3e399895c55e1852986d3ee8ba3aed356af5eb",
+    "note": "Added a test route to check how the server handled login requests."
+  },
+  {
+    "version": "1.9.19",
+    "date": "2025-02-15",
+    "commit": "15add47e46f5c46eaf7e24ed7db297547f3ae0ab",
+    "note": "Added diagnostics to investigate login failures."
+  },
+  {
+    "version": "1.9.18",
+    "date": "2025-02-14",
+    "commit": "9a2db7bb08924b4ea5a0cfa2a2767da742cb08f9",
+    "note": "Revised the site description and links in the README."
+  },
+  {
+    "version": "1.9.17",
+    "date": "2025-02-14",
+    "commit": "a27c6bc17d95a65a95e883cadf363c5e1a7144c3",
+    "note": "Reused one generated ID for the login cookie and session."
+  },
+  {
+    "version": "1.9.16",
+    "date": "2025-02-14",
+    "commit": "e12c1f6e9b20d43a64c61aacc834e150d70317cc",
+    "note": "Generated session IDs and set the login cookie."
+  },
+  {
+    "version": "1.9.15",
+    "date": "2025-02-12",
+    "commit": "6e8f4cd68ddff5429b53c82ebe4ca40863cea153",
+    "note": "Changed the GitHub webhook route."
+  },
+  {
+    "version": "1.9.14",
+    "date": "2025-02-12",
+    "commit": "e2701edbc146c390590a29e670d76b7e1b7a8010",
+    "note": "Reworked how the server receives GitHub updates."
+  },
+  {
+    "version": "1.9.13",
+    "date": "2025-02-12",
+    "commit": "9e1954530ec5ec20491438d0f2bbb8a8621e4fc7",
+    "note": "Removed unused proxy middleware and updated the associated link."
+  },
+  {
+    "version": "1.9.12",
+    "date": "2025-02-12",
+    "commit": "aa267cc43651b0992ef4c82fca7840fc8945f740",
+    "note": "Corrected the HTTP handling introduced by the server changes."
+  },
+  {
+    "version": "1.9.11",
+    "date": "2025-01-28",
+    "commit": "78dfa4907b3fd73a94101659ff503877685d4663",
+    "note": "Added a custom domain file for GitHub Pages."
+  },
+  {
+    "version": "1.9.10",
+    "date": "2025-01-28",
+    "commit": "080fde123d053a36a9014349ba6ccf93264b5a13",
+    "note": "Added a button to continue into the site."
+  },
+  {
+    "version": "1.9.9",
+    "date": "2025-01-28",
+    "commit": "faa47eebdd3903fe5c7279b8a8f35067d6082a25",
+    "note": "Added a page explaining the shutdown."
+  },
+  {
+    "version": "1.9.8",
+    "date": "2025-01-28",
+    "commit": "5b70ab8cae5b68a6cbb1190acc9d7a6923c70e63",
+    "note": "Published a shutdown notice on the repository homepage."
+  },
+  {
+    "version": "1.9.7",
+    "date": "2025-01-28",
+    "commit": "d419b5041211866082ea28ba3543864b1d6be8fa",
+    "note": "Changed the homepage link to point visitors to important site information."
+  },
+  {
+    "version": "1.9.6",
+    "date": "2025-01-27",
+    "commit": "94b7ac894b864db8e9d8f12d34f88596075dfad5",
+    "note": "Defined default site colors in the browser script."
+  },
+  {
+    "version": "1.9.5",
+    "date": "2025-01-27",
+    "commit": "f0aa3c99cbbaa5cefc1fb3ee69a170fc4d50a568",
+    "note": "Read login state from browser cookies."
+  },
+  {
+    "version": "1.9.4",
+    "date": "2025-01-26",
+    "commit": "6a899382589042d74e0aebd9c7078bf91a4c64b0",
+    "note": "Stopped injecting the access checker as a regular script."
+  },
+  {
+    "version": "1.9.3",
+    "date": "2025-01-26",
+    "commit": "86c093a78339607aff18a58931207e2e7e1b9ed5",
+    "note": "Added guest sign-in and default account initialization."
+  },
+  {
+    "version": "1.9.2",
+    "date": "2025-01-26",
+    "commit": "ceddbdb03b75be11b9de984ce5f8c8267594cb32",
+    "note": "Stored sign-in state in browser storage."
+  },
+  {
+    "version": "1.9.1",
+    "date": "2025-01-26",
+    "commit": "34a9f6879c7394920659f3492efe13c8857fbb27",
+    "note": "Normalized request paths during authentication."
+  },
+  {
+    "version": "1.9.0",
+    "date": "2025-01-26",
+    "commit": "a4218653b720539889b14aaa6f8272b5d2ce81a2",
+    "note": "Added cookie-based authentication middleware."
+  },
+  {
+    "version": "1.8.54",
+    "date": "2025-01-26",
+    "commit": "cf46d7cc1a407d4d6abd86b24e7c093bb888c7cc",
+    "note": "Separated regular scripts from JavaScript modules when serving pages."
+  },
+  {
+    "version": "1.8.53",
+    "date": "2025-01-26",
+    "commit": "91fac50daa33fa33a9cbaee8d94ff717727d41a9",
+    "note": "Updated database handling after moving away from Firestore."
+  },
+  {
+    "version": "1.8.52",
+    "date": "2025-01-26",
+    "commit": "4b58f13872390a435bb65a698666011ba31cd0a8",
+    "note": "Fixed the path used to open the local database."
+  },
+  {
+    "version": "1.8.51",
+    "date": "2025-01-26",
+    "commit": "6b5dbc21658c4825294b3f2ed6cc1996f2cd961d",
+    "note": "Reorganized the server, cleaned up dependencies and added backup handling."
+  },
+  {
+    "version": "1.8.50",
+    "date": "2025-01-23",
+    "commit": "a67f724ce17cb42ecbbf777b6af90f6ce5cbda2b",
+    "note": "Corrected the proxy filter for Interstellar requests."
+  },
+  {
+    "version": "1.8.49",
+    "date": "2025-01-23",
+    "commit": "fe3df9b76cd0244f8ee20dc7a9962c397cd860df",
+    "note": "Revised routing for Interstellar requests."
+  },
+  {
+    "version": "1.8.48",
+    "date": "2025-01-23",
+    "commit": "9f8c92dccf48521636666150ae49dcc9fc27d838",
+    "note": "Changed where the Interstellar proxy middleware runs."
+  },
+  {
+    "version": "1.8.47",
+    "date": "2025-01-22",
+    "commit": "b7dcfed973b3d33e6dac767de2980b3ddeda17cd",
+    "note": "Added the shared access check to the registration page."
+  },
+  {
+    "version": "1.8.46",
+    "date": "2025-01-22",
+    "commit": "27ee3b46dd361451ec642da3c3f0099dc38c7d52",
+    "note": "Corrected the homepage path used for script injection."
+  },
+  {
+    "version": "1.8.45",
+    "date": "2025-01-22",
+    "commit": "8ae7ea01cbf53746b117880c4af81bb8a168e19a",
+    "note": "Logged the request host for routing diagnostics."
+  },
+  {
+    "version": "1.8.44",
+    "date": "2025-01-22",
+    "commit": "cf2641f349871893428cae32165d44124775867f",
+    "note": "Improved path resolution when serving HTML files."
+  },
+  {
+    "version": "1.8.43",
+    "date": "2025-01-22",
+    "commit": "0338fac5bc038c012431a6e39a2fb1152a37866f",
+    "note": "Refactored server error handling."
+  },
+  {
+    "version": "1.8.42",
+    "date": "2025-01-22",
+    "commit": "5b86e8d6dfefb880dc69b79e0e76a17dddf450a0",
+    "note": "Changed how the server proxies Interstellar requests."
+  },
+  {
+    "version": "1.8.41",
+    "date": "2025-01-22",
+    "commit": "f215704d7a3d88e33a36f5f4871cc115e9281c4a",
+    "note": "Added Interstellar proxy support and CSV retrieval."
+  },
+  {
+    "version": "1.8.40",
+    "date": "2025-01-22",
+    "commit": "9085dd3282a099502e78ca84b23a65b7bdc5182a",
+    "note": "Set the proper content type for CSV downloads."
+  },
+  {
+    "version": "1.8.39",
+    "date": "2025-01-22",
+    "commit": "6975ac852dfe916c4dae1dd5ad8826f147079d70",
+    "note": "Corrected the path used to retrieve the CSV file."
+  },
+  {
+    "version": "1.8.38",
+    "date": "2025-01-22",
+    "commit": "ca4b9499d4c6f2b3f66a6bd0ddaf8666ff62a5b8",
+    "note": "Fixed how the server checks for and reads the CSV file."
+  },
+  {
+    "version": "1.8.37",
+    "date": "2025-01-22",
+    "commit": "9e86db1c0b219aa9e1aff4d8a3704b1a95fd087f",
+    "note": "Connected the CSV download route to its correct handler."
+  },
+  {
+    "version": "1.8.36",
+    "date": "2025-01-22",
+    "commit": "c7b88d33e7c342a211af0e9740e1cdc9ebbf4fa9",
+    "note": "Added a route to download the reporting CSV."
+  },
+  {
+    "version": "1.8.35",
+    "date": "2025-01-21",
+    "commit": "8e706060dcc1a31679deb8b8edbb10b6b869187f",
+    "note": "Kept the updated reporting table after writing the CSV."
+  },
+  {
+    "version": "1.8.34",
+    "date": "2025-01-21",
+    "commit": "d404c8abb07666dd0cc747923630d3119c5f00be",
+    "note": "Standardized request reporting and reduced logging."
+  },
+  {
+    "version": "1.8.33",
+    "date": "2025-01-21",
+    "commit": "2f456de4fb40d6ec49c25bc5fcd67645cd49d79a",
+    "note": "Reduced diagnostic logging and corrected the data sender."
+  },
+  {
+    "version": "1.8.32",
+    "date": "2025-01-21",
+    "commit": "0107629fc4dffe6e427f8d55396eb0eb91f0ef1a",
+    "note": "Changed static file middleware so HTML requests reach the custom handler."
+  },
+  {
+    "version": "1.8.31",
+    "date": "2025-01-21",
+    "commit": "8c2e45d5f566668419593cfeb80fdb1253a89d4d",
+    "note": "Updated file path handling for static page requests."
+  },
+  {
+    "version": "1.8.30",
+    "date": "2025-01-21",
+    "commit": "e294b001047d637d4c3ae2d6af0acf7f4d139dde",
+    "note": "Fixed the script tag that loads page-visit reporting."
+  },
+  {
+    "version": "1.8.29",
+    "date": "2025-01-21",
+    "commit": "ce3120c61dadb2559a6f34c7d4fc0b7ca5d17d23",
+    "note": "Added page-visit reporting to the server and browser."
+  },
+  {
+    "version": "1.8.28",
+    "date": "2025-01-21",
+    "commit": "2b2881d450483fa5b8c49ab9fc2a6e880d1d1ab4",
+    "note": "Reworked the Firestore helper and server code."
+  },
+  {
+    "version": "1.8.27",
+    "date": "2025-01-21",
+    "commit": "777291cb4f1677fafeabed8049be8b9e1b2790dd",
+    "note": "Removed the Dockerfile and revised server error handling."
+  },
+  {
+    "version": "1.8.26",
+    "date": "2025-01-21",
+    "commit": "4d5b1a0858b11b04be160f5d95bb72ede0705136",
+    "note": "Changed asynchronous operations in the server."
+  },
+  {
+    "version": "1.8.25",
+    "date": "2025-01-21",
+    "commit": "88f10d3d8e7bdf65d010e23c1667c7e7c4acbb25",
+    "note": "Reorganized the server implementation."
+  },
+  {
+    "version": "1.8.24",
+    "date": "2025-01-21",
+    "commit": "e41399e72319e5a96149711cf746134cf4ea0060",
+    "note": "Removed the temporary repository update marker."
+  },
+  {
+    "version": "1.8.23",
+    "date": "2025-01-21",
+    "commit": "f7af864b9ff23d749d09ddcd9878edd809678d36",
+    "note": "Added automatic loading of the configured server credential."
+  },
+  {
+    "version": "1.8.22",
+    "date": "2025-01-20",
+    "commit": "d6d7fb0263b4acdf5ec32e09bbdbb1f626330d56",
+    "note": "Changed how the server runs the repository update command."
+  },
+  {
+    "version": "1.8.21",
+    "date": "2025-01-20",
+    "commit": "89f30ee08ff3e8287d0498f15ef45f1543757491",
+    "note": "Added a marker to test repository updates."
+  },
+  {
+    "version": "1.8.20",
+    "date": "2025-01-20",
+    "commit": "d3f9dffc20d4d6354cafb453c60bb5727c11ee2b",
+    "note": "Removed the temporary deployment test file."
+  },
+  {
+    "version": "1.8.19",
+    "date": "2025-01-20",
+    "commit": "48e002698391958bd3719696819935dc223aa9f1",
+    "note": "Stopped tracking the server log."
+  },
+  {
+    "version": "1.8.18",
+    "date": "2025-01-20",
+    "commit": "9ae4b34f7199f4a380dbdf64120823977489f2a3",
+    "note": "Revised repository update handling and added a deployment test file."
+  },
+  {
+    "version": "1.8.17",
+    "date": "2025-01-20",
+    "commit": "c6f2ba1f3797be21cee52a26001aa813f4ccb16d",
+    "note": "Removed the deployment test file."
+  },
+  {
+    "version": "1.8.16",
+    "date": "2025-01-20",
+    "commit": "9a8e0b667203eefa5c7f79f16d566e81ebc5853a",
+    "note": "Logged errors in the deployment update handler."
+  },
+  {
+    "version": "1.8.15",
+    "date": "2025-01-20",
+    "commit": "17793bf883adb1046050cdeb734930abd42912db",
+    "note": "Added a test file for automatic deployment."
+  },
+  {
+    "version": "1.8.14",
+    "date": "2025-01-20",
+    "commit": "2c4993426ffc5ef2a04bbc78e61bb43dc6fc6703",
+    "note": "Changed the route for receiving GitHub deployment events."
+  },
+  {
+    "version": "1.8.13",
+    "date": "2025-01-20",
+    "commit": "3ba7fe5e491743476134be2043ee4e61a80e3b68",
+    "note": "Updated the HTTPS startup log message."
+  },
+  {
+    "version": "1.8.12",
+    "date": "2025-01-20",
+    "commit": "97cda7362759dcf6b667b7896abe0ab07858cb9d",
+    "note": "Removed temporary deployment test code."
+  },
+  {
+    "version": "1.8.11",
+    "date": "2025-01-20",
+    "commit": "239211661e4ed2a7550b002eaeee93218c8cbd2c",
+    "note": "Added diagnostics to incoming deployment requests."
+  },
+  {
+    "version": "1.8.10",
+    "date": "2025-01-20",
+    "commit": "f714cc03f1a367a22469b45f5dcc298620dd8710",
+    "note": "Added a test for the deployment update script."
+  },
+  {
+    "version": "1.8.9",
+    "date": "2025-01-20",
+    "commit": "cf554f6532d6d6aa0721e03b3a6e1ba52e0eee37",
+    "note": "Added automatic server updates when repository changes arrive."
+  },
+  {
+    "version": "1.8.8",
+    "date": "2025-01-20",
+    "commit": "a241ebe7468077c1f8f31f646b34e975a6c2c243",
+    "note": "Revised routing for remote desktop connections."
+  },
+  {
+    "version": "1.8.7",
+    "date": "2025-01-20",
+    "commit": "291e2a45bab365323f11ab4b6e58146f0836de70",
+    "note": "Added HTTP proxy support for remote desktop access."
+  },
+  {
+    "version": "1.8.6",
+    "date": "2025-01-20",
+    "commit": "0541af62e2ef8e0cfc570026f9b0538632299853",
+    "note": "Changed how the server obtains its configured credential."
+  },
+  {
+    "version": "1.8.5",
+    "date": "2025-01-20",
+    "commit": "74613f1b3bb3e3dcac96b72e180ebe58163b9424",
+    "note": "Moved the retrieved configuration value into a shared variable."
+  },
+  {
+    "version": "1.8.4",
+    "date": "2025-01-20",
+    "commit": "001e83e183e1a1c90f1d86ec695c12e3df01beea",
+    "note": "Moved the server credential lookup into an asynchronous function."
+  },
+  {
+    "version": "1.8.3",
+    "date": "2025-01-20",
+    "commit": "cfff8685afe8cc42d42533388783fec26185b469",
+    "note": "Added diagnostics for loading Firebase Admin configuration."
+  },
+  {
+    "version": "1.8.2",
+    "date": "2025-01-20",
+    "commit": "03d77d8175ea3632b98f0a4a39ccc8361ed7240e",
+    "note": "Waited for an asynchronous server startup step."
+  },
+  {
+    "version": "1.8.1",
+    "date": "2025-01-20",
+    "commit": "970cbcf2184ac434521140e7794d549a2aa3609b",
+    "note": "Added file-based configuration for Firebase Admin."
+  },
+  {
+    "version": "1.8.0",
+    "date": "2025-01-20",
+    "commit": "8d0907ee907b69bf269f61c1d67b4f8ae63c3c82",
+    "note": "Added a server API and began moving browser features to it."
+  },
+  {
+    "version": "1.7.42",
+    "date": "2025-01-19",
+    "commit": "84ed165d7487378e9b2db5ba394660b996ea81c5",
+    "note": "Added remote administration support to the server."
+  },
+  {
+    "version": "1.7.41",
+    "date": "2024-12-19",
+    "commit": "9e9e5b0479b083d7eb39c843f9781a0d0259550e",
+    "note": "Updated which routes receive the shared access checker."
+  },
+  {
+    "version": "1.7.40",
+    "date": "2024-12-18",
+    "commit": "9931eebe28f53385b5b283bd8def46411c8de756",
+    "note": "Fixed a redirect loop during URL normalization."
+  },
+  {
+    "version": "1.7.39",
+    "date": "2024-12-18",
+    "commit": "4306ba07d487a9aee0059d9a09ead5b439166f82",
+    "note": "Fixed 404 responses for HTML paths and reorganized the admin panel route."
+  },
+  {
+    "version": "1.7.38",
+    "date": "2024-12-17",
+    "commit": "d35a9ddaf892b59590eba75356066276b5a65930",
+    "note": "Changed the site address used by server redirects."
+  },
+  {
+    "version": "1.7.37",
+    "date": "2024-12-16",
+    "commit": "7bce3074858e41e041c3984b2e3094781145a2a5",
+    "note": "Added an analytics directory and updated site links."
+  },
+  {
+    "version": "1.7.36",
+    "date": "2024-12-11",
+    "commit": "6b83d75682d5e3e14632d493cce605f9ee0805c1",
+    "note": "Updated homepage attribution and removed tracking scripts from games."
+  },
+  {
+    "version": "1.7.35",
+    "date": "2024-12-10",
+    "commit": "fd586ff88c8b0b86e64122a304497939df7471db",
+    "note": "Added the Wheelie Bike files under the corrected directory name."
+  },
+  {
+    "version": "1.7.34",
+    "date": "2024-12-10",
+    "commit": "7cd06211b9ccc953096e49f8b7bd7e6c6b66f7b7",
+    "note": "Corrected the casing of the Wheelie Bike game directory."
+  },
+  {
+    "version": "1.7.33",
+    "date": "2024-12-10",
+    "commit": "a3f9341b112522045e6a08dddf45bf3970cc20ee",
+    "note": "Removed the temporary Wheelie Bike directory."
+  },
+  {
+    "version": "1.7.32",
+    "date": "2024-12-10",
+    "commit": "9a9b0af0ac325a80ab264bbcc69536931f1ada88",
+    "note": "Added a test file for the Wheelie Bike game directory."
+  },
+  {
+    "version": "1.7.31",
+    "date": "2024-12-10",
+    "commit": "e90bd67bf972d42a667351086e5e90f0b3ee599f",
+    "note": "Skipped cloud autosave for guest users."
+  },
+  {
+    "version": "1.7.30",
+    "date": "2024-12-10",
+    "commit": "0253d60fc40390250c7851f5463ebe530d5fac6d",
+    "note": "Added Flash file upload support."
+  },
+  {
+    "version": "1.7.29",
+    "date": "2024-12-10",
+    "commit": "32cf7aad3762c37a36e695b99db2611f9d206bdb",
+    "note": "Reworked how the server resolves incoming page paths."
+  },
+  {
+    "version": "1.7.28",
+    "date": "2024-12-10",
+    "commit": "d0fc10c6fc70cec4858842835559664e568c9b93",
+    "note": "Removed old Firebase setup, updated UID validation and restored the webpack configuration."
+  },
+  {
+    "version": "1.7.27",
+    "date": "2024-12-04",
+    "commit": "c69bb6400c9207b6e84557cc6d63deada4a1c4f3",
+    "note": "Added a customization menu and changed site blocking controls."
+  },
+  {
+    "version": "1.7.26",
+    "date": "2024-12-04",
+    "commit": "5f05299be56c15c56eae1daa23de849726ceab33",
+    "note": "Corrected the paths used to locate static pages on the server."
+  },
+  {
+    "version": "1.7.25",
+    "date": "2024-12-04",
+    "commit": "9926995fa7686854cc78e95f30ffe8663b779a8f",
+    "note": "Updated the homepage for sign-in."
+  },
+  {
+    "version": "1.7.24",
+    "date": "2024-12-04",
+    "commit": "0fd5c0935e1f7c79a1d2c1d7f4c7b7a39349c254",
+    "note": "Fixed the server selecting the wrong file for a request."
+  },
+  {
+    "version": "1.7.23",
+    "date": "2024-12-03",
+    "commit": "a8f74dacb7bd6d80873b31ccbc6366896af61b69",
+    "note": "Updated the behavior of the crash test page."
+  },
+  {
+    "version": "1.7.22",
+    "date": "2024-12-03",
+    "commit": "6aecc7ed3860909a3beb574bb9f13bc370b8169b",
+    "note": "Fixed editing and deleting messages and updated repository ignore rules."
+  },
+  {
+    "version": "1.7.21",
+    "date": "2024-12-03",
+    "commit": "96e19e5658aa7205460ae7ac7267605bae11017c",
+    "note": "Fixed server handling for game requests."
+  },
+  {
+    "version": "1.7.20",
+    "date": "2024-12-03",
+    "commit": "9248a43430c645f3a6ff9427e3b97e63b33929bd",
+    "note": "Adjusted the URL check used by the HTML request handler."
+  },
+  {
+    "version": "1.7.19",
+    "date": "2024-12-02",
+    "commit": "0c7658ddaf57f7992a9f3f22fa1eaf98665f9e1b",
+    "note": "Changed how the server identifies HTML requests."
+  },
+  {
+    "version": "1.7.18",
+    "date": "2024-11-26",
+    "commit": "f1d73c965ba07d4d8bbea92d41a420129c8c3948",
+    "note": "Restored the static homepage."
+  },
+  {
+    "version": "1.7.17",
+    "date": "2024-11-26",
+    "commit": "988afec45d571741c9ac7d2681aa55fb284376d2",
+    "note": "Reconciled changes to the homepage while merging branches."
+  },
+  {
+    "version": "1.7.16",
+    "date": "2024-11-26",
+    "commit": "9b8c694f39e6446a37e835651333e46a527c3de2",
+    "note": "Added a static homepage during the site restore."
+  },
+  {
+    "version": "1.7.15",
+    "date": "2024-11-26",
+    "commit": "9d357eb68e54a1e1944d9d4c48cab637bda38822",
+    "note": "Restored game files and updated the repository ignore rules."
+  },
+  {
+    "version": "1.7.14",
+    "date": "2024-11-26",
+    "commit": "36ce5847a81bfa03acde549418712ad593d60b02",
+    "note": "Added a temporary homepage explaining the outage."
+  },
+  {
+    "version": "1.7.13",
+    "date": "2024-11-24",
+    "commit": "d75edb26f7f61c116ebd7010939ccbd92decb8dc",
+    "note": "Restored the application files and build configuration."
+  },
+  {
+    "version": "1.7.12",
+    "date": "2024-11-24",
+    "commit": "e697fd96a8fd96b0d06354a9fbdbcd124a4093d9",
+    "note": "Removed project files during a repository restore."
+  },
+  {
+    "version": "1.7.11",
+    "date": "2024-11-24",
+    "commit": "916af96a4833769ab28fd479234d782f2d02d3ed",
+    "note": "Removed bundled Node.js dependencies from the repository."
+  },
+  {
+    "version": "1.7.10",
+    "date": "2024-11-08",
+    "commit": "28ff6f1efe4537aeb341345db650651642a4be8e",
+    "note": "Corrected how logout clears local storage on the lockdown page."
+  },
+  {
+    "version": "1.7.9",
+    "date": "2024-11-01",
+    "commit": "1d49151255ccf03a1ac10f9add76bd9fd39c6ae8",
+    "note": "Added OvO and updated its server routing."
+  },
+  {
+    "version": "1.7.8",
+    "date": "2024-10-26",
+    "commit": "477787382e9b1029eb5ef4dc63aeb22c8fd52562",
+    "note": "Loaded assets locally during development and adjusted catalog headings."
+  },
+  {
+    "version": "1.7.7",
+    "date": "2024-10-25",
+    "commit": "ad7c0f8cc7770336538730093650fa95933c8965",
+    "note": "Redirected non-HTML asset requests to the site's asset host."
+  },
+  {
+    "version": "1.7.6",
+    "date": "2024-10-25",
+    "commit": "82e1b1d6a3ec1feda9625afcf848f290f3027380",
+    "note": "Fixed the login warning appearing on the login page itself."
+  },
+  {
+    "version": "1.7.5",
+    "date": "2024-10-15",
+    "commit": "e87e99068ad97512ff44f98306ce784e401b8576",
+    "note": "Reduced how many times the cloaking script repeats its startup loop."
+  },
+  {
+    "version": "1.7.4",
+    "date": "2024-10-14",
+    "commit": "3e493b13bed9feb6d873ff316baf0b35d0b7cf5a",
+    "note": "Added a general file save tool, a start command and custom 404 handling."
+  },
+  {
+    "version": "1.7.3",
+    "date": "2024-10-11",
+    "commit": "26f48191f815b53188a5454ac57c6b57db078505",
+    "note": "Injected shared browser scripts from the server."
+  },
+  {
+    "version": "1.7.2",
+    "date": "2024-10-10",
+    "commit": "ce82a7a3a334c3399a83def20ac55836be6a78cd",
+    "note": "Added Express and its runtime dependencies."
+  },
+  {
+    "version": "1.7.1",
+    "date": "2024-10-10",
+    "commit": "ec033ace15c8e4f86ba5a2748ab694c2c4701130",
+    "note": "Removed the old Netlify layout and fixed asset loading after the move."
+  },
+  {
+    "version": "1.7.0",
+    "date": "2024-10-10",
+    "commit": "b12445c3b9e6930be7317b52baadc863514d43b0",
+    "note": "Moved WebGFA to a Node.js server for Railway and reorganized the static site."
+  },
+  {
+    "version": "1.6.31",
+    "date": "2024-10-02",
+    "commit": "6966e48f572634825da001f4a4ba196838952a6f",
+    "note": "Declared the previous message snapshot inside the thread-loading function."
+  },
+  {
+    "version": "1.6.30",
+    "date": "2024-10-02",
+    "commit": "29e09bcb54e5bc4ece478317ab62c4f550d8a26b",
+    "note": "Added logout to the lockdown page."
+  },
+  {
+    "version": "1.6.29",
+    "date": "2024-09-25",
+    "commit": "2b9ba7c8349ce2d0e209bcf008f0579ba62f8733",
+    "note": "Fixed the Cookie Clicker build."
+  },
+  {
+    "version": "1.6.28",
+    "date": "2024-09-17",
+    "commit": "b6c2c60ed14a463321c9710982d276ba85a3d5a0",
+    "note": "Cleaned up duplicate package files."
+  },
+  {
+    "version": "1.6.27",
+    "date": "2024-09-17",
+    "commit": "ddacb81a93b79af047b7d5a6786403fe2c511166",
+    "note": "Switched Messaging to browser local storage for account state."
+  },
+  {
+    "version": "1.6.26",
+    "date": "2024-09-17",
+    "commit": "8b993f8a4445ae2ea608c2f0b3956e717c51c5c0",
+    "note": "Removed a test strike notice and updated the README."
+  },
+  {
+    "version": "1.6.25",
+    "date": "2024-09-15",
+    "commit": "6649b5cff935728e4351f739043df8bf9a7a310c",
+    "note": "Removed the matching timestamp when deleting a message."
+  },
+  {
+    "version": "1.6.24",
+    "date": "2024-09-15",
+    "commit": "956dc1f4ed654a2f148eec206bc04c6e113c1212",
+    "note": "Fixed the lockdown check for guests."
+  },
+  {
+    "version": "1.6.23",
+    "date": "2024-09-14",
+    "commit": "f04f2e13bb52a9d71197c3f8b2acba6fd7c422d6",
+    "note": "Added a site lockdown mode and Firestore-backed restricted catalog entries."
+  },
+  {
+    "version": "1.6.22",
+    "date": "2024-09-13",
+    "commit": "eb7694f8088fe96446e0b067eab1a611f5f6c45d",
+    "note": "Fixed an error in the sign-in checks."
+  },
+  {
+    "version": "1.6.21",
+    "date": "2024-09-13",
+    "commit": "b6a1f00b25aa862f3655cd5d53daf215bab7af4f",
+    "note": "Removed the catalog's old cookie lookup helper."
+  },
+  {
+    "version": "1.6.20",
+    "date": "2024-09-13",
+    "commit": "e5623a042a4b34938374e10404e062de2d795393",
+    "note": "Fixed logout, moved account data to browser storage and added strike notices."
+  },
+  {
+    "version": "1.6.19",
+    "date": "2024-06-12",
+    "commit": "1d85e819f74f21ef6c375a9738eb95fa072f5393",
+    "note": "Added Hole.io."
+  },
+  {
+    "version": "1.6.18",
+    "date": "2024-06-12",
+    "commit": "cc0dd276b01948b598799dd22b5301f38a09b780",
+    "note": "Reorganized tools alongside the new Firebase-backed catalog."
+  },
+  {
+    "version": "1.6.17",
+    "date": "2024-06-12",
+    "commit": "84e0cf2f28400747e1d1c1f667c0421bb8e89286",
+    "note": "Loaded tools from Firebase and fixed guest access checks."
+  },
+  {
+    "version": "1.6.16",
+    "date": "2024-06-12",
+    "commit": "8d01066feeeb41c0c5db2bbdee6370af11107e51",
+    "note": "Added Cluster Rush, marked unavailable games in the catalog and updated Messaging."
+  },
+  {
+    "version": "1.6.15",
+    "date": "2024-06-05",
+    "commit": "d09959498ab0791e60523caf9afc8819f7ada8d8",
+    "note": "Added a custom 404 page."
+  },
+  {
+    "version": "1.6.14",
+    "date": "2024-06-05",
+    "commit": "255bd4e4a5b7b4ed2718d1ffd8ee1287b2c0a16a",
+    "note": "Revised how the catalog obtains login cookies."
+  },
+  {
+    "version": "1.6.13",
+    "date": "2024-06-05",
+    "commit": "41d8f2d23fa2aadcc391846bfe0367447f144b96",
+    "note": "Corrected how the catalog declares its module script."
+  },
+  {
+    "version": "1.6.12",
+    "date": "2024-06-05",
+    "commit": "5addf19c81ce32c8aa61a645f4a566475ab6f05c",
+    "note": "Fixed the catalog startup callback and its Firestore integration."
+  },
+  {
+    "version": "1.6.11",
+    "date": "2024-06-05",
+    "commit": "ff2396db30877271fcb43fc22a59db6b1abfe2c8",
+    "note": "Added a one-second delay to the catalog loader."
+  },
+  {
+    "version": "1.6.10",
+    "date": "2024-06-05",
+    "commit": "f4bf0c73f440221c1dc2f53fc56b375e509854e9",
+    "note": "Added catalog search and a scrollable game list."
+  },
+  {
+    "version": "1.6.9",
+    "date": "2024-06-04",
+    "commit": "b8b1a29bbb2604adee2607ea34e413698dde5315",
+    "note": "Started the catalog loader from its own script."
+  },
+  {
+    "version": "1.6.8",
+    "date": "2024-06-04",
+    "commit": "dc8fbecc42e21fe06492c4139ad692c150879aaa",
+    "note": "Removed an inline catalog startup call."
+  },
+  {
+    "version": "1.6.7",
+    "date": "2024-06-04",
+    "commit": "53e71b4656f9d650c056f9b6f1c6794181d4f0c0",
+    "note": "Made the catalog load games automatically."
+  },
+  {
+    "version": "1.6.6",
+    "date": "2024-06-04",
+    "commit": "00e3a811241c6098ef4d976ef41e96d0c2f7b389",
+    "note": "Imported the expanded collection of games into WebGFA."
+  },
+  {
+    "version": "1.6.5",
+    "date": "2024-06-04",
+    "commit": "317e2dd197de64a31a2d02a2f1281722fe8b567b",
+    "note": "Added the shared Firestore module to the game selector."
+  },
+  {
+    "version": "1.6.4",
+    "date": "2024-06-04",
+    "commit": "0beea9a313cdecfda8d1c79e9942ac00c72fcf48",
+    "note": "Deferred the catalog script until the page was ready."
+  },
+  {
+    "version": "1.6.3",
+    "date": "2024-06-04",
+    "commit": "409a5bbf750d79d0b53a8cb8aff96281e53a0365",
+    "note": "Disabled profile picture loading in the shared Firestore script."
+  },
+  {
+    "version": "1.6.2",
+    "date": "2024-06-04",
+    "commit": "bd8f849cd9268ba7cfc36d8c468c71977ff06265",
+    "note": "Made the Firestore catalog loader asynchronous."
+  },
+  {
+    "version": "1.6.1",
+    "date": "2024-06-04",
+    "commit": "aca5c4475e4eae04a589d7bf6773bf7111113530",
+    "note": "Corrected a variable in the catalog loader."
+  },
+  {
+    "version": "1.6.0",
+    "date": "2024-06-04",
+    "commit": "6ff349c2b4ca54a944e621e618e5583b0e7993d2",
+    "note": "Made the catalog populate its game list from Firestore."
+  },
+  {
+    "version": "1.5.62",
+    "date": "2024-06-04",
+    "commit": "90426d5db1f3a957ae7703dca9e9867d3c1b5150",
+    "note": "Removed the old Learn to Fly 3 build."
+  },
+  {
+    "version": "1.5.61",
+    "date": "2024-06-04",
+    "commit": "b90eba78e81a2c7bd6e82454a7119c940fc4f086",
+    "note": "Removed the old Run 3 build."
+  },
+  {
+    "version": "1.5.60",
+    "date": "2024-06-04",
+    "commit": "02e03b2112125a4341829f92e9205e26075d87ad",
+    "note": "Removed the old Subway Surfers build."
+  },
+  {
+    "version": "1.5.59",
+    "date": "2024-06-04",
+    "commit": "c7e041f53e69d5cf5fe0501439ded07f10ae2e4c",
+    "note": "Removed the old 1v1.LOL build."
+  },
+  {
+    "version": "1.5.58",
+    "date": "2024-06-04",
+    "commit": "ccb56d640c50d10a683ac6751a557af92626ecc3",
+    "note": "Moved the 1v1.LOL helper script into shared code."
+  },
+  {
+    "version": "1.5.57",
+    "date": "2024-06-04",
+    "commit": "b8773d7eca68701904d0f23ce33e3287b4f41de6",
+    "note": "Created a directory for WebGFA tools."
+  },
+  {
+    "version": "1.5.56",
+    "date": "2024-06-04",
+    "commit": "e46e6a1d4dedd910a1d26c47678d2d16b0c462c5",
+    "note": "Connected toolbar buttons to navigation commands."
+  },
+  {
+    "version": "1.5.55",
+    "date": "2024-06-04",
+    "commit": "fc0b3df77bc54997be24a8731e19997d3166c384",
+    "note": "Added a new image to the shared site assets."
+  },
+  {
+    "version": "1.5.54",
+    "date": "2024-06-04",
+    "commit": "b77ba66b50a189a0fd19db62d68d9c41fd9c8e72",
+    "note": "Updated the shared Firestore script and restored its standard filename."
+  },
+  {
+    "version": "1.5.53",
+    "date": "2024-06-04",
+    "commit": "88f2d0b05aa0d49eaf95f174e376d2008f21aef8",
+    "note": "Removed the redirect to a blank page from the close-tab helper."
+  },
+  {
+    "version": "1.5.52",
+    "date": "2024-06-03",
+    "commit": "76bfec767c3ec7f4b25c335aa1a68d419232b885",
+    "note": "Revised the registration page's instructions and username label."
+  },
+  {
+    "version": "1.5.51",
+    "date": "2024-06-03",
+    "commit": "4948a68afeeda3003fad01d7f59352df7627bdf5",
+    "note": "Updated the limited admin link in the game selector."
+  },
+  {
+    "version": "1.5.50",
+    "date": "2024-06-03",
+    "commit": "4e7e50637fd3a190985afb654991c6c33b97890b",
+    "note": "Waited for the catalog's startup delay to finish."
+  },
+  {
+    "version": "1.5.49",
+    "date": "2024-06-03",
+    "commit": "796266e05f05c34f2c815ccd79959ed73396e175",
+    "note": "Looked up guest access in Firestore."
+  },
+  {
+    "version": "1.5.48",
+    "date": "2024-06-03",
+    "commit": "9e761ffa26bb68a40b9a1f0fd7bcef94dad65c2d",
+    "note": "Made the catalog's keyboard handler asynchronous."
+  },
+  {
+    "version": "1.5.47",
+    "date": "2024-06-03",
+    "commit": "a181de80af0ef21969883476d5556627fe181117",
+    "note": "Updated the guest sign-in notice on the homepage."
+  },
+  {
+    "version": "1.5.46",
+    "date": "2024-06-02",
+    "commit": "0e8e92ce089425c2d0708b573d6feba8223b951a",
+    "note": "Updated the bundled HoopGrids script and its source map reference."
+  },
+  {
+    "version": "1.5.45",
+    "date": "2024-06-02",
+    "commit": "2fdb783bc0c835f758c7a0f7e996f7c9aa2b0df8",
+    "note": "Added URL encoding to HoopGrids."
+  },
+  {
+    "version": "1.5.44",
+    "date": "2024-06-02",
+    "commit": "62c301f5ae20fd745dbd53bab6c65f22970ab7ba",
+    "note": "Removed unused manifest and home screen icon links from HoopGrids."
+  },
+  {
+    "version": "1.5.43",
+    "date": "2024-06-02",
+    "commit": "d5dcf9c386bb815640493e1d991d5117f9df8a7c",
+    "note": "Adjusted script loading and guest handling in 1v1.LOL."
+  },
+  {
+    "version": "1.5.42",
+    "date": "2024-06-02",
+    "commit": "6daead5181990188458bd59beb32f77d48af26fd",
+    "note": "Added a cookie lookup to the 1v1.LOL launcher."
+  },
+  {
+    "version": "1.5.41",
+    "date": "2024-06-02",
+    "commit": "b43c759d39432f356de5185c24470715b6ee38cf",
+    "note": "Added helper scripts for mobile redirects and window resizing in 1v1.LOL."
+  },
+  {
+    "version": "1.5.40",
+    "date": "2024-06-02",
+    "commit": "a106838e339e53988c126daee49b5f264503ba35",
+    "note": "Updated the 1v1.LOL launcher and added its supporting files."
+  },
+  {
+    "version": "1.5.39",
+    "date": "2024-06-02",
+    "commit": "7efb534ff4f5df81bf6b037537e77a05ec7820f8",
+    "note": "Revised the catalog link for Drive Mad."
+  },
+  {
+    "version": "1.5.38",
+    "date": "2024-06-02",
+    "commit": "d5e6865e29fbfb2fbc92abd402c466c4a21b770d",
+    "note": "Restored a direct catalog link to the custom proxy."
+  },
+  {
+    "version": "1.5.37",
+    "date": "2024-06-01",
+    "commit": "e0637738e09197d2f6b983a74f6f5f460baa0fa5",
+    "note": "Changed how the catalog displays the custom proxy link."
+  },
+  {
+    "version": "1.5.36",
+    "date": "2024-06-01",
+    "commit": "f598014c6d40aeb2d12293f55d96247f739df708",
+    "note": "Fixed the markup around Drive Mad and Messaging links."
+  },
+  {
+    "version": "1.5.35",
+    "date": "2024-06-01",
+    "commit": "6bc9538c25b65f46f68b6c9d7bce86bcf641c6ec",
+    "note": "Corrected relative script paths in the game selector."
+  },
+  {
+    "version": "1.5.34",
+    "date": "2024-06-01",
+    "commit": "21af6a0d7044ea220df536db8e49da3436bdd34e",
+    "note": "Added more files to the Subway Surfers build."
+  },
+  {
+    "version": "1.5.33",
+    "date": "2024-06-01",
+    "commit": "1aa273db6ce600502e24dcb3c941439ebe71be1e",
+    "note": "Uploaded the Subway Surfers build."
+  },
+  {
+    "version": "1.5.32",
+    "date": "2024-06-01",
+    "commit": "bc78d5a8735a12b7f21a27a6e486903944de417b",
+    "note": "Removed the original Subway Surfers launch page."
+  },
+  {
+    "version": "1.5.31",
+    "date": "2024-06-01",
+    "commit": "98e2f6d5d391801ae4c39d55aa754b55457251e8",
+    "note": "Added files for 1v1.LOL."
+  },
+  {
+    "version": "1.5.30",
+    "date": "2024-05-31",
+    "commit": "fc240c54cd3a8701ebf3002e86cd00473f7bc474",
+    "note": "Revised the tool links in the game selector."
+  },
+  {
+    "version": "1.5.29",
+    "date": "2024-05-31",
+    "commit": "4adc8edd928033a5e531b68b5a55305becdf4132",
+    "note": "Added the shared cloaking script to Drive Mad."
+  },
+  {
+    "version": "1.5.28",
+    "date": "2024-05-31",
+    "commit": "51238c52fdd09781b3c681fc72cbd05604af87be",
+    "note": "Added the shared cloaking script to Messaging."
+  },
+  {
+    "version": "1.5.27",
+    "date": "2024-05-31",
+    "commit": "a7179a87c89d65bf3aa3c6260d25f02ca7224d59",
+    "note": "Added Drive Mad."
+  },
+  {
+    "version": "1.5.26",
+    "date": "2024-05-31",
+    "commit": "dd227c660b1fdf3fbc514e3c5dbb75e665806014",
+    "note": "Enlarged the toolbar icons to 32 pixels and adjusted button spacing."
+  },
+  {
+    "version": "1.5.25",
+    "date": "2024-05-31",
+    "commit": "10e135903ed457e505bee5ac98f5f9aea581e628",
+    "note": "Added new images for home, back and forward."
+  },
+  {
+    "version": "1.5.24",
+    "date": "2024-05-31",
+    "commit": "5dd2cd863e8f31425b5eef469d45aa1f101395a6",
+    "note": "Removed the replacement forward icon."
+  },
+  {
+    "version": "1.5.23",
+    "date": "2024-05-31",
+    "commit": "92bd0b73bfd0e41ae5a3545516412831a8deee4f",
+    "note": "Removed the replacement back icon."
+  },
+  {
+    "version": "1.5.22",
+    "date": "2024-05-31",
+    "commit": "63db385890c0cc00faf2188e0da85b0423dd448a",
+    "note": "Removed the replacement home icon."
+  },
+  {
+    "version": "1.5.21",
+    "date": "2024-05-31",
+    "commit": "a5e84d018363deb7d23fbb334a0d2294576c1a38",
+    "note": "Restored the four toolbar icons."
+  },
+  {
+    "version": "1.5.20",
+    "date": "2024-05-31",
+    "commit": "78f124a234e495e369540c461f533dd0ea791f52",
+    "note": "Removed the first toolbar forward icon."
+  },
+  {
+    "version": "1.5.19",
+    "date": "2024-05-31",
+    "commit": "5f5f9ce94e3d2c8ed6c799854a1779880993f7af",
+    "note": "Removed the first toolbar reload icon."
+  },
+  {
+    "version": "1.5.18",
+    "date": "2024-05-31",
+    "commit": "14970c6f238aa7ebb06fe8ea2c53d990f7135134",
+    "note": "Removed the first toolbar back icon."
+  },
+  {
+    "version": "1.5.17",
+    "date": "2024-05-31",
+    "commit": "2a37ece990f38947a05651710ef18f08380a1dd6",
+    "note": "Removed the first toolbar home icon."
+  },
+  {
+    "version": "1.5.16",
+    "date": "2024-05-31",
+    "commit": "26f44fc15424f384072ac612df67e7064facd41a",
+    "note": "Sized the toolbar icons to 16 pixels."
+  },
+  {
+    "version": "1.5.15",
+    "date": "2024-05-31",
+    "commit": "b23d0ffaccbf5ec018de54c193e5d11e3b36710a",
+    "note": "Put navigation images on the shared toolbar buttons."
+  },
+  {
+    "version": "1.5.14",
+    "date": "2024-05-31",
+    "commit": "c45a0c6b4007716b5a3b7dbfb2afe530a071e808",
+    "note": "Added navigation images for home, back, forward and reload."
+  },
+  {
+    "version": "1.5.13",
+    "date": "2024-05-30",
+    "commit": "c412759cce37ed0b6a6542765295d1b192ed9358",
+    "note": "Added a shared navigation bar."
+  },
+  {
+    "version": "1.5.12",
+    "date": "2024-05-16",
+    "commit": "640e9f659fc29c6b096590b97e94df6d185f8abb",
+    "note": "Reorganized the UID checks and Firestore scripts."
+  },
+  {
+    "version": "1.5.11",
+    "date": "2024-05-16",
+    "commit": "6be3702193c8e35837063196b310b11c98ff27ea",
+    "note": "Added editor tasks and revised the authentication setup."
+  },
+  {
+    "version": "1.5.10",
+    "date": "2024-05-08",
+    "commit": "1eda903205b8aa16a2bc46ab24825704ea2ba59b",
+    "note": "Added the public assets for HoopGrids."
+  },
+  {
+    "version": "1.5.9",
+    "date": "2024-05-08",
+    "commit": "070dc4d90095dc7226a8820b76805c90b6751d36",
+    "note": "Added a directory marker for public HoopGrids assets."
+  },
+  {
+    "version": "1.5.8",
+    "date": "2024-05-08",
+    "commit": "8e88edac49072e42fff194804da44a7f510002cb",
+    "note": "Added the HoopGrids application source."
+  },
+  {
+    "version": "1.5.7",
+    "date": "2024-05-08",
+    "commit": "19a35b719f9f797ae92c444675deef5eeeca60d3",
+    "note": "Added a directory marker for the HoopGrids source files."
+  },
+  {
+    "version": "1.5.6",
+    "date": "2024-05-08",
+    "commit": "31dee88dcb6113ea6b8b20c20b3d8276f82df09b",
+    "note": "Removed a temporary marker from HoopGrids."
+  },
+  {
+    "version": "1.5.5",
+    "date": "2024-05-08",
+    "commit": "02b3f81608fa072132bb6e326c144b0601a47a2c",
+    "note": "Added the HoopGrids project metadata and dependency list."
+  },
+  {
+    "version": "1.5.4",
+    "date": "2024-05-08",
+    "commit": "9c1c58cef8619d07b5c6ebb7362dea5d450d5990",
+    "note": "Created the HoopGrids game directory."
+  },
+  {
+    "version": "1.5.3",
+    "date": "2024-05-07",
+    "commit": "b1fb866daa2c44986ef6897442a15c5ef541724e",
+    "note": "Changed how Slope loads the shared access scripts."
+  },
+  {
+    "version": "1.5.2",
+    "date": "2024-05-01",
+    "commit": "278c03910aeeffb43d2ebac8dd659b1d379ce760",
+    "note": "Corrected the cookie name used to check Minecraft access."
+  },
+  {
+    "version": "1.5.1",
+    "date": "2024-04-29",
+    "commit": "1f5e118da6cb9909ace85c76fdc0a9b53a09fd6a",
+    "note": "Removed the Netlify heartbeat function that prevented builds."
+  },
+  {
+    "version": "1.5.0",
+    "date": "2024-04-29",
+    "commit": "07f75751959c1411ea5e386a7f1ff2923ff91c5a",
+    "note": "Added profile pictures and account heartbeat checks and bundled Firebase locally."
+  },
+  {
+    "version": "1.4.55",
+    "date": "2024-04-26",
+    "commit": "b0337a4f534d24d327f1b536d146226e71054609",
+    "note": "Fixed the thread dropdown and the redirect to the game selector."
+  },
+  {
+    "version": "1.4.54",
+    "date": "2024-04-26",
+    "commit": "76c4138f7f5c8e15de49a1c1526dc8a12d565ab7",
+    "note": "Corrected a variable declaration in the thread selector."
+  },
+  {
+    "version": "1.4.53",
+    "date": "2024-04-26",
+    "commit": "2219209d47a1beb0cb790e915f16522648ce0fb7",
+    "note": "Split the saved thread list before populating the selector."
+  },
+  {
+    "version": "1.4.52",
+    "date": "2024-04-26",
+    "commit": "f11f5d44be00b991f052c450512c07cb3c4d9ac0",
+    "note": "Moved the empty-history check ahead of thread processing."
+  },
+  {
+    "version": "1.4.51",
+    "date": "2024-04-26",
+    "commit": "9dfe9a42cf3ac345c5694d672e783ddf05f4e2af",
+    "note": "Guarded the thread selector against missing history."
+  },
+  {
+    "version": "1.4.50",
+    "date": "2024-04-26",
+    "commit": "8c3ff718fa889fe8f0955dd8e15a2b488b022c44",
+    "note": "Handled an absent previous-threads cookie."
+  },
+  {
+    "version": "1.4.49",
+    "date": "2024-04-26",
+    "commit": "291e82551f66a4ce1eb71079373fd90459d9b590",
+    "note": "Added a selector for previously opened threads."
+  },
+  {
+    "version": "1.4.48",
+    "date": "2024-04-26",
+    "commit": "48bb7aed3f8a92376dd7594f145f9056bd290215",
+    "note": "Capitalized the sender name and adjusted message spacing."
+  },
+  {
+    "version": "1.4.47",
+    "date": "2024-04-26",
+    "commit": "0ac6f6771ece2acb05ddbd16d9eb43dcf5e73695",
+    "note": "Sent messages under the signed-in user's name."
+  },
+  {
+    "version": "1.4.46",
+    "date": "2024-04-26",
+    "commit": "71f97742f8eafb8651b15944f08722b4f8359516",
+    "note": "Added message editing and deletion and made conversation history scrollable."
+  },
+  {
+    "version": "1.4.45",
+    "date": "2024-04-25",
+    "commit": "efd96185ceae265ab1214aecd89edb1168b0f380",
+    "note": "Adjusted message listening and timestamp initialization."
+  },
+  {
+    "version": "1.4.44",
+    "date": "2024-04-25",
+    "commit": "9bc1a475e6e9f593aebd4aec1c6df6b942b7695b",
+    "note": "Preserved existing timestamp documents when opening a thread."
+  },
+  {
+    "version": "1.4.43",
+    "date": "2024-04-25",
+    "commit": "882d70480115ff7b52013b061c251863e9821e48",
+    "note": "Added diagnostics to investigate message order."
+  },
+  {
+    "version": "1.4.42",
+    "date": "2024-04-25",
+    "commit": "c3ee929c6a32a622326cbf6fddc63bf633442457",
+    "note": "Added diagnostics for the messages returned by a thread."
+  },
+  {
+    "version": "1.4.41",
+    "date": "2024-04-23",
+    "commit": "c0c8024410adc35896d71c611c3dd8ddc6b8ba1b",
+    "note": "Corrected the name of the button's send handler."
+  },
+  {
+    "version": "1.4.40",
+    "date": "2024-04-23",
+    "commit": "56ecbaa990deebf7415f4a0a4ee67d19483d4fec",
+    "note": "Assigned the send handler directly to the button."
+  },
+  {
+    "version": "1.4.39",
+    "date": "2024-04-23",
+    "commit": "b4e865fbd7cde2bfabed7143c78c956c09e1d92d",
+    "note": "Changed how the send button binds its click action."
+  },
+  {
+    "version": "1.4.38",
+    "date": "2024-04-23",
+    "commit": "376b3e48e46a598493b0f188ee392303bc8c162d",
+    "note": "Handled missing thread IDs before connecting."
+  },
+  {
+    "version": "1.4.37",
+    "date": "2024-04-23",
+    "commit": "47da7a42cd92b5c835c0869802313f85f29a86df",
+    "note": "Declared the timestamp document used when connecting to a thread."
+  },
+  {
+    "version": "1.4.36",
+    "date": "2024-04-23",
+    "commit": "a1b268e7149f8bca31e08d0328136fe8e7b58965",
+    "note": "Added a control for connecting to message threads."
+  },
+  {
+    "version": "1.4.35",
+    "date": "2024-04-23",
+    "commit": "f2bf7586549d3bfa08906504e1b12e3619d84e39",
+    "note": "Fixed the send button firing during setup."
+  },
+  {
+    "version": "1.4.34",
+    "date": "2024-04-23",
+    "commit": "145428ee8a6c3576158296fe57ae2a3f078e08ee",
+    "note": "Switched message timestamps to Unix time."
+  },
+  {
+    "version": "1.4.33",
+    "date": "2024-04-23",
+    "commit": "2c1db2b73a3719bd4cfaae576d5e1300bb514f90",
+    "note": "Corrected the timestamp value recorded for a sent message."
+  },
+  {
+    "version": "1.4.32",
+    "date": "2024-04-23",
+    "commit": "47fd61208dfaaf330f928afacf04f145b5617a11",
+    "note": "Shared one ID between each message and its timestamp."
+  },
+  {
+    "version": "1.4.31",
+    "date": "2024-04-23",
+    "commit": "51f3c017b9a8b461b3c4d42cbfa3a36a77d03457",
+    "note": "Exposed the send function without calling it immediately."
+  },
+  {
+    "version": "1.4.30",
+    "date": "2024-04-23",
+    "commit": "ebc7cdd6926735542d7cd5a384f6ea238cea67fe",
+    "note": "Attached the message sender to the page's window object."
+  },
+  {
+    "version": "1.4.29",
+    "date": "2024-04-23",
+    "commit": "f2b5bbf31cc1a6b011f9d26c2d405262c379423d",
+    "note": "Logged the send button action and current input value."
+  },
+  {
+    "version": "1.4.28",
+    "date": "2024-04-23",
+    "commit": "c536094156c0be25d5d1549ae459d0d522a35449",
+    "note": "Handled missing message data before using it."
+  },
+  {
+    "version": "1.4.27",
+    "date": "2024-04-23",
+    "commit": "b490a571d1ffc68a665d8512c1beb5e19d8c4397",
+    "note": "Corrected the collection names used to save messages and timestamps."
+  },
+  {
+    "version": "1.4.26",
+    "date": "2024-04-23",
+    "commit": "e4abbc6946d638342fb61cec96e93bebdd15d2ec",
+    "note": "Added the ability to send messages."
+  },
+  {
+    "version": "1.4.25",
+    "date": "2024-04-23",
+    "commit": "a2759cefeffeefdbc1356afe8ad11d7e5c0dd4f3",
+    "note": "Fixed how Messaging initializes its timestamp document."
+  },
+  {
+    "version": "1.4.24",
+    "date": "2024-04-23",
+    "commit": "70c404e63ef9ee1597caaf5ab13fb72122d3a351",
+    "note": "Logged exceptions while handling a message update."
+  },
+  {
+    "version": "1.4.23",
+    "date": "2024-04-23",
+    "commit": "42cb2615d8c4f701556028ef4819edbe6724b574",
+    "note": "Matched the received-message element ID to its stylesheet."
+  },
+  {
+    "version": "1.4.22",
+    "date": "2024-04-23",
+    "commit": "aab4eb215b0d930b99f86642a72fd4267d9d2c5a",
+    "note": "Updated the selector for received-message styles."
+  },
+  {
+    "version": "1.4.21",
+    "date": "2024-04-23",
+    "commit": "8ea7f9383eefc4f54c5b45a32aed6e5286f697c1",
+    "note": "Revised the element ID for received messages."
+  },
+  {
+    "version": "1.4.20",
+    "date": "2024-04-23",
+    "commit": "8a706e4f0f080c75eb1ddf12e827e4adf2e6d018",
+    "note": "Corrected message timestamp handling."
+  },
+  {
+    "version": "1.4.19",
+    "date": "2024-04-23",
+    "commit": "9bad954845419d67449e64de831dde47257d5640",
+    "note": "Recorded message timestamps."
+  },
+  {
+    "version": "1.4.18",
+    "date": "2024-04-23",
+    "commit": "85e1ddbe410318c8d09f0c84fbf1ce1a33db5f66",
+    "note": "Added automatic message display."
+  },
+  {
+    "version": "1.4.17",
+    "date": "2024-04-22",
+    "commit": "549c9a907068d970ebba6697c5aabd802b9f69ea",
+    "note": "Attached a sender name and ID to each message."
+  },
+  {
+    "version": "1.4.16",
+    "date": "2024-04-22",
+    "commit": "28786ff2fff8e3940e149eeee41987843db26c6f",
+    "note": "Displayed the message contents in notifications."
+  },
+  {
+    "version": "1.4.15",
+    "date": "2024-04-22",
+    "commit": "087d8ebbd21d15a537c2c782f72a83237318336f",
+    "note": "Read the changed message key before composing a notification."
+  },
+  {
+    "version": "1.4.14",
+    "date": "2024-04-22",
+    "commit": "bb678a63e845304663fc35fa6558330177e24cbc",
+    "note": "Logged both message snapshots for comparison."
+  },
+  {
+    "version": "1.4.13",
+    "date": "2024-04-22",
+    "commit": "f37b191143e00e469a444a59da731523b432f411",
+    "note": "Adjusted loop handling while processing message updates."
+  },
+  {
+    "version": "1.4.12",
+    "date": "2024-04-22",
+    "commit": "ce257399db6b2b09095ea8a10b2c32e39f33e1d7",
+    "note": "Logged the fields that changed between message snapshots."
+  },
+  {
+    "version": "1.4.11",
+    "date": "2024-04-22",
+    "commit": "7f7ae78b27b0690ba965ec00bbbafadfffce6619",
+    "note": "Named the message document and added diagnostics for it."
+  },
+  {
+    "version": "1.4.10",
+    "date": "2024-04-22",
+    "commit": "16281b376915e542aa02723a33ea41b78da10ad3",
+    "note": "Extended error handling across the notification flow."
+  },
+  {
+    "version": "1.4.9",
+    "date": "2024-04-22",
+    "commit": "f719f94992db82823585e22e0fbbc30c5d86bbd8",
+    "note": "Added error handling around message notification code."
+  },
+  {
+    "version": "1.4.8",
+    "date": "2024-04-22",
+    "commit": "8dd9a85517565cafc1c8415836cb9d0662620920",
+    "note": "Waited for the document snapshot before reading its message data."
+  },
+  {
+    "version": "1.4.7",
+    "date": "2024-04-22",
+    "commit": "65bb570783b6f9b2c1fb73988da784424a477807",
+    "note": "Read the previous message document through Firestore's document getter."
+  },
+  {
+    "version": "1.4.6",
+    "date": "2024-04-22",
+    "commit": "3600fe5f1f970045a685b2a31efddc3b5e22a0b8",
+    "note": "Adjusted how Messaging waits for its previous document."
+  },
+  {
+    "version": "1.4.5",
+    "date": "2024-04-22",
+    "commit": "0f11ee5cde0fb46362b6b9e12280fdf043e3e507",
+    "note": "Kept the previous message document for change detection."
+  },
+  {
+    "version": "1.4.4",
+    "date": "2024-04-22",
+    "commit": "9042fbbdf7ee445c6406dc75a64bf162bbb3b4e7",
+    "note": "Compared document fields to find changed messages."
+  },
+  {
+    "version": "1.4.3",
+    "date": "2024-04-22",
+    "commit": "d42fb182babea2cdd9675a7a561aad7beee77926",
+    "note": "Changed which Firestore helpers Messaging exposes to the page."
+  },
+  {
+    "version": "1.4.2",
+    "date": "2024-04-22",
+    "commit": "cba53e3b874b2f8be6521a74c9543928011bbfd2",
+    "note": "Connected the messaging service worker to Firebase."
+  },
+  {
+    "version": "1.4.1",
+    "date": "2024-04-22",
+    "commit": "d47db43c93261e25e1e34cf43ff797d23e22e1e6",
+    "note": "Moved notification setup out of the messaging page."
+  },
+  {
+    "version": "1.4.0",
+    "date": "2024-04-22",
+    "commit": "8409f1de71bde95ad00c41a0e87be6c0d6ca58da",
+    "note": "Added WebGFA's first messaging page."
+  },
+  {
+    "version": "1.3.131",
+    "date": "2024-04-22",
+    "commit": "954391789eb615406859e2bba3180ce4b72e93df",
+    "note": "Added cookie lookup to the catalog's save check."
+  },
+  {
+    "version": "1.3.130",
+    "date": "2024-04-22",
+    "commit": "8f6e131055b29f621d248f1153441e43451bbe26",
+    "note": "Updated how Cookie Clicker writes each player's save to Firebase."
+  },
+  {
+    "version": "1.3.129",
+    "date": "2024-04-22",
+    "commit": "e46fe50ee5ef4a2eb168e6150f25b6ad92e26eb9",
+    "note": "Exposed the Cookie Clicker save function from its script module."
+  },
+  {
+    "version": "1.3.128",
+    "date": "2024-04-22",
+    "commit": "6cc8a4e78808c4ee5fb21cafd71fd06b469d6ca7",
+    "note": "Switched Cookie Clicker to the site's Firestore setup."
+  },
+  {
+    "version": "1.3.127",
+    "date": "2024-04-22",
+    "commit": "61232238904745412089fe8519eaf0875df047d2",
+    "note": "Removed an incomplete Firestore save reference."
+  },
+  {
+    "version": "1.3.126",
+    "date": "2024-04-22",
+    "commit": "0af07f4fa0bcf5cc217e1106e034aa040aefd96f",
+    "note": "Fixed Cookie Clicker's shared Firestore script URL."
+  },
+  {
+    "version": "1.3.125",
+    "date": "2024-04-22",
+    "commit": "7382982934aca6ffe68766147e7c74fcaab3b3be",
+    "note": "Centered the login header in the admin save editor."
+  },
+  {
+    "version": "1.3.124",
+    "date": "2024-04-22",
+    "commit": "8fd5d5cedfcbc2deafca16508b2b14f6c21c2dd4",
+    "note": "Updated the admin save editor's HTML header."
+  },
+  {
+    "version": "1.3.123",
+    "date": "2024-04-22",
+    "commit": "e973239ca49f1f6336ae6a2889582c801dd262d4",
+    "note": "Revised the document structure of the admin save editor."
+  },
+  {
+    "version": "1.3.122",
+    "date": "2024-04-22",
+    "commit": "511df24c251d75e1952ae3312a8f63781d405bbf",
+    "note": "Changed the layout and styles of the admin save editor."
+  },
+  {
+    "version": "1.3.121",
+    "date": "2024-04-22",
+    "commit": "3640f58beac88311e3173f344775009af98c4b4f",
+    "note": "Looked up Cookie Clicker saves by account name."
+  },
+  {
+    "version": "1.3.120",
+    "date": "2024-04-22",
+    "commit": "8af06072554e3359219d139820dfdba5a4bdfc3e",
+    "note": "Updated the Firestore references used for Cookie Clicker saves."
+  },
+  {
+    "version": "1.3.119",
+    "date": "2024-04-22",
+    "commit": "3d4e6da51cb9c1efe9b63dff2a765849389f7e18",
+    "note": "Changed how the catalog reads the forced-save document."
+  },
+  {
+    "version": "1.3.118",
+    "date": "2024-04-22",
+    "commit": "f4b865c435da49141362b2606406f3eb09efe615",
+    "note": "Revised how the catalog looks up forced saves."
+  },
+  {
+    "version": "1.3.117",
+    "date": "2024-04-22",
+    "commit": "42358ca3c487c1775e696f2461434b67ba166136",
+    "note": "Ran the forced-save check when the catalog loads."
+  },
+  {
+    "version": "1.3.116",
+    "date": "2024-04-22",
+    "commit": "318a12ee1e45033c5b29a985a9bc521ba53152bb",
+    "note": "Adjusted the scope of the forced-save check."
+  },
+  {
+    "version": "1.3.115",
+    "date": "2024-04-22",
+    "commit": "e924c32865f48931fdaec2ae8b7b329f66b3e8f8",
+    "note": "Rewrote the catalog check for forced saves."
+  },
+  {
+    "version": "1.3.114",
+    "date": "2024-04-22",
+    "commit": "9e6fa04b58e023daec1b3146b176fb6bd98bf05a",
+    "note": "Listed Tetris and adjusted Firestore loading in the catalog."
+  },
+  {
+    "version": "1.3.113",
+    "date": "2024-04-22",
+    "commit": "88ef49d5ae737cc91ffb7b23ea2bb1354bbc5e5b",
+    "note": "Adjusted access checks for the ray-traced Minecraft launcher."
+  },
+  {
+    "version": "1.3.112",
+    "date": "2024-04-21",
+    "commit": "cae2f522e5c6d4b57c1970f084d4cb00699a21fa",
+    "note": "Removed the completed cloaking feature from the upcoming updates list."
+  },
+  {
+    "version": "1.3.111",
+    "date": "2024-04-21",
+    "commit": "6a6b7640f77d4a4c648e94a9f64155b6d78cf29c",
+    "note": "Corrected a saved favicon URL in the cloak picker."
+  },
+  {
+    "version": "1.3.110",
+    "date": "2024-04-21",
+    "commit": "b72d6ba305232227c5f191896012139f61f4d4cc",
+    "note": "Fixed the cloak selection page."
+  },
+  {
+    "version": "1.3.109",
+    "date": "2024-04-21",
+    "commit": "1ba9946b7d690989b917e5467c1ddc667c515b3d",
+    "note": "Fixed a link on the game selector."
+  },
+  {
+    "version": "1.3.108",
+    "date": "2024-04-21",
+    "commit": "7aa312d718e3126b20fccbd73257e0b91052d085",
+    "note": "Added a cloak changer to choose the tab disguise."
+  },
+  {
+    "version": "1.3.107",
+    "date": "2024-04-21",
+    "commit": "e986111c468c70650928e11afe47b301589eb0a8",
+    "note": "Added 3D Minecraft and fixed access checks."
+  },
+  {
+    "version": "1.3.106",
+    "date": "2024-04-21",
+    "commit": "b17d05e9fc928ff41c507be8abca28b772d76f73",
+    "note": "Added Infinite Wordle files and a ray-traced Minecraft launcher."
+  },
+  {
+    "version": "1.3.105",
+    "date": "2024-04-19",
+    "commit": "65280fb5ea07fdd8b1577ef7c3aa03c1a875133c",
+    "note": "Stopped exposing analytics through the catalog's window object."
+  },
+  {
+    "version": "1.3.104",
+    "date": "2024-04-19",
+    "commit": "485bf8c42cb117838ef3667b1ac319118aa3ac40",
+    "note": "Made a catalog function accessible to page controls."
+  },
+  {
+    "version": "1.3.103",
+    "date": "2024-04-19",
+    "commit": "1b3f972ce94fb3177d85740de0192110314d4f97",
+    "note": "Removed analytics from the front page."
+  },
+  {
+    "version": "1.3.102",
+    "date": "2024-04-19",
+    "commit": "a2a6bce25a17d429644c84c6c5121dbf5d352646",
+    "note": "Added Tetris."
+  },
+  {
+    "version": "1.3.101",
+    "date": "2024-04-19",
+    "commit": "a47612dbf36c376d21929a15e74ea42aec7ec824",
+    "note": "Reloaded the unblocker selector when returning to its list."
+  },
+  {
+    "version": "1.3.100",
+    "date": "2024-04-19",
+    "commit": "699f422f878b5c1f0c53e02ece0b90bc7c9cf3ee",
+    "note": "Removed a URL from the unblocker list."
+  },
+  {
+    "version": "1.3.99",
+    "date": "2024-04-19",
+    "commit": "02e83b3a2cb04a2ee059b259f3e7ecccdfb2523d",
+    "note": "Increased the crash test delay to two seconds."
+  },
+  {
+    "version": "1.3.98",
+    "date": "2024-04-19",
+    "commit": "90398d2f45ba35ccd7ba20a31a7a7bd31521a258",
+    "note": "Increased the crash test delay to one second."
+  },
+  {
+    "version": "1.3.97",
+    "date": "2024-04-18",
+    "commit": "d40b4161e6ddd3f7f479402b853f3520c6eba3a2",
+    "note": "Set the crash test startup delay to 200 milliseconds."
+  },
+  {
+    "version": "1.3.96",
+    "date": "2024-04-18",
+    "commit": "0629da6de54f7e77ec96fcaacb52be26aa69dfeb",
+    "note": "Revised the guest check in the game selector."
+  },
+  {
+    "version": "1.3.95",
+    "date": "2024-04-18",
+    "commit": "58987af4e002d8cf98fed6a2f546ff0d7dfc76b7",
+    "note": "Added a limited admin page and updated the catalog and crash test."
+  },
+  {
+    "version": "1.3.94",
+    "date": "2024-04-18",
+    "commit": "2fe71e8b18dd1a655f090fdc2305d44c7b5e457a",
+    "note": "Finished uploading Low's Adventures 3."
+  },
+  {
+    "version": "1.3.93",
+    "date": "2024-04-18",
+    "commit": "ca66e1f3649f753d1faa2019931608be2057ffdc",
+    "note": "Added another batch of Low's Adventures 3 files."
+  },
+  {
+    "version": "1.3.92",
+    "date": "2024-04-18",
+    "commit": "3f94e717bc18f6d6a8b0e8091bbef722cd07441e",
+    "note": "Added images for Low's Adventures 3."
+  },
+  {
+    "version": "1.3.91",
+    "date": "2024-04-18",
+    "commit": "7a0539236210eabea254cd20340b47cd1f35991f",
+    "note": "Fixed how the crash test schedules its callback."
+  },
+  {
+    "version": "1.3.90",
+    "date": "2024-04-18",
+    "commit": "14f4b38f27c25b0ccb56440b8d8f8e17b68aca4a",
+    "note": "Added a prompt before leaving the crash test page."
+  },
+  {
+    "version": "1.3.89",
+    "date": "2024-04-18",
+    "commit": "25b75a64297a969699a55e9e6a9c700642a314f0",
+    "note": "Added a loop to the crash test page."
+  },
+  {
+    "version": "1.3.88",
+    "date": "2024-04-18",
+    "commit": "543ba73be27bed78739b88e26d1d2e1816b803ae",
+    "note": "Changed the order of the crash test interval arguments."
+  },
+  {
+    "version": "1.3.87",
+    "date": "2024-04-18",
+    "commit": "5d7e0b7d7909dda19e8715baa96418743e11adc3",
+    "note": "Switched the crash test timer to an interval."
+  },
+  {
+    "version": "1.3.86",
+    "date": "2024-04-18",
+    "commit": "58cc97a5ce9086179ab2881a14e912ed339741d2",
+    "note": "Added a timer to the crash test page."
+  },
+  {
+    "version": "1.3.85",
+    "date": "2024-04-18",
+    "commit": "3bd1a55ca5e58f694e5e9a9fbc2d03fac70c962a",
+    "note": "Updated how the crash test opens its test window."
+  },
+  {
+    "version": "1.3.84",
+    "date": "2024-04-18",
+    "commit": "d0995eca94af7f181839bee15b68840482099833",
+    "note": "Added the crash test page."
+  },
+  {
+    "version": "1.3.83",
+    "date": "2024-04-17",
+    "commit": "d47f975e21214c5fc27e90e3e74755a06f275ab7",
+    "note": "Added media assets for Low's Adventures 3."
+  },
+  {
+    "version": "1.3.82",
+    "date": "2024-04-17",
+    "commit": "f3b90faee747e5bbad827e61b0c3391731adb616",
+    "note": "Added runtime files for Low's Adventures 3."
+  },
+  {
+    "version": "1.3.81",
+    "date": "2024-04-17",
+    "commit": "3a3e04da8c46095835860ff746ec2df15529b54b",
+    "note": "Added the worker scripts used by Low's Adventures 3."
+  },
+  {
+    "version": "1.3.80",
+    "date": "2024-04-17",
+    "commit": "fcdb4afbfbfb8000603307f901a7a68772500d1f",
+    "note": "Repaired the Low's Adventures 3 build."
+  },
+  {
+    "version": "1.3.79",
+    "date": "2024-04-16",
+    "commit": "28c28429efc75557ee6dad1e96440d7ec4002273",
+    "note": "Added A Dark Room and Infinite Wordle to the catalog."
+  },
+  {
+    "version": "1.3.78",
+    "date": "2024-04-16",
+    "commit": "efcdfc49296ba52e437cfb9ccd92f779bbe19618",
+    "note": "Updated the catalog and launch pages for Baldi's Basics and Low's Adventures 3."
+  },
+  {
+    "version": "1.3.77",
+    "date": "2024-04-15",
+    "commit": "3bc829bf9826ecac18834daec32552a4652d1149",
+    "note": "Added Low's Adventures 3."
+  },
+  {
+    "version": "1.3.76",
+    "date": "2024-04-15",
+    "commit": "b8902df3b9c07caf7510b65cd6adeef751d5b15c",
+    "note": "Added Drift Boss."
+  },
+  {
+    "version": "1.3.75",
+    "date": "2024-04-10",
+    "commit": "4b924db1920d87ab3540af6b45672c064199dd64",
+    "note": "Updated the Baldi's Basics launcher, soundboard and catalog."
+  },
+  {
+    "version": "1.3.74",
+    "date": "2024-04-10",
+    "commit": "548501b88c331e8e9dda1c5fb519b24b49cfed04",
+    "note": "Changed where WebGFA launches Baldi's Basics."
+  },
+  {
+    "version": "1.3.73",
+    "date": "2024-04-10",
+    "commit": "6395373de5cfc0c89a2073a5c1d30564e6da376c",
+    "note": "Added supporting files for the Baldi's Basics launcher."
+  },
+  {
+    "version": "1.3.72",
+    "date": "2024-04-10",
+    "commit": "a53bc02e384c3cc4bb508a8a54650facb7716c2c",
+    "note": "Added Baldi's Basics."
+  },
+  {
+    "version": "1.3.71",
+    "date": "2024-04-10",
+    "commit": "64c9e27241156071c3c6daad0f979af5e1a1d84c",
+    "note": "Fixed the catalog link after adding the soundboard."
+  },
+  {
+    "version": "1.3.70",
+    "date": "2024-04-10",
+    "commit": "624c06d28f1d59d31cf5e056609c4b387a1fe1e0",
+    "note": "Added the soundboard to the game selector."
+  },
+  {
+    "version": "1.3.69",
+    "date": "2024-04-08",
+    "commit": "a6c642e57bc99cc7fa4db7af129b0b8972dfe394",
+    "note": "Hid the ad reviewer instructions on the homepage."
+  },
+  {
+    "version": "1.3.68",
+    "date": "2024-04-08",
+    "commit": "8af5738435c7ddd57b8439ff8458138f2322b892",
+    "note": "Announced the interface update on the updates page."
+  },
+  {
+    "version": "1.3.67",
+    "date": "2024-04-05",
+    "commit": "22766c66971be05206bd5b0d44ca8ee3b8c63478",
+    "note": "Adjusted the formatting of the updates page."
+  },
+  {
+    "version": "1.3.66",
+    "date": "2024-04-04",
+    "commit": "2ff4952190a6d674dd62f7c9d2b0f6817ffc1183",
+    "note": "Expanded the ad reviewer instructions on the homepage."
+  },
+  {
+    "version": "1.3.65",
+    "date": "2024-04-04",
+    "commit": "cc689d75b842a5576e7f3932086e6a23e92053ce",
+    "note": "Added homepage sign-in instructions for ad reviewers."
+  },
+  {
+    "version": "1.3.64",
+    "date": "2024-04-04",
+    "commit": "e866e3fdffe0f88e2441a213eece5a0b5c919d78",
+    "note": "Tested ad placement on the Cookie Clicker page."
+  },
+  {
+    "version": "1.3.63",
+    "date": "2024-04-04",
+    "commit": "5002f5d7ef38b266eebfc0839d1ccca53956961e",
+    "note": "Added the advertising publisher file and updated the ad snippet."
+  },
+  {
+    "version": "1.3.62",
+    "date": "2024-04-04",
+    "commit": "69f9c93acb52b98a7924c9c0d8d7cfce6f862c02",
+    "note": "Fixed the updates panel and announced the logo submission page."
+  },
+  {
+    "version": "1.3.61",
+    "date": "2024-04-04",
+    "commit": "820d1f35c3be94dec145fb173936a0081377e0d1",
+    "note": "Gave the logo submission form its own ID."
+  },
+  {
+    "version": "1.3.60",
+    "date": "2024-04-04",
+    "commit": "32f4e8e1e1596002bcd8148f8f5ee38b91d3dcf3",
+    "note": "Added a page for submitting a new WebGFA logo."
+  },
+  {
+    "version": "1.3.59",
+    "date": "2024-04-04",
+    "commit": "1be2f6a1b534b0cd7af9c885e9f5f45f65e925ea",
+    "note": "Added a custom plain milk texture to Cookie Clicker."
+  },
+  {
+    "version": "1.3.58",
+    "date": "2024-04-04",
+    "commit": "757c15c524184da116d639ee41037debdd7cf576",
+    "note": "Kept the original plain milk texture under a separate filename."
+  },
+  {
+    "version": "1.3.57",
+    "date": "2024-04-04",
+    "commit": "d485557883c66fb03058bdeacb2ced43e222714b",
+    "note": "Replaced Cookie Clicker's soy milk artwork."
+  },
+  {
+    "version": "1.3.56",
+    "date": "2024-04-04",
+    "commit": "198b595548a1f75b872593bb62db263fdd480749",
+    "note": "Removed the active soy milk texture."
+  },
+  {
+    "version": "1.3.55",
+    "date": "2024-04-04",
+    "commit": "35075e9592556a616b91b05e67e9fc3e8e734045",
+    "note": "Added an alternate soy milk texture to Cookie Clicker."
+  },
+  {
+    "version": "1.3.54",
+    "date": "2024-04-04",
+    "commit": "7d9b9dfd1e360563cf25d307cdce9925ba192b7b",
+    "note": "Kept the original soy milk artwork under a separate filename."
+  },
+  {
+    "version": "1.3.53",
+    "date": "2024-04-04",
+    "commit": "189b128b25b583ff3c7d148207d660a4dd81825b",
+    "note": "Added custom cookie shower artwork."
+  },
+  {
+    "version": "1.3.52",
+    "date": "2024-04-04",
+    "commit": "03c82068a830a5875882200a82339a9106ccfaac",
+    "note": "Kept the original cookie shower artwork under a separate filename."
+  },
+  {
+    "version": "1.3.51",
+    "date": "2024-04-04",
+    "commit": "fbf50d4ad87483fa2dc34a7eac3a210a36fc3dee",
+    "note": "Added a Nathan-themed cookie image to Cookie Clicker."
+  },
+  {
+    "version": "1.3.50",
+    "date": "2024-04-04",
+    "commit": "cc5f54e03556a6b74288158fe3ca4c29faf60154",
+    "note": "Saved the Sammy-themed cookie under its own filename."
+  },
+  {
+    "version": "1.3.49",
+    "date": "2024-04-03",
+    "commit": "3d5078de4fd80cb6973f6ac29274d6c85273598f",
+    "note": "Removed the timeout on the admin landing page."
+  },
+  {
+    "version": "1.3.48",
+    "date": "2024-04-03",
+    "commit": "ef062b924b71f5d37e7982ad258928864430b0e0",
+    "note": "Fixed the admin cookie and its Firestore integration."
+  },
+  {
+    "version": "1.3.47",
+    "date": "2024-04-03",
+    "commit": "4f070c2403692190186173288daf8975e0d46859",
+    "note": "Fixed cookie lookup in the admin login flow."
+  },
+  {
+    "version": "1.3.46",
+    "date": "2024-04-03",
+    "commit": "7791f5a6c854f4bc45ed9ec6ae6534afaf33eaba",
+    "note": "Changed how the unblocker selector creates its options."
+  },
+  {
+    "version": "1.3.45",
+    "date": "2024-04-03",
+    "commit": "7cfb4207cc9ca27c2f0e5357ed79801b133fa844",
+    "note": "Added a replacement cookie image."
+  },
+  {
+    "version": "1.3.44",
+    "date": "2024-04-03",
+    "commit": "f4bec779b61f9d670bff2bf80109457b336e440f",
+    "note": "Removed the active custom cookie image."
+  },
+  {
+    "version": "1.3.43",
+    "date": "2024-04-03",
+    "commit": "43765344cf58040380fc2ceee63d3b6e65688971",
+    "note": "Made the uploaded image the active Cookie Clicker cookie."
+  },
+  {
+    "version": "1.3.42",
+    "date": "2024-04-03",
+    "commit": "d23d1f7e552d5c2a09338e871fce95e8410eb43b",
+    "note": "Uploaded another version of the main cookie image."
+  },
+  {
+    "version": "1.3.41",
+    "date": "2024-04-03",
+    "commit": "c83bca434d13a2ff3c32a3ed2e4509b591729301",
+    "note": "Kept the original cookie artwork under a separate filename."
+  },
+  {
+    "version": "1.3.40",
+    "date": "2024-04-03",
+    "commit": "4e194a402e78412556db51e760875af599f22afa",
+    "note": "Renamed the Zion-themed cookie artwork."
+  },
+  {
+    "version": "1.3.39",
+    "date": "2024-04-02",
+    "commit": "ba12076200306c25a8bf14d9b8b623b8d7746cc4",
+    "note": "Updated the catalog's icon and script references."
+  },
+  {
+    "version": "1.3.38",
+    "date": "2024-04-02",
+    "commit": "2f9d5c485f6b6a1b34af3364ccd88496a84bc76c",
+    "note": "Revised how the catalog loads its access checker."
+  },
+  {
+    "version": "1.3.37",
+    "date": "2024-04-02",
+    "commit": "92b4eeb4f6a3e0d337d92641185133e62d7a710b",
+    "note": "Checked the login cookie during startup and revised catalog navigation."
+  },
+  {
+    "version": "1.3.36",
+    "date": "2024-04-02",
+    "commit": "5f56faeffb3370d84dafca8710fb42b424e6f986",
+    "note": "Changed how the catalog detects guest users and checks for saves."
+  },
+  {
+    "version": "1.3.35",
+    "date": "2024-04-02",
+    "commit": "1e67c30461c1290650c8216b8a4a14a508e8e675",
+    "note": "Updated the guest login button and notice on the homepage."
+  },
+  {
+    "version": "1.3.34",
+    "date": "2024-03-27",
+    "commit": "0fcdc6a4ffeae916eefe7f53b7618056a8d58053",
+    "note": "Moved the admin link checker into developer tools and added a URL encoder."
+  },
+  {
+    "version": "1.3.33",
+    "date": "2024-03-26",
+    "commit": "18e5bce4747b7abd14211198afd6bc0c93f25eb8",
+    "note": "Hid the catalog link to the broken Run 3 build."
+  },
+  {
+    "version": "1.3.32",
+    "date": "2024-03-26",
+    "commit": "349b6a0e321eefc2a1a7719bcb1462beab141d77",
+    "note": "Replaced Minecraft Classic with Paper Minecraft."
+  },
+  {
+    "version": "1.3.31",
+    "date": "2024-03-26",
+    "commit": "ded54fc5924762199842c3a4ebef8b42e823cd90",
+    "note": "Added Minecraft Classic and updated the Stickman Hook build."
+  },
+  {
+    "version": "1.3.30",
+    "date": "2024-03-26",
+    "commit": "6b84190f07eeba7ff6344e46f55e5982da9f3c61",
+    "note": "Added Stickman Hook to the catalog."
+  },
+  {
+    "version": "1.3.29",
+    "date": "2024-03-26",
+    "commit": "f9ba0cb01452544a650c00d2d2e40be594edd2dd",
+    "note": "Added an updates page and revised the cloaking and admin pages."
+  },
+  {
+    "version": "1.3.28",
+    "date": "2024-03-26",
+    "commit": "0ff71124bd610d71c314e944685f3f8999cc81f6",
+    "note": "Added the Subway Surfers link to the catalog."
+  },
+  {
+    "version": "1.3.27",
+    "date": "2024-03-26",
+    "commit": "615211d78544361ea6d661b78f900c5e3d9c669a",
+    "note": "Updated the Geometry Dash link in the game selector."
+  },
+  {
+    "version": "1.3.26",
+    "date": "2024-03-26",
+    "commit": "0424aca2d4cf9318120cd5500db5d7ce34dfbab4",
+    "note": "Added Subway Surfers."
+  },
+  {
+    "version": "1.3.25",
+    "date": "2024-03-26",
+    "commit": "05a0212119345b678660c294226bcfc0e3d1a76f",
+    "note": "Added a blank starter page."
+  },
+  {
+    "version": "1.3.24",
+    "date": "2024-03-26",
+    "commit": "b065d4ba6c54f787d96291e254bb6a2a94a5bc03",
+    "note": "Added a page to select a cloak."
+  },
+  {
+    "version": "1.3.23",
+    "date": "2024-03-26",
+    "commit": "53441e40f09d2209761a46721e78d851990ded94",
+    "note": "Read the cloaked tab's title from browser storage."
+  },
+  {
+    "version": "1.3.22",
+    "date": "2024-03-26",
+    "commit": "d5467c4dfcc1f7486196a4a52256a6014b0355c4",
+    "note": "Updated alternate site links in the README."
+  },
+  {
+    "version": "1.3.21",
+    "date": "2024-03-26",
+    "commit": "04f6333e12c67d96b8767efa0c16da1b93a3d2e3",
+    "note": "Added a starter page for iframe-based launches."
+  },
+  {
+    "version": "1.3.20",
+    "date": "2024-03-25",
+    "commit": "97309fdc478d3aa4a10591e3e1327f51ef07126e",
+    "note": "Added a login form to the admin interface."
+  },
+  {
+    "version": "1.3.19",
+    "date": "2024-03-25",
+    "commit": "e7488ae63e20b1de5e9c4dbf300f62fcdda04841",
+    "note": "Moved the game selector into its own directory and updated links to it."
+  },
+  {
+    "version": "1.3.18",
+    "date": "2024-03-24",
+    "commit": "725ccf17c10ce20aee33c7084a6d874c379eec03",
+    "note": "Fixed the admin link checker."
+  },
+  {
+    "version": "1.3.17",
+    "date": "2024-03-24",
+    "commit": "3fec767ed2056ed9b7baa3053cc9809ce0bf0be7",
+    "note": "Moved the update that displays working URLs."
+  },
+  {
+    "version": "1.3.16",
+    "date": "2024-03-24",
+    "commit": "5d4beeac3846f4900b878fb0a8cbb8649166cc21",
+    "note": "Changed the link checker's fetch settings."
+  },
+  {
+    "version": "1.3.15",
+    "date": "2024-03-24",
+    "commit": "3407b512d474ea1172323cf338847dfc48bcd9d9",
+    "note": "Tracked working URLs while the link checker runs."
+  },
+  {
+    "version": "1.3.14",
+    "date": "2024-03-22",
+    "commit": "7886bdccfd08c85b39ee133e8c8dbe32ca85a0d7",
+    "note": "Revised the link checker's layout."
+  },
+  {
+    "version": "1.3.13",
+    "date": "2024-03-22",
+    "commit": "32dc8db3a757ff4026dbed3a3976e7ab7a4b0ae6",
+    "note": "Added a link checker to the admin panel."
+  },
+  {
+    "version": "1.3.12",
+    "date": "2024-03-22",
+    "commit": "5cde00cf643d8916311f7d712aa048bb04efaa69",
+    "note": "Expanded the list of available unblockers."
+  },
+  {
+    "version": "1.3.11",
+    "date": "2024-03-20",
+    "commit": "ac1111195f0438719312e14e775404f54bc8aec0",
+    "note": "Updated the admin landing page and unblocker."
+  },
+  {
+    "version": "1.3.10",
+    "date": "2024-03-20",
+    "commit": "7732c5a26f683e17adf1764b2f9ca30407492aa3",
+    "note": "Updated the admin landing page."
+  },
+  {
+    "version": "1.3.9",
+    "date": "2024-03-20",
+    "commit": "3d5d92d3823bb33039cdf76de9a297cc381b008f",
+    "note": "Exposed guest login to the homepage controls."
+  },
+  {
+    "version": "1.3.8",
+    "date": "2024-03-20",
+    "commit": "0b8a86074b827ee23365f4f8165ed63f8a184d95",
+    "note": "Checked the login cookie on the admin landing page."
+  },
+  {
+    "version": "1.3.7",
+    "date": "2024-03-20",
+    "commit": "5e43d123833ef9f8aefdf85c76f0b7eb1748d6dc",
+    "note": "Enabled a previously commented-out catalog script."
+  },
+  {
+    "version": "1.3.6",
+    "date": "2024-03-20",
+    "commit": "835efed218d986640e65f030cd7eb9ded83c9d7f",
+    "note": "Adjusted the condition guarding Cookie Clicker startup."
+  },
+  {
+    "version": "1.3.5",
+    "date": "2024-03-20",
+    "commit": "8f4a51355ae01a7467e4dab9344e43b7f5c5bff0",
+    "note": "Removed the embedded-window error check from Cookie Clicker."
+  },
+  {
+    "version": "1.3.4",
+    "date": "2024-03-20",
+    "commit": "bf6320da06e95ed555cbd4af835444dda8a58d9c",
+    "note": "Changed how the homepage loads its cloaking script."
+  },
+  {
+    "version": "1.3.3",
+    "date": "2024-03-20",
+    "commit": "b22f3e093159d10adb4a215863f834dc10714dfc",
+    "note": "Started the cloak as soon as its script loads."
+  },
+  {
+    "version": "1.3.2",
+    "date": "2024-03-19",
+    "commit": "d9c2310f9bbee251170e1db7dce0eedae5bb0d70",
+    "note": "Moved homepage startup code into the body of the page."
+  },
+  {
+    "version": "1.3.1",
+    "date": "2024-03-19",
+    "commit": "b2f7e9ceac96a0f1dccb5544bd427ada890132bd",
+    "note": "Fixed how the homepage opens the cloaked window."
+  },
+  {
+    "version": "1.3.0",
+    "date": "2024-03-19",
+    "commit": "25f1a7c85e5bf60eb957669ec9cc0d15c0f40a6c",
+    "note": "Added about:blank cloaking to WebGFA."
+  },
+  {
+    "version": "1.2.62",
+    "date": "2024-03-13",
+    "commit": "357f10d9f9b93bc05187ab020e9d36f34a8e31ff",
+    "note": "Started the forced-save check on the catalog page."
+  },
+  {
+    "version": "1.2.61",
+    "date": "2024-03-13",
+    "commit": "26b2ed4e95aed23107fbf0fa8948142b2d2cff64",
+    "note": "Moved the forced save operation between Cookie Clicker and the game selector."
+  },
+  {
+    "version": "1.2.60",
+    "date": "2024-03-13",
+    "commit": "4b56bcb61510129b1d4a51d2dffa733d6ca3b59a",
+    "note": "Fixed the Cookie Clicker cheat controls."
+  },
+  {
+    "version": "1.2.59",
+    "date": "2024-03-13",
+    "commit": "b7052d14e12f8c4fee4cd679df032fda07f10c91",
+    "note": "Updated Cookie Clicker and its supporting files."
+  },
+  {
+    "version": "1.2.58",
+    "date": "2024-03-13",
+    "commit": "e170624ed56434317ea687ca105a9eaba22e6e11",
+    "note": "Fixed when Cookie Clicker displays its mod menu."
+  },
+  {
+    "version": "1.2.57",
+    "date": "2024-03-13",
+    "commit": "46ee841f1bc37bc9995e08a72e955fb5a2ffce17",
+    "note": "Updated the Cookie Clicker mod manager and repaired unblocker access."
+  },
+  {
+    "version": "1.2.56",
+    "date": "2024-03-12",
+    "commit": "23bd55ca38731a6e7d8509c231428240e3d7f6dc",
+    "note": "Fixed the Cookie Clicker mod manager."
+  },
+  {
+    "version": "1.2.55",
+    "date": "2024-03-12",
+    "commit": "9273a0f37d3e5f7668ebfcf0ba726bb33d4f6417",
+    "note": "Added a Doge section to the unblocker link list."
+  },
+  {
+    "version": "1.2.54",
+    "date": "2024-03-12",
+    "commit": "01153e73b93480af15a00936c5a30ddc3312417c",
+    "note": "Made Cookie Clicker's mod loader start automatically."
+  },
+  {
+    "version": "1.2.53",
+    "date": "2024-03-11",
+    "commit": "fc87fd749b875fbb1730d495023d1ce8a426788c",
+    "note": "Added guest sign-in and styled Cookie Clicker's mod menu."
+  },
+  {
+    "version": "1.2.52",
+    "date": "2024-03-11",
+    "commit": "27f55289c21d1b18ed47b91ebb197cf90cec6e23",
+    "note": "Added a Cookie Clicker mod loader and fixed the autoclicker."
+  },
+  {
+    "version": "1.2.51",
+    "date": "2024-03-10",
+    "commit": "99a0b3eb03fcd84eb98f0ec75b3224d2b5d6cdd1",
+    "note": "Added multiplayer support to Cookie Clicker."
+  },
+  {
+    "version": "1.2.50",
+    "date": "2024-03-10",
+    "commit": "9af70a234cb78806b3b649a4ab7ae515f3f30063",
+    "note": "Fixed Cookie Clicker's Horticookie integration."
+  },
+  {
+    "version": "1.2.49",
+    "date": "2024-03-10",
+    "commit": "769723eef7b31945170f2498aa779a442391c599",
+    "note": "Added the unblocker link list."
+  },
+  {
+    "version": "1.2.48",
+    "date": "2024-03-09",
+    "commit": "92d3c7116ab4adea32a57b52ea1cf978c2551973",
+    "note": "Switched the unblocker setup script to a module."
+  },
+  {
+    "version": "1.2.47",
+    "date": "2024-03-09",
+    "commit": "0826e4143d374b147cc24c059cf09817398f3bd0",
+    "note": "Adjusted how the unblocker uses Firebase."
+  },
+  {
+    "version": "1.2.46",
+    "date": "2024-03-09",
+    "commit": "63c25622a2667b70dc59fea668cdb985e14307c9",
+    "note": "Fixed Firebase errors in the shared Firestore script."
+  },
+  {
+    "version": "1.2.45",
+    "date": "2024-03-09",
+    "commit": "65e6dabf11455e393970f00685093329690db59f",
+    "note": "Fixed account permissions and added an admin page for changing users."
+  },
+  {
+    "version": "1.2.44",
+    "date": "2024-03-08",
+    "commit": "b6510777db04de0aaac8074bc8c0f6a9451e9842",
+    "note": "Added a button to load the Cookie Clicker garden mod."
+  },
+  {
+    "version": "1.2.43",
+    "date": "2024-03-08",
+    "commit": "8cc14f96cf40e36f4c859d18ca4e8459ad1c65e3",
+    "note": "Adjusted the ending of the Cookie Clicker stock market script."
+  },
+  {
+    "version": "1.2.42",
+    "date": "2024-03-08",
+    "commit": "9edf1729a382f1a5322dd99ad10ea851208c4a13",
+    "note": "Renamed the script extender used by the Cookie Clicker mods."
+  },
+  {
+    "version": "1.2.41",
+    "date": "2024-03-08",
+    "commit": "9a034e4746d78cbc89903f24f3db3b75c72c2a71",
+    "note": "Added Horticookie to Cookie Clicker."
+  },
+  {
+    "version": "1.2.40",
+    "date": "2024-03-07",
+    "commit": "854ef6c609d0830435e5a273c9fd8a50c3321d3f",
+    "note": "Moved Firebase startup and access checks into shared scripts."
+  },
+  {
+    "version": "1.2.39",
+    "date": "2024-03-06",
+    "commit": "ae0adee1651f605317a53f2c3192d578108b3a31",
+    "note": "Grouped unblocker links by availability."
+  },
+  {
+    "version": "1.2.38",
+    "date": "2024-03-06",
+    "commit": "cf06cf437b6374f670c2a2b1c132bb63ff093189",
+    "note": "Updated the unblocker's account list."
+  },
+  {
+    "version": "1.2.37",
+    "date": "2024-03-05",
+    "commit": "a14bbd42bd541e4ddc54062ea8d766038f9e2e4b",
+    "note": "Added diagnostics for the Cookie Clicker page."
+  },
+  {
+    "version": "1.2.36",
+    "date": "2024-03-05",
+    "commit": "4b0894c2a5bd7d156d053d52abf6c0a292961092",
+    "note": "Adjusted the delay on the Cookie Clicker page."
+  },
+  {
+    "version": "1.2.35",
+    "date": "2024-03-05",
+    "commit": "28fb44f47370655631413920444ed08e09009939",
+    "note": "Made Cookie Clicker load its saved data automatically."
+  },
+  {
+    "version": "1.2.34",
+    "date": "2024-03-05",
+    "commit": "90d3a04124c7b0f4b4d20dd468816130f585a390",
+    "note": "Listed Geometry Dash in the game selector."
+  },
+  {
+    "version": "1.2.33",
+    "date": "2024-03-05",
+    "commit": "cf0a4552b82ec1c2f7fe5ee1f240f5c27868a5fa",
+    "note": "Added a Geometry Dash launcher."
+  },
+  {
+    "version": "1.2.32",
+    "date": "2024-03-04",
+    "commit": "f9156abc1f14c4c9ec2543317cdb17fc7d60ed0f",
+    "note": "Split access checks into scripts for the catalog, admin pages, Roblox and the unblocker."
+  },
+  {
+    "version": "1.2.31",
+    "date": "2024-03-04",
+    "commit": "c6cff7a8a9d6d56e7a07d914241fc70ce839a098",
+    "note": "Repaired the Roblox launcher."
+  },
+  {
+    "version": "1.2.30",
+    "date": "2024-03-04",
+    "commit": "5c86d6a0d5d031114fa79be5e702913ce5be5203",
+    "note": "Updated how Run 3 appears in the catalog."
+  },
+  {
+    "version": "1.2.29",
+    "date": "2024-03-04",
+    "commit": "106e8eaf0f0bd09f96de5285afc3e19315ea1f22",
+    "note": "Restored the Run 3 analytics script."
+  },
+  {
+    "version": "1.2.28",
+    "date": "2024-03-04",
+    "commit": "10039bdbc815a07be87bff963e5067544108afaf",
+    "note": "Removed the analytics script from the Run 3 page."
+  },
+  {
+    "version": "1.2.27",
+    "date": "2024-03-04",
+    "commit": "bfe38d689c1c346ec5f17e7b7a3f213c217d8247",
+    "note": "Updated the Run 3 build and added game files."
+  },
+  {
+    "version": "1.2.26",
+    "date": "2024-03-04",
+    "commit": "5248aa903b189cbf414d3b6ee55fd92de5245535",
+    "note": "Changed the Cookie Clicker stock market mod."
+  },
+  {
+    "version": "1.2.25",
+    "date": "2024-03-04",
+    "commit": "ef48eee990ce201636f6d4d1aeb948742ab2d73c",
+    "note": "Added ad code to the homepage and catalog."
+  },
+  {
+    "version": "1.2.24",
+    "date": "2024-03-04",
+    "commit": "20183cbafd6f71196845457118d0b9f7a3c0d065",
+    "note": "Removed the announcements page and added advertising to the catalog and homepage."
+  },
+  {
+    "version": "1.2.23",
+    "date": "2024-03-04",
+    "commit": "1e5949dec4e9ab28e90058b1fe10cbd62dc7b8dc",
+    "note": "Corrected a quoted value on the Cookie Clicker save page."
+  },
+  {
+    "version": "1.2.22",
+    "date": "2024-03-03",
+    "commit": "f50e7794bb363fb4120b91c16e62c35b3375b58b",
+    "note": "Revised the announcement about GFA Coins."
+  },
+  {
+    "version": "1.2.21",
+    "date": "2024-03-03",
+    "commit": "a1c14994367bc77810c9897d45988aeda866fb14",
+    "note": "Updated both account save tools and removed the old save reader."
+  },
+  {
+    "version": "1.2.20",
+    "date": "2024-03-03",
+    "commit": "4c56f1f868341ce59ae8dd8105f268fd98a02707",
+    "note": "Added admin tools to read and set account saves."
+  },
+  {
+    "version": "1.2.19",
+    "date": "2024-03-03",
+    "commit": "4a614a2bc97463ce7f4ffb91eea9b3abe2feba94",
+    "note": "Revised the save confirmation and save handling for Cookie Clicker."
+  },
+  {
+    "version": "1.2.18",
+    "date": "2024-03-02",
+    "commit": "2c1ecb92b074480e3b98aabf7044ea224ed167b6",
+    "note": "Corrected how the save tool passes retrieved data to browser storage."
+  },
+  {
+    "version": "1.2.17",
+    "date": "2024-03-02",
+    "commit": "ddcd0de067a10355f7b8c990c3f1e5dca0a66dce",
+    "note": "Added styles and an icon to the Cookie Clicker save page."
+  },
+  {
+    "version": "1.2.16",
+    "date": "2024-03-02",
+    "commit": "fbdc46ae484b64249958d7145a791cc09b7298db",
+    "note": "Added a stylesheet for the Cookie Clicker save manager."
+  },
+  {
+    "version": "1.2.15",
+    "date": "2024-03-02",
+    "commit": "bfbdbe12d3206f5c181729c38edbf6bd7858e326",
+    "note": "Added a confirmation before uploading Cookie Clicker save data."
+  },
+  {
+    "version": "1.2.14",
+    "date": "2024-03-02",
+    "commit": "08365e50e625482ec1760284c34ba32dcff1784d",
+    "note": "Added a button to send the retrieved save into Cookie Clicker."
+  },
+  {
+    "version": "1.2.13",
+    "date": "2024-03-02",
+    "commit": "6fe95031e3ee4137cfbbb17df080f8d6b2f04bba",
+    "note": "Linked the Cookie Clicker save tool from the game selector."
+  },
+  {
+    "version": "1.2.12",
+    "date": "2024-03-01",
+    "commit": "aa07098a552a49938f7923e222ef2bfb48e13334",
+    "note": "Wrote Cookie Clicker save data to browser storage."
+  },
+  {
+    "version": "1.2.11",
+    "date": "2024-03-01",
+    "commit": "1af83813e0e19e1a6333cf711e6683a107fc55ca",
+    "note": "Fixed capitalization in the Cookie Clicker save reference."
+  },
+  {
+    "version": "1.2.10",
+    "date": "2024-03-01",
+    "commit": "c2c78e74b3f2980be5e573b84c86a26ed51284f4",
+    "note": "Corrected the save reference on the Cookie Clicker save page."
+  },
+  {
+    "version": "1.2.9",
+    "date": "2024-03-01",
+    "commit": "112fdbe31b3f5b4c633a1e44563dd6036ad1de62",
+    "note": "Added a separate page for accessing Cookie Clicker saves."
+  },
+  {
+    "version": "1.2.8",
+    "date": "2024-03-01",
+    "commit": "aedad2d2272e7e4233028781e72a7c2bfe907dea",
+    "note": "Added tools for reading and writing Cookie Clicker saves."
+  },
+  {
+    "version": "1.2.7",
+    "date": "2024-03-01",
+    "commit": "7a32650078d7bcca09d2354dc1834f50faba0043",
+    "note": "Updated the cookie artwork in Cookie Clicker."
+  },
+  {
+    "version": "1.2.6",
+    "date": "2024-03-01",
+    "commit": "5dcc046dd0185b2adcf912aa06c6f80a24996054",
+    "note": "Moved the admin panel link in the game selector."
+  },
+  {
+    "version": "1.2.5",
+    "date": "2024-03-01",
+    "commit": "953a8a9a3631a5fdab2988f5b12b034676232a8c",
+    "note": "Added a Cookie Clicker save editor to the admin panel."
+  },
+  {
+    "version": "1.2.4",
+    "date": "2024-03-01",
+    "commit": "878239dca40858485297a9ec4430944c1c662853",
+    "note": "Removed unused references from the admin pages."
+  },
+  {
+    "version": "1.2.3",
+    "date": "2024-03-01",
+    "commit": "bf63a948bd9c407a0b0be285395e843d3cb056bd",
+    "note": "Fixed the admin panel stylesheet URL."
+  },
+  {
+    "version": "1.2.2",
+    "date": "2024-03-01",
+    "commit": "b5e82830c751437034300245d7d92cdc0ce25bf4",
+    "note": "Pointed the catalog's admin link directly to the admin landing page."
+  },
+  {
+    "version": "1.2.1",
+    "date": "2024-03-01",
+    "commit": "f6cc90ca529bad9e8e5a4c08973f2c8fa272a927",
+    "note": "Linked to the admin panel from the game selector."
+  },
+  {
+    "version": "1.2.0",
+    "date": "2024-03-01",
+    "commit": "b78592fd160ee300ae5b37d2f61b838b2af04d11",
+    "note": "Added an admin panel with account-management pages."
+  },
+  {
+    "version": "1.1.14",
+    "date": "2024-03-01",
+    "commit": "51cce1fe485a2b946b39bb1f5b3089e91e85e6b4",
+    "note": "Sent players to the game selector after sign-in."
+  },
+  {
+    "version": "1.1.13",
+    "date": "2024-03-01",
+    "commit": "a0e426d2bc5115b322021a28b1fdbd910a25e2b4",
+    "note": "Reorganized Firebase setup on the sign-in page."
+  },
+  {
+    "version": "1.1.12",
+    "date": "2024-03-01",
+    "commit": "b62cdaf85c59d1e055832a3421a14b6543d3249f",
+    "note": "Added the Firestore document import used by sign-in."
+  },
+  {
+    "version": "1.1.11",
+    "date": "2024-03-01",
+    "commit": "25436bfc63252ec5528a3fbe2dba267e7fa7585d",
+    "note": "Moved Firebase initialization into the login flow."
+  },
+  {
+    "version": "1.1.10",
+    "date": "2024-03-01",
+    "commit": "60d731042e6c2d2694bae3bc1ed1e21e87ddcaa3",
+    "note": "Corrected the Firebase app reference during sign-in."
+  },
+  {
+    "version": "1.1.9",
+    "date": "2024-03-01",
+    "commit": "c54cda64d2a831e03b85227d8399d8164ca6a18a",
+    "note": "Moved Firebase setup between the sign-in page and its script."
+  },
+  {
+    "version": "1.1.8",
+    "date": "2024-03-01",
+    "commit": "856ad708e6f306e7c26a6d56a889d5c24f1b80b1",
+    "note": "Added Firestore to the sign-in page."
+  },
+  {
+    "version": "1.1.7",
+    "date": "2024-03-01",
+    "commit": "dde3e7d8a6056940ac552c13c05eb4e83037c1ed",
+    "note": "Updated Firestore initialization in the login script."
+  },
+  {
+    "version": "1.1.6",
+    "date": "2024-02-29",
+    "commit": "38eef06de44f8a9b140843072faf49dd1c03b68c",
+    "note": "Loaded the sign-in script as a JavaScript module."
+  },
+  {
+    "version": "1.1.5",
+    "date": "2024-02-29",
+    "commit": "c4f09685aeafac2585f3ddd08309d8db01b5c7f1",
+    "note": "Fixed the Firebase sign-in flow."
+  },
+  {
+    "version": "1.1.4",
+    "date": "2024-02-29",
+    "commit": "be29dcaac50967312a5dccd504cd28d048d42b3f",
+    "note": "Revised Firestore initialization during sign-in."
+  },
+  {
+    "version": "1.1.3",
+    "date": "2024-02-29",
+    "commit": "f93beed25c1569b53c7d98a9fd8961c33fac9cd5",
+    "note": "Restored the Firebase client configuration on the sign-in page."
+  },
+  {
+    "version": "1.1.2",
+    "date": "2024-02-29",
+    "commit": "b9e28b8d445374303c7fee7da54d411dcf57b5e7",
+    "note": "Revised module imports and styling on the sign-in page."
+  },
+  {
+    "version": "1.1.1",
+    "date": "2024-02-29",
+    "commit": "585002317d9b29f4f16249214eef850859821163",
+    "note": "Corrected the module script on the sign-in page."
+  },
+  {
+    "version": "1.1.0",
+    "date": "2024-02-29",
+    "commit": "27daecb3cde9392c56935e8993d462b93bb471a8",
+    "note": "Began moving WebGFA sign-in to Firebase."
+  },
+  {
+    "version": "1.0.67",
+    "date": "2024-02-29",
+    "commit": "305fd963c00544bfd837cc13d0d2b510eca0cf0c",
+    "note": "Restored the earlier Cookie Clicker toolbar layout."
+  },
+  {
+    "version": "1.0.66",
+    "date": "2024-02-29",
+    "commit": "f301c075cc3c0d2b1c0e6aac2af53b6156589456",
+    "note": "Hid the button that loaded the stock market mod."
+  },
+  {
+    "version": "1.0.65",
+    "date": "2024-02-29",
+    "commit": "7af7a341bdc106584b265ae81172e6afb4b241bf",
+    "note": "Removed the analytics script from the Run 3 page."
+  },
+  {
+    "version": "1.0.64",
+    "date": "2024-02-29",
+    "commit": "0450fdae28aff60e33e36753d50f003a6c9f449d",
+    "note": "Removed the cookie consent banner from Cookie Clicker."
+  },
+  {
+    "version": "1.0.63",
+    "date": "2024-02-29",
+    "commit": "80594c854175dc9f21f88ead9eab281256d2cc68",
+    "note": "Corrected the markup for the Cookie Monster toolbar button."
+  },
+  {
+    "version": "1.0.62",
+    "date": "2024-02-29",
+    "commit": "b0597adffe80b59d8771f733725a25a908e65a96",
+    "note": "Made Cookie Clicker's autoclicker toggle on and off."
+  },
+  {
+    "version": "1.0.61",
+    "date": "2024-02-29",
+    "commit": "b8d60dce1f0313f9cbf606a08e07ee87059bf678",
+    "note": "Replaced the stock market mod in Cookie Clicker."
+  },
+  {
+    "version": "1.0.60",
+    "date": "2024-02-29",
+    "commit": "876ad90bc79812a161f10281779436a3cccf3470",
+    "note": "Restored the main cookie image for Cookie Clicker."
+  },
+  {
+    "version": "1.0.59",
+    "date": "2024-02-29",
+    "commit": "ff3ed40a909acdb02b02a494ae2462bddd348341",
+    "note": "Updated the URL Cookie Clicker uses to load a mod."
+  },
+  {
+    "version": "1.0.58",
+    "date": "2024-02-29",
+    "commit": "1e3b6c579903a829cba1e93fd787651ed658b96e",
+    "note": "Added a second supporting script for the stock market mod."
+  },
+  {
+    "version": "1.0.57",
+    "date": "2024-02-29",
+    "commit": "385ebf0c81e00e4bed62f20fc8964c94870f5b68",
+    "note": "Added the first stock market mod script to Cookie Clicker."
+  },
+  {
+    "version": "1.0.56",
+    "date": "2024-02-29",
+    "commit": "891c261c7d530556c3fb867af9c7c8fed613de6e",
+    "note": "Renamed the Cookie Monster mod script."
+  },
+  {
+    "version": "1.0.55",
+    "date": "2024-02-29",
+    "commit": "7287be5433d2b4fc9471d266b70bda313e4aa893",
+    "note": "Added separate controls for Cookie Monster and the stock market mod."
+  },
+  {
+    "version": "1.0.54",
+    "date": "2024-02-29",
+    "commit": "f17286150adffe45aab31f5227edc18a22339d60",
+    "note": "Removed the active Cookie Clicker cookie image."
+  },
+  {
+    "version": "1.0.53",
+    "date": "2024-02-29",
+    "commit": "fad1736adff1399209e8c725af951f6b3d7fba52",
+    "note": "Revised the toolbar labels for loading mods and calculating time."
+  },
+  {
+    "version": "1.0.52",
+    "date": "2024-02-29",
+    "commit": "6ffd743931cd514eebaf8402d6b5869d6677ed5b",
+    "note": "Added an autoclick toggle and revised the calculator label."
+  },
+  {
+    "version": "1.0.51",
+    "date": "2024-02-29",
+    "commit": "c82fe4e12d873e91dc2776577e22f596f984a7da",
+    "note": "Shortened labels for Cookie Clicker's mod, click and calculation controls."
+  },
+  {
+    "version": "1.0.50",
+    "date": "2024-02-29",
+    "commit": "aa819b3edc4ba478d4d3656ff92371a27beeebe0",
+    "note": "Added a cookie calculator to the Cookie Clicker toolbar."
+  },
+  {
+    "version": "1.0.49",
+    "date": "2024-02-29",
+    "commit": "a1b9ce64ebb0d8de0b939c664075edcc2e734ccb",
+    "note": "Changed the guest sign-in instructions again."
+  },
+  {
+    "version": "1.0.48",
+    "date": "2024-02-29",
+    "commit": "24706fffce437946d7e71e8a733f63812b40d6f5",
+    "note": "Revised an account in the sign-in list."
+  },
+  {
+    "version": "1.0.47",
+    "date": "2024-02-29",
+    "commit": "8d6d019a41191907d4ca0eab9ef191b7d569cdec",
+    "note": "Revised the autoclicker shortcut and its label again."
+  },
+  {
+    "version": "1.0.46",
+    "date": "2024-02-29",
+    "commit": "1178e68b886e4c990790eb7839ff6ab0d71056f0",
+    "note": "Updated the stop shortcut shown beside Cookie Clicker's autoclicker."
+  },
+  {
+    "version": "1.0.45",
+    "date": "2024-02-28",
+    "commit": "b79b20c0633bb4787b564eb1793eed69877ddf52",
+    "note": "Moved the Ctrl-key check in Cookie Clicker's autoclicker."
+  },
+  {
+    "version": "1.0.44",
+    "date": "2024-02-28",
+    "commit": "fac0ab8805aefb3cfbc7366fc16d65a3d3616f15",
+    "note": "Added a keyboard shortcut for stopping the autoclicker."
+  },
+  {
+    "version": "1.0.43",
+    "date": "2024-02-28",
+    "commit": "f5194e85bcd50690095026219b7e30a1dc515f93",
+    "note": "Reworked the stop-autoclicking control and toolbar links."
+  },
+  {
+    "version": "1.0.42",
+    "date": "2024-02-28",
+    "commit": "b8de57228aeb5d614636321ec674bf73a09d9058",
+    "note": "Added an account to the sign-in list."
+  },
+  {
+    "version": "1.0.41",
+    "date": "2024-02-28",
+    "commit": "b84218138effa0d22c01ba5c4cbf398002251433",
+    "note": "Restored text labels on Cookie Clicker's toolbar links."
+  },
+  {
+    "version": "1.0.40",
+    "date": "2024-02-28",
+    "commit": "e8f4d9f3cf1e69ae121488ea029e2a7d32f37efc",
+    "note": "Added a control to stop Cookie Clicker's autoclicker."
+  },
+  {
+    "version": "1.0.39",
+    "date": "2024-02-28",
+    "commit": "ac5de028232f62446ef250320c4f14851a345667",
+    "note": "Updated guest sign-in instructions on the homepage."
+  },
+  {
+    "version": "1.0.38",
+    "date": "2024-02-28",
+    "commit": "3ce128be8f7ee42a825cfdb32d75b63cdef10210",
+    "note": "Changed the account list used for sign-in."
+  },
+  {
+    "version": "1.0.37",
+    "date": "2024-02-28",
+    "commit": "059c176045c09d3d15c7334f882ea99c9edfa8e2",
+    "note": "Added the project README."
+  },
+  {
+    "version": "1.0.36",
+    "date": "2024-02-28",
+    "commit": "1fd8177e30b33a361feee59dc1d88d999c36fa58",
+    "note": "Updated the catalog instructions to show the new logout shortcut."
+  },
+  {
+    "version": "1.0.35",
+    "date": "2024-02-28",
+    "commit": "cc3dd8fcc7d43be774b219af77f7c759b6d73ea7",
+    "note": "Changed the catalog's logout shortcut to Ctrl+Shift+L."
+  },
+  {
+    "version": "1.0.34",
+    "date": "2024-02-28",
+    "commit": "ca5693239ccf9ed0df3749e44e65aa800d83a176",
+    "note": "Increased a delay on the Cookie Clicker page."
+  },
+  {
+    "version": "1.0.33",
+    "date": "2024-02-28",
+    "commit": "9101853c65f4708837c9acea7c606b548af427ce",
+    "note": "Removed bundled analytics files from Run 3."
+  },
+  {
+    "version": "1.0.32",
+    "date": "2024-02-27",
+    "commit": "d630bfd70b702385337d2f6155a8086bc7d3ba5b",
+    "note": "Uploaded a fresh copy of Run 3."
+  },
+  {
+    "version": "1.0.31",
+    "date": "2024-02-27",
+    "commit": "04a035a3c7170f7ae640295240841da086681a48",
+    "note": "Added Tunnel Rush and updated Retro Bowl."
+  },
+  {
+    "version": "1.0.30",
+    "date": "2024-02-28",
+    "commit": "c867e1f62c3205d30a2b310141a75e4d2fee3660",
+    "note": "Revised the announcement about earning and using coins."
+  },
+  {
+    "version": "1.0.29",
+    "date": "2024-02-28",
+    "commit": "bd325d330f7e4dc9671e3175a23e8d7d0121ece2",
+    "note": "Expanded the announcement with starting playtime and scheduled events."
+  },
+  {
+    "version": "1.0.28",
+    "date": "2024-02-27",
+    "commit": "b9b0ed5ae21cebf040baf5caf2640ca963de5fc0",
+    "note": "Explained how players could earn coins and bid for game time."
+  },
+  {
+    "version": "1.0.27",
+    "date": "2024-02-27",
+    "commit": "45f25e3587059532c85e3d5304a30273f6755962",
+    "note": "Published the proposal for GFA Coins."
+  },
+  {
+    "version": "1.0.26",
+    "date": "2024-02-27",
+    "commit": "1d4d0624126f1981a90d1472dbf653ef2ccd12fa",
+    "note": "Removed the first Run 3 build."
+  },
+  {
+    "version": "1.0.25",
+    "date": "2024-02-17",
+    "commit": "11ab937540c4f940b65aae92256d04336346298a",
+    "note": "Opened sign-in to everyone."
+  },
+  {
+    "version": "1.0.24",
+    "date": "2024-02-17",
+    "commit": "d469e8c32da66bd7bdcac5623f7495b6b6255e33",
+    "note": "Restored Run 3 to the games collection."
+  },
+  {
+    "version": "1.0.23",
+    "date": "2024-02-17",
+    "commit": "d6784243ce57f0383059727cbc935ef9864f6800",
+    "note": "Removed the marker from Vex 8's patch folder."
+  },
+  {
+    "version": "1.0.22",
+    "date": "2024-02-17",
+    "commit": "d0ce61c277db02aca51f9f3c021ed93e334ffc19",
+    "note": "Removed the marker from Cookie Clicker's image folder."
+  },
+  {
+    "version": "1.0.21",
+    "date": "2024-02-17",
+    "commit": "a221d3bb0248896e62852d84896b1a8eca211264",
+    "note": "Removed the Cookie Clicker directory marker."
+  },
+  {
+    "version": "1.0.20",
+    "date": "2024-02-17",
+    "commit": "51885f5b97f17401964001ab2292fc6983b66cdb",
+    "note": "Removed the temporary games directory marker."
+  },
+  {
+    "version": "1.0.19",
+    "date": "2024-02-16",
+    "commit": "214decd649bb3f0d2fc0d0f79850a5721f864606",
+    "note": "Set Retro Bowl's browser tab title to its game name."
+  },
+  {
+    "version": "1.0.18",
+    "date": "2024-02-16",
+    "commit": "125e83f6168ec1599cd791de09871e451e6bd60a",
+    "note": "Added Cookie Clicker's translations."
+  },
+  {
+    "version": "1.0.17",
+    "date": "2024-02-16",
+    "commit": "2777d3905255449500476172822baaaf7f064809",
+    "note": "Added the garden background and other Cookie Clicker images."
+  },
+  {
+    "version": "1.0.16",
+    "date": "2024-02-16",
+    "commit": "0225d8415f4f3586af11fafa1996e467e268d32a",
+    "note": "Added more Cookie Clicker artwork, including the Pantheon background."
+  },
+  {
+    "version": "1.0.15",
+    "date": "2024-02-16",
+    "commit": "4d0af396ea2700c3d1a43dd653cbd395732af41b",
+    "note": "Added Cookie Clicker images, including the farmer grandma and favicon."
+  },
+  {
+    "version": "1.0.14",
+    "date": "2024-02-16",
+    "commit": "e2cfd6d5ec9825e078583d30b76a699ef7fc00ca",
+    "note": "Added Cookie Clicker's panel artwork and other images."
+  },
+  {
+    "version": "1.0.13",
+    "date": "2024-02-16",
+    "commit": "e5bcef0c36f609a984af15a907d9bfbc97b8678f",
+    "note": "Created a folder for Cookie Clicker artwork."
+  },
+  {
+    "version": "1.0.12",
+    "date": "2024-02-16",
+    "commit": "e1fc603187616bc5b6974d7dcdaa6f829b6bf238",
+    "note": "Added Cookie Clicker's sound effects."
+  },
+  {
+    "version": "1.0.11",
+    "date": "2024-02-16",
+    "commit": "e271d11f944ee2923027ec95ceaa8428bcd87628",
+    "note": "Added Cookie Clicker's game scripts and launcher."
+  },
+  {
+    "version": "1.0.10",
+    "date": "2024-02-16",
+    "commit": "15a1bcd20e9413d57c10a29dfb01a95339377f79",
+    "note": "Created the Cookie Clicker directory."
+  },
+  {
+    "version": "1.0.9",
+    "date": "2024-02-16",
+    "commit": "e5b8d7796a26ee00ad3be15ab6de2ca420dd605c",
+    "note": "Added the scripts and styles bundled with Vex 8's patch."
+  },
+  {
+    "version": "1.0.8",
+    "date": "2024-02-16",
+    "commit": "16aa75003c2018237089cf29f4d162ba0d2f2c49",
+    "note": "Added Vex 8's gameplay textures and other assets."
+  },
+  {
+    "version": "1.0.7",
+    "date": "2024-02-16",
+    "commit": "0c4233a71c28b25585e8c1b7611ffae22909a952",
+    "note": "Added the Vex 8 launcher and game files."
+  },
+  {
+    "version": "1.0.6",
+    "date": "2024-02-16",
+    "commit": "8fe6854988143623f8bb5b08dd0ec3188bfb6fef",
+    "note": "Added a placeholder for Vex 8's patch directory."
+  },
+  {
+    "version": "1.0.5",
+    "date": "2024-02-16",
+    "commit": "e8071cf4d64fe3279fcffd1dbfd337d0f79b1a90",
+    "note": "Added Roblox, Slope and the unblocker to the games folder."
+  },
+  {
+    "version": "1.0.4",
+    "date": "2024-02-16",
+    "commit": "a6976ba61f4c1ff9180a191e355747fa5ac1922e",
+    "note": "Added Flappy Bird, Fantasy Tank Builder, Learn to Fly 3 and Retro Bowl."
+  },
+  {
+    "version": "1.0.3",
+    "date": "2024-02-16",
+    "commit": "f9006ac7c6221508bb8d914047734c7f3e38f822",
+    "note": "Added Basketball Stars."
+  },
+  {
+    "version": "1.0.2",
+    "date": "2024-02-16",
+    "commit": "6a3fda95ad15f255e574020aeb9536262669c5ff",
+    "note": "Created the games directory with a placeholder file."
+  },
+  {
+    "version": "1.0.1",
+    "date": "2024-02-16",
+    "commit": "a50d74eee3a2ef1afde1ec49a97d63de425bdad5",
+    "note": "Added page styles, the site icon and scripts for the homepage and game selector."
+  },
+  {
+    "version": "1.0.0",
+    "date": "2024-02-16",
+    "commit": "9c91577f44fa7506cffd110b0ed4532803aa24f1",
+    "note": "Published WebGFA's first homepage, game selector and announcements page."
+  }
+]

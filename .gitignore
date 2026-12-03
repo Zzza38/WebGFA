@@ -24,6 +24,9 @@ webgfa.csv
 # Ignore packages that are cloned from GitHub by npm run build
 packages/*
 !packages/build.js
+/.webgfa-chat/
+/.game-downloads/
+/data/chat/
 
 # Ignore scraped sites
 src/sites

@@ -1,29 +1,86 @@
-let username = localStorage.getItem("username");
-let hasEmail = localStorage.getItem("hasEmail");
-let premium = localStorage.getItem("isPremium");
-let premCount = localStorage.getItem("premCount");
-(async () => {
-    username = await fetchUsername();
-    hasEmail = await fetchHasEmail();
-    premium = await fetchPremiumStatus();
-    premCount = await fetchPremiumGameCount();
+import { createHomeFeed } from "./home-feed.js";
 
-    // Keep the username in localStorage, to not wait until the request finishes
-    localStorage.setItem("username", username);
-    localStorage.setItem("hasEmail", hasEmail);
-    localStorage.setItem("isPremium", premium);
-    localStorage.setItem("premCount", premCount);
-})();
+async function revealReadyTitle() {
+    const images = [...document.querySelectorAll('main img[data-src]')].filter(img => {
+        const rect = img.getBoundingClientRect();
+        const shelf = img.closest('.feed-shelf, .rank-list, .game-scroll')?.getBoundingClientRect();
+        return rect.width && rect.height && rect.bottom > Math.max(0, shelf?.top ?? 0) &&
+            rect.top < Math.min(innerHeight, shelf?.bottom ?? innerHeight) &&
+            rect.left < Math.min(innerWidth, shelf?.right ?? innerWidth) && rect.right > Math.max(0, shelf?.left ?? 0);
+    });
+    const coversReady = Promise.allSettled(images.map(img => {
+        img.loading = 'eager';
+        return img.decode();
+    }));
+    // A stalled artwork host can leave decode() pending indefinitely.
+    let deadline;
+    try {
+        await Promise.race([coversReady, new Promise(resolve => {
+            deadline = setTimeout(resolve, 4000);
+        })]);
+    } finally {
+        clearTimeout(deadline);
+    }
+
+    const title = document.querySelector('.home-title');
+    const version = title.querySelector('.home-version');
+    const effect = version.querySelector('.version-effect');
+    const finish = () => {
+        effect.remove();
+        version.classList.add('is-finished');
+    };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish();
+    else {
+        const beam = effect.querySelector('i');
+        beam.addEventListener('animationend', finish, { once: true });
+        beam.addEventListener('animationcancel', finish, { once: true });
+    }
+    title.classList.add('art-ready');
+}
+
+// The grid can move under a stationary mouse as the page scrolls.
+let wheelOnPage = true;
+let pointerX;
+let pointerY;
+document.addEventListener('pointermove', event => {
+    if (event.pointerType !== 'mouse') return;
+    if (event.clientX === pointerX && event.clientY === pointerY) return;
+    pointerX = event.clientX;
+    pointerY = event.clientY;
+    wheelOnPage = !event.target.closest?.('.game-scroll');
+}, { passive: true });
+document.addEventListener('wheel', event => {
+    if (event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    const panel = event.target.closest?.('.game-scroll');
+    pointerX = event.clientX;
+    pointerY = event.clientY;
+    if (!panel) {
+        wheelOnPage = true;
+        return;
+    }
+    const atEdge = event.deltaY < 0
+        ? panel.scrollTop <= 0
+        : panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 1;
+    if (atEdge) wheelOnPage = true;
+    if (wheelOnPage && event.cancelable) {
+        event.preventDefault();
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
+        window.scrollBy({ top: event.deltaY * unit, behavior: 'instant' });
+    }
+}, { capture: true, passive: false });
 
 // Keydown Function (Put any events that happen on a key press here)
 document.addEventListener('keydown', function (event) {
-    if (event.ctrlKey && event.shiftKey && event.key === 'C') {
-        const cookies = document.cookie.split(';');
-        const cookieText = cookies.map(cookie => cookie.trim()).join('\n');
-        document.body.innerHTML = '<pre>' + cookieText + '</pre>';
-    }
     if (event.ctrlKey && event.shiftKey && event.key === 'L') {
         logout();
+    }
+    // "/" jumps to the catalog search unless the user is already typing somewhere.
+    const target = event.target;
+    const typing = target instanceof HTMLElement &&
+        (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+    if (event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        searchInput.focus();
     }
 });
 
@@ -37,87 +94,168 @@ async function logout() {
     window.location.href = "/login";
 }
 
-async function fetchUsername() {
-    try {
-        const response = await fetch("/api/get-user", {
-            headers: {
-                "Content-Type": "application/json"
-            }
-        });
-        const data = await response.json();
-        return data.user;
-    } catch (error) {
-        console.error("Error fetching username:", error);
-    }
-}
+// ---------- Catalog state ----------
+const searchInput = document.getElementById('searchG');
+const gameStats = document.getElementById("gameStats");
+const periodLabels = { monthly: "this month", weekly: "this week", allTime: "all time" };
+const compactNumber = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 
-async function fetchHasEmail() {
-    try {
-        const response = await fetch("/api/has-email");
-        if (response.status === 403) {
-            return true;
-        }
-        const data = await response.text();
-        return data === "true" ? true : false;
-    } catch (error) {
-        console.error("Error fetching hasEmail:", error);
-    }
-}
-async function fetchPremiumStatus() {
-    try {
-        const response = await fetch("/api/is-premium");
-        if (response.status === 403) {
-            return true;
-        }
-        const data = await response.json();
-        return data.premium;
-    } catch (error) {
-        console.error("Error fetching isPremium:", error);
-    }
-}
-async function fetchPremiumGameCount() {
-    try {
-        const response = await fetch("/api/premium-game-count");
-        if (response.status === 403) {
-            return true;
-        }
-        const data = await response.json();
-        return data.premiumGameCount;
-    } catch (error) {
-        console.error("Error fetching premiumGameCount:", error);
-    }
-}
-// Game Link Loading Code
 let allGames = [];
-function localStorageLoad() {
-    if (!localStorage.getItem('gameLinks-games')) return;
-    if (!localStorage.getItem('gameLinks-tools')) return;
-    if (!localStorage.getItem('gameLinks-popGames')) return;
-    const games = JSON.parse(localStorage.getItem('gameLinks-games'));
-    const tools = JSON.parse(localStorage.getItem('gameLinks-tools'));
-    const popularGames = JSON.parse(localStorage.getItem('gameLinks-popGames'));
+let allTools = [];
+let allPopGames = [];
+let toolsState = "loading";
+const gameTiles = new Map();
+const toolTiles = new Map();
 
-    renderGames(games);
-    renderTools(tools);
-    renderPopGames(popularGames);
+// ---------- Artwork manifest ----------
+const ARTWORK_MANIFESTS = [
+    { path: "/assets/json/catalog-imports.json", type: "game", sourceRecords: true },
+    { path: "/assets/json/game-artwork-sources.json", type: "game", sourceRecords: true },
+    { path: "/assets/json/game-artwork.json", type: "game" },
+    { path: "/assets/json/tool-artwork.json", type: "tool" },
+];
+const artwork = { game: new Map(), tool: new Map() };
+
+function safeArtworkUrl(value, allowRemote) {
+    if (typeof value !== "string" || !value.trim()) return null;
+    try {
+        const url = new URL(value.trim(), location.href);
+        if (allowRemote && url.protocol === "https:" && !url.username && !url.password) return url.href;
+        return url.origin === location.origin && ["http:", "https:"].includes(url.protocol) ? url.href : null;
+    } catch {
+        return null;
+    }
 }
+
+function artworkFor(name, type) {
+    const entries = artwork[type];
+    return entries.get(name) ?? entries.get(name.trim()) ?? null;
+}
+
+async function loadArtwork() {
+    const manifests = await Promise.allSettled(ARTWORK_MANIFESTS.map(async ({ path, type, sourceRecords }) => {
+        const response = await fetch(path, { headers: { Accept: "application/json" } });
+        if (!response.ok) return [];
+        const data = await response.json();
+        if (!data || typeof data !== "object" || Array.isArray(data)) return [];
+        return Object.entries(data).flatMap(([label, value]) => {
+            const url = safeArtworkUrl(sourceRecords ? value?.image : value, sourceRecords || type === "tool");
+            return url ? [{ type, label, url }] : [];
+        });
+    }));
+    // The local manifest is last so a captured screenshot wins over a remote source.
+    for (const result of manifests) {
+        if (result.status !== "fulfilled") continue;
+        for (const { type, label, url } of result.value) artwork[type].set(label, url);
+    }
+    for (const tile of gameTiles.values()) applyArtwork(tile, tile.querySelector('.tile-cover'));
+    for (const tile of toolTiles.values()) applyArtwork(tile, tile.querySelector('.tile-cover'), "tool");
+}
+
+// Keep the title visible until the image loads.
+function applyArtwork(host, slot, type = "game") {
+    const name = host.dataset.name;
+    const src = artworkFor(name, type);
+    const current = slot.querySelector('img');
+    if (current && current.dataset.src === src) return;
+    current?.remove();
+    host.classList.remove('has-art');
+    if (!src) return;
+
+    const img = document.createElement('img');
+    const isCover = slot.classList.contains('tile-cover');
+    img.className = isCover ? 'tile-art' : '';
+    img.alt = '';
+    // Rank thumbnails stay hidden until they load, and hidden lazy images never start loading.
+    img.loading = isCover ? 'lazy' : 'eager';
+    img.decoding = 'async';
+    img.draggable = false;
+    img.dataset.src = src;
+    img.referrerPolicy = 'no-referrer';
+    img.addEventListener('load', () => {
+        if (img.naturalWidth > 0) host.classList.add('has-art');
+    }, { once: true });
+    img.addEventListener('error', () => {
+        img.hidden = true;
+        host.classList.remove('has-art');
+    }, { once: true });
+    img.src = src;
+    slot.append(img);
+}
+
+// ---------- Helpers ----------
+// Names use **text** to mark a bold suffix such as **HACKED**.
+function nameFragment(name) {
+    const fragment = document.createDocumentFragment();
+    name.trim().split('**').forEach((part, index) => {
+        if (!part) return;
+        if (index % 2 === 1) {
+            const bold = document.createElement('b');
+            bold.textContent = part;
+            fragment.append(bold);
+        } else {
+            fragment.append(part);
+        }
+    });
+    return fragment;
+}
+
+function plainName(name) {
+    return name.replaceAll('**', '').trim();
+}
+
+function playsText(game, period) {
+    const plays = Number(game[period]) || 0;
+    const playtime = window.WebGFA.formatPlaytime(game.playtimeMs);
+    return `${compactNumber.format(plays)} ${plays === 1 ? "play" : "plays"} ${periodLabels[period]} · ${playtime} total playtime`;
+}
+
+function isPlayable(link) {
+    return Boolean(link) && link !== '/404.html';
+}
+
+function setGameLink(anchor, link) {
+    anchor.href = link;
+}
+
+function showStats(game) {
+    const rows = [["Monthly plays", game.monthly || 0], ["Weekly plays", game.weekly || 0],
+        ["All time plays", game.allTime || 0], ["Total playtime", window.WebGFA.formatPlaytime(game.playtimeMs)]];
+    gameStats.replaceChildren(...rows.map(([label, value]) => {
+        const row = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = value;
+        row.append(`${label}: `, strong);
+        return row;
+    }));
+    gameStats.style.display = "block";
+}
+
+function hideStats() {
+    gameStats.style.display = "none";
+}
+
+function attachStats(element) {
+    element.addEventListener("mouseenter", () => element._game && showStats(element._game));
+    element.addEventListener("mouseleave", hideStats);
+}
+
+function sortGames(games, sortBy) {
+    const sorted = [...games];
+    if (sortBy == "alphabetical") sorted.sort((a, b) => plainName(a.name).localeCompare(plainName(b.name)));
+    else sorted.sort((a, b) => (b[sortBy] || 0) - (a[sortBy] || 0) || plainName(a.name).localeCompare(plainName(b.name)));
+    return sorted;
+}
+
+// Game Link Loading Code
 async function loadGames() {
     try {
-        const gamesJSON = await fetch('/api/getGames').then(res => res.json());
-        const gamePopularity = await fetch('/api/getPopGames').then(res => res.json());
-        const games = { ...gamesJSON.base, ...gamesJSON.prem }
-        let names = Object.keys(games);
-        allGames = names.map(name => ({
-            name,
-            link: games[name],
-            allTime: gamePopularity[name] ? gamePopularity[name].allTime : 0,
-            monthly: gamePopularity[name] ? gamePopularity[name].monthly : 0,
-            weekly: gamePopularity[name] ? gamePopularity[name].weekly : 0,
-            premium: gamesJSON.prem.hasOwnProperty(name), // Check if the game exists in `prem`
-        }));
-        allGames.sort((a, b) => a.name.localeCompare(b.name));
-        localStorage.setItem('gameLinks-games', JSON.stringify(allGames));
-        renderGames(allGames);
+        const response = await fetch('/api/getGames');
+        if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
+        const { base } = await response.json();
+        allGames = Object.entries(base).map(([name, link]) => ({ name, link }));
+        applyPopularity();
+        filterGames();
     } catch (e) {
         console.error(e);
     }
@@ -127,19 +265,25 @@ async function loadTools() {
         const response = await fetch('/api/getTools');
         if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
         const toolsJSON = await response.json();
-        const tools = { ...toolsJSON.base, ...toolsJSON.prem }
+        const tools = toolsJSON.base;
+        if (tools.Interstellar) {
+            const link = document.querySelector(".proxyLink");
+            link.href = tools.Interstellar.replace(/\/$/, "") + "/a/" + encodeUV(link.href);
+            link.hidden = false;
+        }
         let names = Object.keys(tools);
         let links = Object.values(tools);
-        let allTools = names.map((name, index) => ({
+        allTools = names.map((name, index) => ({
             name,
             link: links[index],
-            premium: toolsJSON.prem.hasOwnProperty(name) // Check if the tool exists in `prem`
         }));
         allTools.sort((a, b) => a.name.localeCompare(b.name));
-        localStorage.setItem('gameLinks-tools', JSON.stringify(allTools));
-        renderTools(allTools);
+        toolsState = "ready";
+        filterGames();
     } catch (e) {
+        toolsState = "failed";
         console.error(e);
+        filterGames();
     }
 }
 async function loadPopGames() {
@@ -148,214 +292,129 @@ async function loadPopGames() {
         if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
         const games = await response.json();
 
-        let names = Object.keys(games);
-        let links = names.map(name => games[name].url);
-        let allTime = names.map(name => games[name].allTime);
-        let monthly = names.map(name => games[name].monthly);
-        let weekly = names.map(name => games[name].weekly);
-        let premium = names.map(name => games[name].premium);
-
-        let allPopGames = names.map((name, index) => ({
+        allPopGames = Object.keys(games).map(name => ({
             name,
-            link: links[index],
-            allTime: allTime[index],
-            monthly: monthly[index],
-            weekly: weekly[index],
-            premium: premium[index]
+            link: games[name].url,
+            allTime: games[name].allTime,
+            monthly: games[name].monthly,
+            weekly: games[name].weekly,
+            playtimeMs: games[name].playtimeMs ?? 0,
         }));
-        localStorage.setItem('gameLinks-popGames', JSON.stringify(allPopGames));
-        renderPopGames(allPopGames);
+        applyPopularity();
+        filterGames();
     } catch (e) {
         console.error(e);
     }
 }
-function filterGames() {
-    const searchInput = document.getElementById('searchG').value.toLowerCase();
-    const filteredGames = allGames.filter(game => game.name.toLowerCase().includes(searchInput));
-    renderGames(filteredGames);
+function applyPopularity() {
+    const byName = new Map(allPopGames.map(game => [game.name, game]));
+    allGames = allGames.map(({ name, link }) => ({ ...byName.get(name), name, link }));
 }
+function filterGames() {
+    const query = searchInput.value.trim().toLowerCase();
+    const matches = item => plainName(item.name).toLowerCase().includes(query);
+    feed.updatePanels();
+    if (!document.querySelector('#catalog-panel').hidden) renderGames(allGames.filter(matches));
+    if (!document.querySelector('#tools-panel').hidden) renderTools(query ? allTools.filter(matches) : allTools);
+}
+
+// ---------- Rendering ----------
+function createCatalogTile(item) {
+    const a = document.createElement('a');
+    a.className = 'game-link game-tile';
+    a.dataset.name = item.name;
+
+    const cover = document.createElement('span');
+    cover.className = 'tile-cover';
+    const face = document.createElement('span');
+    face.className = 'tile-face';
+    face.setAttribute('aria-hidden', 'true');
+    const faceTitle = document.createElement('span');
+    faceTitle.className = 'tile-face-title';
+    faceTitle.append(nameFragment(item.name));
+    face.append(faceTitle);
+    cover.append(face);
+
+    const caption = document.createElement('span');
+    caption.className = 'tile-caption';
+    const name = document.createElement('span');
+    name.className = 'tile-name';
+    name.append(nameFragment(item.name));
+    caption.append(name);
+
+    a.append(cover, caption);
+    return a;
+}
+
 // Game Link Rendering Code
 function renderGames(games, sortBy = "alphabetical") {
     const gameLinks = document.getElementById('game-links');
-    gameLinks.innerHTML = ''; // Clear existing links
+    const period = sortBy === "alphabetical" ? "monthly" : sortBy;
+    const visible = sortGames(games, sortBy).filter(game => isPlayable(game.link));
 
-    if (sortBy == "alphabetical") games.sort((a, b) => a.name.localeCompare(b.name));
-    else games.sort((a, b) => b[sortBy] - a[sortBy]);
-
-    games.forEach(game => {
-        let nameArr = game.name.split('**');
-        let blockText;
-
-        // Improved bold formatting
-        if (nameArr.length === 1) {
-            blockText = nameArr[0]; // No bold part
-        } else if (nameArr.length === 2) {
-            blockText = nameArr[0] + '<b>' + nameArr[1] + '</b>'; // Bold the second part
-        } else if (nameArr.length === 3) {
-            blockText = nameArr[0] + '<b>' + nameArr[1] + '</b>' + nameArr[2]; // Bold the middle part
-        } else {
-            // Handle cases with more than 3 parts by bolding the middle parts
-            blockText = nameArr.map((part, index) => (index % 2 === 1 ? `<b>${part}</b>` : part)).join('');
+    const tiles = visible.map(game => {
+        const key = `${game.name}\u0000${game.link}`;
+        let tile = gameTiles.get(key);
+        if (!tile) {
+            tile = createCatalogTile(game);
+            const meta = document.createElement('span');
+            meta.className = 'tile-meta';
+            tile.querySelector('.tile-caption').append(meta);
+            attachStats(tile);
+            gameTiles.set(key, tile);
         }
-
-        const a = document.createElement('a');
-        const div = document.createElement('div');
-        div.className = game.premium ? "rainbow-text" : "";
-        div.setAttribute("data-text", blockText);
-        div.innerHTML = blockText;
-        div.style.animationDelay = Math.round(Math.random() * 10 * 1000) + "ms";
-        a.appendChild(div);
-        a.href = game.link;
-        a.className = 'game-link';
-        a.addEventListener("mouseenter", () => {
-            gameStats.style.display = "block";
-            gameStats.innerHTML = `
-                ${game.premium ? '<div class="rainbow-text" data-text="PREMIUM!">PREMIUM!</div>' : ""}
-                <div>Monthly Plays: ${game.monthly}</div>
-                <div>Weekly Plays: ${game.weekly}</div>
-                <div>All Time Plays: ${game.allTime}</div>
-            `;
-        });
-        a.addEventListener("mouseleave", () => {
-            gameStats.style.display = "none";
-        });
-        if (game.link != '/404.html') {
-            gameLinks.appendChild(a);
-        }
+        tile._game = game;
+        setGameLink(tile, game.link);
+        const meta = tile.querySelector('.tile-meta');
+        meta.textContent = playsText(game, period);
+        meta.classList.toggle('is-hot', sortBy !== "alphabetical" && (Number(game[period]) || 0) > 0);
+        applyArtwork(tile, tile.querySelector('.tile-cover'));
+        return tile;
     });
+    gameLinks.replaceChildren(...tiles);
+
+    const total = allGames.filter(game => isPlayable(game.link)).length || visible.length;
+    const query = searchInput.value.trim();
+    document.getElementById('games-count').textContent = query ? `${visible.length} of ${total}` : String(total || '');
+    const empty = document.getElementById('games-empty');
+    empty.hidden = visible.length > 0 || !query;
+    empty.textContent = `No games match "${query}". Try the request form below.`;
     reloadCustomization();
-    if (premium !== "true" && premCount > 0) document.getElementById("missing-prem-games").innerHTML = ` <br>
-        You are missing out on ${premCount} games because you don't have premium. <br>
-        Join today, just ask Zion!
-    `
 }
 function renderTools(tools) {
     const toolLinks = document.getElementById('tool-links');
-    toolLinks.innerHTML = ''; // Clear existing links
+    const visible = tools.filter(tool => isPlayable(tool.link));
 
-    tools.forEach(tool => {
-        let nameArr = tool.name.split('**');
-        let blockText;
-
-        // Improved bold formatting
-        if (nameArr.length === 1) {
-            blockText = nameArr[0]; // No bold part
-        } else if (nameArr.length === 2) {
-            blockText = nameArr[0] + '<b>' + nameArr[1] + '</b>'; // Bold the second part
-        } else if (nameArr.length === 3) {
-            blockText = nameArr[0] + '<b>' + nameArr[1] + '</b>' + nameArr[2]; // Bold the middle part
-        } else {
-            // Handle cases with more than 3 parts by bolding the middle parts
-            blockText = nameArr.map((part, index) => (index % 2 === 1 ? `<b>${part}</b>` : part)).join('');
+    const tiles = visible.map(tool => {
+        const key = `${tool.name}\u0000${tool.link}`;
+        let a = toolTiles.get(key);
+        if (!a) {
+            a = createCatalogTile(tool);
+            a.classList.add("tool-tile");
+            toolTiles.set(key, a);
         }
-
-        const a = document.createElement('a');
-        const div = document.createElement('div');
-        div.className = tool.premium ? "rainbow-text" : "";
-        div.innerHTML = blockText;
-        div.style.animationDelay = Math.round(Math.random() * 10 * 1000) + "ms";
-        a.appendChild(div);
-        a.innerHTML = blockText;
         a.href = tool.link;
-        a.className = 'game-link';
-        if (tool.link === '/404.html') {
-            a.style.display = 'none'
-        }
-        toolLinks.appendChild(a);
-
+        applyArtwork(a, a.querySelector('.tile-cover'), "tool");
+        return a;
     });
+    toolLinks.replaceChildren(...tiles);
+
+    const query = searchInput.value.trim();
+    document.getElementById('tools-count').textContent = query ? `${visible.length} of ${allTools.filter(t => isPlayable(t.link)).length}` : String(visible.length || '');
+    const empty = document.getElementById('tools-empty');
+    empty.hidden = visible.length > 0;
+    if (allTools.length === 0 && toolsState === "loading") {
+        empty.textContent = "Loading tools…";
+    } else if (allTools.length === 0 && toolsState === "failed") {
+        empty.textContent = "Tools couldn't load. Reload to try again.";
+    } else {
+        empty.textContent = query ? `No tools match "${query}".` : "No tools available.";
+    }
     reloadCustomization();
 }
-function renderPopGames(games, sortBy = "monthly") {
-    console.log(games)
-    const gameLinks = document.getElementById('pop-game-links');
-    gameLinks.innerHTML = ''; // Clear existing links
-
-    if (sortBy == "alphabetical") games.sort((a, b) => a.name.localeCompare(b.name));
-    else games.sort((a, b) => b[sortBy] - a[sortBy]);
-
-    if (games.length === 0) document.getElementById('popGames').style.display = 'none';
-    else document.getElementById('popGames').style.display = 'block';
-
-    games.forEach((game, i) => {
-        if (i >= 10) return; // Only show the top 10 games
-        let nameArr = game.name.split('**');
-        let blockText;
-
-        // Improved bold formatting
-        if (nameArr.length === 1) {
-            blockText = nameArr[0]; // No bold part
-        } else if (nameArr.length === 2) {
-            blockText = nameArr[0] + '<b>' + nameArr[1] + '</b>'; // Bold the second part
-        } else if (nameArr.length === 3) {
-            blockText = nameArr[0] + '<b>' + nameArr[1] + '</b>' + nameArr[2]; // Bold the middle part
-        } else {
-            // Handle cases with more than 3 parts by bolding the middle parts
-            blockText = nameArr.map((part, index) => (index % 2 === 1 ? `<b>${part}</b>` : part)).join('');
-        }
-
-        const a = document.createElement('a');
-        const div = document.createElement('div');
-        div.className = game.premium ? "rainbow-text" : "";
-        div.innerHTML = blockText;
-        div.style.animationDelay = Math.round(Math.random() * 10 * 1000) + "ms";
-        a.appendChild(div);
-        a.href = game.link;
-        a.className = 'game-link';
-        a.addEventListener("mouseenter", () => {
-            gameStats.style.display = "block";
-            gameStats.innerHTML = `
-                ${game.premium ? '<div class="rainbow-text" data-text="PREMIUM!">PREMIUM!</div>' : ""}
-                <div>Monthly Plays: ${game.monthly}</div>
-                <div>Weekly Plays: ${game.weekly}</div>
-                <div>All Time Plays: ${game.allTime}</div>
-            `;
-        });
-        a.addEventListener("mouseleave", () => {
-            gameStats.style.display = "none";
-        });
-        if (game.link != '/404.html') {
-            gameLinks.appendChild(a);
-        }
-    });
-}
-
 function reloadCustomization() {
-    let defaultColors = config.defaultColors;
-    // glitch occurred where all colors were set to 000, so to reset them we need to check if they are the same
-    if (!localStorage.getItem('cus-mainColor') || localStorage.getItem('cus-mainColor') === localStorage.getItem('cus-bgColor')) {
-        Object.values(defaultColors).forEach((color, i) => {
-            const keyName = Object.keys(defaultColors)[i]
-            localStorage.setItem(`cus-${keyName}Color`, color)
-        })
-    }
-    Object.keys(defaultColors).forEach((key) => {
-        const colorValue = localStorage.getItem(`cus-${key}Color`);
-        switch (key) {
-            case 'main':
-                let buttons = document.getElementsByClassName('game-link');
-                for (let i = 0; i < buttons.length; i++) {
-                    buttons[i].style.backgroundColor = colorValue;
-                }
-                break;
-            case 'mainText':
-                document.body.style.color = colorValue;
-                break;
-            case 'buttonText':
-                let buttons1 = document.getElementsByClassName('game-link');
-                for (let i = 0; i < buttons1.length; i++) {
-                    buttons1[i].style.color = colorValue;
-                }
-                break;
-            case 'bg':
-                document.body.style.backgroundColor = colorValue;
-                break;
-            default:
-                break;
-        }
-    });
+    window.WebGFA?.applyCustomization?.();
 }
-let rainbowInterval;
 
 function encodeUV(url) {
     return encodeURIComponent(
@@ -365,56 +424,40 @@ function encodeUV(url) {
     );
 }
 
-function decodeUV(encodedUrl) {
-    return decodeURIComponent(encodedUrl)
-        .split("")
-        .map((char, index) => index % 2 === 1 ? String.fromCharCode(2 ^ char.charCodeAt()) : char)
-        .join("");
-}
-
-function proxyLink(link) {
-    return `${config.interstellarURL}/a/${encodeUV(link)}`;
-}
-document.querySelectorAll('.proxyLink').forEach(a => {
-    const url = a.href;
-    a.href = proxyLink(url);
-});
 document.querySelectorAll('.popup').forEach(popup => {
     popup.addEventListener('click', () => {
         popup.style.display = 'none';
     });
 });
-document.getElementById('sortMonth').addEventListener('click', () => {
-    renderGames(JSON.parse(localStorage.getItem('gameLinks-games')), "monthly");
-    renderPopGames(JSON.parse(localStorage.getItem('gameLinks-popGames')), "monthly");
-});
-document.getElementById('sortWeek').addEventListener('click', () => {
-    renderGames(JSON.parse(localStorage.getItem('gameLinks-games')), "weekly");
-    renderPopGames(JSON.parse(localStorage.getItem('gameLinks-popGames')), "weekly");
-});
-document.getElementById('sortAllTime').addEventListener('click', () => {
-    renderGames(JSON.parse(localStorage.getItem('gameLinks-games')), "allTime");
-    renderPopGames(JSON.parse(localStorage.getItem('gameLinks-popGames')), "allTime");
-});
-document.getElementById('sortAlpha').addEventListener('click', () => {
-    renderGames(JSON.parse(localStorage.getItem('gameLinks-games')), "alphabetical");
-    renderPopGames(JSON.parse(localStorage.getItem('gameLinks-popGames')), "alphabetical");
-});
 
-const gameStats = document.getElementById("gameStats");
+
 document.addEventListener("mousemove", (event) => {
     if (gameStats.style.display === "block") {
-        gameStats.style.left = `${event.pageX + 5}px`;
-        gameStats.style.top = `${event.pageY}px`;
+        gameStats.style.left = `${event.pageX + 14}px`;
+        gameStats.style.top = `${event.pageY + 14}px`;
     }
 });
 
 // Run all the necessary functions to initialize
-if (username === "guest") document.getElementById('guestPopup').style.display = "";
-if (!hasEmail) document.getElementById('emailPopup').style.display = "";
-document.getElementById('searchG').addEventListener('input', filterGames);
+if (window.WebGFA?.inFrame) {
+    const discord = document.getElementById('discord-button');
+    discord.className = 'game-link wg-btn--ghost';
+    document.getElementById('home-links').append(discord);
+    document.getElementById('topbar').hidden = true;
+}
+const feed = createHomeFeed({
+    searchInput, createCatalogTile, applyArtwork, plainName, filterGames, playsText, attachStats,
+    getGames: () => allGames, getTools: () => allTools,
+});
+searchInput.addEventListener('input', filterGames);
+searchInput.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && searchInput.value) {
+        searchInput.value = '';
+        filterGames();
+    }
+});
 reloadCustomization();
-localStorageLoad();
-loadTools();
-loadGames();
-loadPopGames();
+Promise.allSettled([loadTools(), loadGames(), loadPopGames(), loadArtwork()])
+    .then(() => feed.start())
+    .finally(revealReadyTitle)
+    .catch(error => console.error('Homepage initialization failed', error));

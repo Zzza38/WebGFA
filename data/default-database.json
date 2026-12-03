@@ -3,7 +3,7 @@
     "gamePopularity": {},
     "users": {
         "admin": {
-            "permissions": "prem,admin",
+            "permissions": "admin",
             "password": "admin",
             "save": {},
             "sessionID": "",

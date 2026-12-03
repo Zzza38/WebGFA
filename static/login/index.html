@@ -6,26 +6,55 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login Page</title>
     <link rel="icon" href="/favicon.ico" type="image/x-icon">
+    <link rel="stylesheet" href="/assets/css/webgfa.css">
     <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
+    <script src="/assets/js/site.js"></script>
     <script src="main.js" type="module"></script>
-    <div id="headerLogin">
-        <h2>Login</h2>
-    </div>
 
-    <form id="loginForm">
-        <label for="username">Username:</label>
-        <input type="text" id="username" name="username" required><br><br>
-        <label for="password">Password:</label>
-        <input type="password" id="password" name="password" required><br><br>
-        <button type="submit">Login</button>
-    </form>
-    <p>Don't have an account or forgot your password? Click <a href="/account">here</a> to create / reset the account!
-    </p>
-    <p>Old accounts with no email need to email me and I'll put in your email.</p>
-    <p id="alertText"></p>
+    <header class="wg-masthead">
+        <div class="wg-shell wg-masthead__inner">
+            <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+            <nav class="wg-nav" aria-label="Site">
+                <a href="/">Catalog</a>
+                <a href="/settings/">Settings</a>
+                <a href="/changeLog/">Change Log</a>
+                <a href="/login/" aria-current="page">Login</a>
+                <a href="/account/">Account</a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="wg-shell wg-page wg-page--form">
+        <div id="headerLogin" class="wg-heading wg-rise">
+            <h1 class="wg-title">Log in</h1>
+            <p class="wg-lede">Logging in unlocks chat and backs up your game saves.</p>
+        </div>
+
+        <section class="wg-panel wg-rise" style="--i: 1">
+            <form id="loginForm">
+                <div class="wg-field">
+                    <label for="username">Username</label>
+                    <input type="text" id="username" name="username" autocomplete="username" required>
+                </div>
+                <div class="wg-field">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password" autocomplete="current-password" required>
+                </div>
+                <div class="wg-actions">
+                    <button type="submit" class="wg-btn login-submit">Log in</button>
+                </div>
+                <p id="alertText" class="wg-alert" role="alert"></p>
+            </form>
+        </section>
+
+        <div class="login-notes wg-rise" style="--i: 2">
+            <p>No account, or forgot your password? <a href="/account">Create or reset it here</a>.</p>
+            <p>Old accounts with no email need to email me, and I'll add your email.</p>
+        </div>
+    </main>
 </body>
 
 </html>

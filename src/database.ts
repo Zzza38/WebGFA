@@ -48,10 +48,26 @@ db.exec(`
     CREATE TABLE IF NOT EXISTS game_popularity (
         game_name TEXT PRIMARY KEY,
         url TEXT NOT NULL,
-        premium INTEGER DEFAULT 0 CHECK (premium IN (0, 1)),
         all_time INTEGER DEFAULT 0,
         monthly INTEGER DEFAULT 0,
         weekly INTEGER DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS user_game_activity (
+        player_key TEXT NOT NULL,
+        game_name TEXT NOT NULL,
+        last_counted_at INTEGER NOT NULL,
+        plays INTEGER NOT NULL DEFAULT 0,
+        playtime_ms INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (player_key, game_name)
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_game_activity_game ON user_game_activity(game_name);
+
+    CREATE TABLE IF NOT EXISTS active_game_play (
+        player_key TEXT PRIMARY KEY,
+        game_name TEXT NOT NULL,
+        view_id TEXT NOT NULL,
+        last_seen_at INTEGER NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS metadata (
@@ -63,11 +79,32 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_users_session_id ON users(session_id);
 `);
 
+function removeRetiredPermission(permissions: string): string {
+    return permissions.split(',').filter(role => role.trim().toLowerCase() !== 'prem').join(',');
+}
+
+// Upgrade databases created before all games became public.
+const hasRetiredGameColumn = db.prepare("SELECT 1 FROM pragma_table_info('game_popularity') WHERE name = 'premium'");
+if (hasRetiredGameColumn.get()) {
+    db.transaction(() => {
+        if (!hasRetiredGameColumn.get()) return;
+        db.exec('ALTER TABLE game_popularity DROP COLUMN premium');
+        const usersWithRetiredRole = db.prepare("SELECT username, permissions FROM users WHERE lower(permissions) LIKE '%prem%'")
+            .all() as Pick<DbUser, 'username' | 'permissions'>[];
+        const updatePermissions = db.prepare('UPDATE users SET permissions = ? WHERE username = ?');
+        for (const user of usersWithRetiredRole) {
+            const permissions = removeRetiredPermission(user.permissions);
+            if (permissions !== user.permissions) updatePermissions.run(permissions, user.username);
+        }
+    }).immediate();
+}
+
 // Prepared statements for common operations
 const statements = {
     // Users
     getUserByUsername: db.prepare('SELECT * FROM users WHERE username = ?'),
     getUserBySessionId: db.prepare('SELECT * FROM users WHERE session_id = ?'),
+    emailExists: db.prepare('SELECT 1 FROM users WHERE email = ? COLLATE NOCASE LIMIT 1'),
     getAllUsers: db.prepare('SELECT * FROM users'),
     insertUser: db.prepare(`
         INSERT INTO users (username, password, permissions, session_id, save_data, email, creation_date, creation_id, reset_id, coins)
@@ -115,10 +152,16 @@ const statements = {
 
     // Game Popularity
     getGamePopularity: db.prepare('SELECT * FROM game_popularity WHERE game_name = ?'),
-    getAllGamePopularity: db.prepare('SELECT * FROM game_popularity ORDER BY all_time DESC'),
+    getAllGamePopularity: db.prepare(`
+        SELECT game_popularity.*, COALESCE((
+            SELECT SUM(playtime_ms) FROM user_game_activity
+            WHERE user_game_activity.game_name = game_popularity.game_name
+        ), 0) AS playtime_ms
+        FROM game_popularity ORDER BY all_time DESC
+    `),
     upsertGamePopularity: db.prepare(`
-        INSERT INTO game_popularity (game_name, url, premium, all_time, monthly, weekly)
-        VALUES (@game_name, @url, @premium, @all_time, @monthly, @weekly)
+        INSERT INTO game_popularity (game_name, url, all_time, monthly, weekly)
+        VALUES (@game_name, @url, @all_time, @monthly, @weekly)
         ON CONFLICT(game_name) DO UPDATE SET
             all_time = @all_time,
             monthly = @monthly,
@@ -173,7 +216,6 @@ export interface DbMessage {
 export interface DbGamePopularity {
     game_name: string;
     url: string;
-    premium: number; // 0 or 1
     all_time: number;
     monthly: number;
     weekly: number;
@@ -185,12 +227,13 @@ export const users = {
     getBySessionId: (sessionId: string): DbUser | undefined => statements.getUserBySessionId.get(sessionId) as DbUser | undefined,
     getAll: (): DbUser[] => statements.getAllUsers.all() as DbUser[],
     exists: (username: string): boolean => !!statements.getUserByUsername.get(username),
+    emailExists: (email: string) => Boolean(statements.emailExists.get(email)),
     sessionExists: (sessionId: string): boolean => !!statements.sessionExists.get(sessionId),
     create: (user: Partial<DbUser> & { username: string; password: string }) => {
         const fullUser = {
             username: user.username,
             password: user.password,
-            permissions: user.permissions ?? '',
+            permissions: removeRetiredPermission(user.permissions ?? ''),
             session_id: user.session_id ?? '',
             save_data: user.save_data ?? '{}',
             email: user.email ?? null,
@@ -201,11 +244,15 @@ export const users = {
         };
         return statements.insertUser.run(fullUser);
     },
-    update: (user: DbUser) => statements.updateUser.run(user),
+    update: (user: DbUser) => statements.updateUser.run({
+        ...user,
+        permissions: removeRetiredPermission(user.permissions ?? ''),
+    }),
     delete: (username: string) => statements.deleteUser.run(username),
     setSessionId: (username: string, sessionId: string) => statements.updateSessionId.run(sessionId, username),
     setPassword: (username: string, password: string) => statements.updatePassword.run(password, username),
-    setPermissions: (username: string, permissions: string) => statements.updatePermissions.run(permissions, username),
+    setPermissions: (username: string, permissions: string) =>
+        statements.updatePermissions.run(removeRetiredPermission(permissions), username),
     setSaveData: (username: string, saveData: string) => statements.updateSaveData.run(saveData, username),
     setCoins: (username: string, coins: number) => statements.updateCoins.run(coins, username),
     setCreationId: (username: string, creationId: string | null) => statements.updateCreationId.run(creationId, username),
@@ -231,7 +278,7 @@ export const messages = {
 
 export const gamePopularity = {
     get: (gameName: string): DbGamePopularity | undefined => statements.getGamePopularity.get(gameName) as DbGamePopularity | undefined,
-    getAll: (): DbGamePopularity[] => statements.getAllGamePopularity.all() as DbGamePopularity[],
+    getAll: () => statements.getAllGamePopularity.all() as (DbGamePopularity & { playtime_ms: number })[],
     upsert: (game: DbGamePopularity) => statements.upsertGamePopularity.run(game),
     increment: (gameName: string) => statements.incrementGamePopularity.run(gameName),
     resetMonthly: () => statements.resetMonthlyPopularity.run(),

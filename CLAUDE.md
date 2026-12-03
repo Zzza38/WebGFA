@@ -82,7 +82,6 @@ Two-tier configuration with auto-generation:
 ### Session & Authentication
 - Guest sessions: `GUEST-ACCOUNT-{UUID}` cookies for anonymous users
 - User sessions: UUID cookies set on login, stored in `db.users[username].sessionID`
-- Premium games: Restricted to users with `'prem'` in permissions string (403 HTML served otherwise)
 
 ### AI Homework Helper (OpenAI Integration)
 When `config.features.openai.enabled` is true, the server provides an AI-powered homework assistant:
@@ -107,8 +106,8 @@ RESTful-style routing with POST/GET handlers in `handleApiRequest()`:
 - **Auth**: `/api/logout`, `/api/login` (POST)
 - **Accounts**: `/api/create-account`, `/api/request-account-creation` (currently disabled)
 - **Messaging**: `/api/send-message`, `/api/edit-message`, `/api/delete-message`, `/api/get-messages`, `/api/updates` (SSE)
-- **Games**: `/api/getGames`, `/api/getTools`, `/api/getPopGames`, `/api/premium-game-count`
-- **User Data**: `/api/get-user`, `/api/get-save`, `/api/save-data`, `/api/is-premium`
+- **Games**: `/api/getGames`, `/api/getTools`, `/api/getPopGames`
+- **User Data**: `/api/get-user`, `/api/get-save`, `/api/save-data`
 
 ### Optional Services (packages/)
 The build system (`packages/build.js`) conditionally clones and manages:
@@ -119,9 +118,8 @@ These are git submodules cloned during `pnpm install` postinstall hook. The buil
 
 ### Games Catalog (games.json)
 Flat key-value maps:
-- `games.games`: Free games available to all users
-- `games.premiumGames`: Restricted to users with `'prem'` permission
-- `games.tools`/`games.premiumTools`: Similar structure for tools
+- `games.games`: Game links available to all users
+- `games.tools`: Tool links. The API lists the admin panel for administrators.
 - Values are URL paths (e.g., `"/games/slope/"`)
 
 ### GitHub Auto-Pull Webhook

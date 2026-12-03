@@ -1,0 +1,579 @@
+/*
+ * WebGFA shared design layer ("night catalog").
+ * Every first-party page imports this before its own stylesheet.
+ * Settings customization overrides --accent, --ink, --on-accent and --bg
+ * through /assets/js/site.js. Everything else derives from those four.
+ */
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Martian+Mono:wght@400;500;600&display=swap");
+
+:root {
+    color-scheme: dark;
+
+    --bg: #000000;
+    --ink: #f1f4f8;
+    --accent: #007bff;
+    --on-accent: #ffffff;
+    --accent-2: color-mix(in oklab, var(--accent) 72%, var(--ink));
+    --app: #5fd4bf;
+    --danger: #ff4d5e;
+    --ok: #a6e36f;
+
+    --bg-2: color-mix(in oklab, var(--bg), var(--ink) 4%);
+    --bg-3: color-mix(in oklab, var(--bg), var(--ink) 8%);
+    --bg-4: color-mix(in oklab, var(--bg), var(--ink) 13%);
+    --line: color-mix(in oklab, var(--bg), var(--ink) 14%);
+    --line-2: color-mix(in oklab, var(--bg), var(--ink) 24%);
+    --ink-2: color-mix(in oklab, var(--ink), var(--bg) 30%);
+    --ink-3: color-mix(in oklab, var(--ink), var(--bg) 52%);
+    --accent-soft: color-mix(in oklab, var(--accent), transparent 84%);
+    --app-soft: color-mix(in oklab, var(--app), transparent 86%);
+    --accent-2-soft: color-mix(in oklab, var(--accent-2), transparent 84%);
+
+    --font-display: "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+    --font-mono: "Martian Mono", ui-monospace, "Cascadia Mono", monospace;
+
+    --radius: 6px;
+    --radius-lg: 10px;
+    --gutter: clamp(16px, 4vw, 40px);
+    --shell: 1240px;
+    --ease: cubic-bezier(.2, .7, .2, 1);
+    --shadow: 0 18px 40px -18px rgb(0 0 0 / .7);
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+/* The background lives on <html> so the fixed particles layer (z-index -1) stays visible. */
+html {
+    min-height: 100%;
+    background-color: var(--bg);
+    background-image:
+        radial-gradient(120% 60% at 85% -10%, color-mix(in oklab, var(--accent), transparent 90%), transparent 60%),
+        linear-gradient(color-mix(in oklab, var(--ink), transparent 96.5%) 1px, transparent 1px),
+        linear-gradient(90deg, color-mix(in oklab, var(--ink), transparent 97.5%) 1px, transparent 1px);
+    background-size: auto, 100% 32px, 32px 100%;
+    background-attachment: fixed;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: transparent;
+    color: var(--ink);
+    font: 400 15px/1.55 var(--font-display);
+    font-optical-sizing: auto;
+    text-align: start;
+    -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 750;
+    line-height: 1.05;
+    letter-spacing: -.02em;
+    text-wrap: balance;
+}
+
+p {
+    margin: 0;
+    text-wrap: pretty;
+}
+
+a {
+    color: var(--accent);
+    text-underline-offset: .2em;
+    text-decoration-thickness: 1px;
+}
+
+a:hover {
+    text-decoration-thickness: 2px;
+}
+
+img {
+    max-width: 100%;
+}
+
+:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+::selection {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+[hidden] {
+    display: none !important;
+}
+
+/* The server injects a particles layer into every page; first-party pages keep it off. */
+#particles-js {
+    display: none !important;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ---------- Layout ---------- */
+
+.wg-shell {
+    width: 100%;
+    max-width: calc(var(--shell) + var(--gutter) * 2);
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+}
+
+.wg-page {
+    padding-block: clamp(28px, 6vw, 64px) 72px;
+}
+
+.wg-page--narrow {
+    max-width: calc(760px + var(--gutter) * 2);
+}
+
+.wg-page--form {
+    max-width: calc(460px + var(--gutter) * 2);
+}
+
+/* ---------- Masthead ---------- */
+
+.wg-masthead {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in oklab, var(--bg), transparent 14%);
+    backdrop-filter: blur(10px) saturate(1.2);
+}
+
+.wg-masthead__inner {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 60px;
+}
+
+.wg-wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    color: var(--ink);
+    text-decoration: none;
+    font-weight: 800;
+    font-size: 19px;
+    letter-spacing: -.03em;
+}
+
+.wg-wordmark img {
+    width: 28px;
+    height: 28px;
+    border-radius: 5px;
+}
+
+.wg-wordmark small {
+    padding: 2px 6px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    color: var(--ink-3);
+    font: 500 9.5px/1.4 var(--font-mono);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.wg-nav {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-inline-start: auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.wg-nav::-webkit-scrollbar {
+    display: none;
+}
+
+.wg-nav a,
+.wg-nav button {
+    flex: none;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--ink-2);
+    font: 500 14px/1 var(--font-display);
+    text-decoration: none;
+    cursor: pointer;
+    transition: color .15s, background-color .15s;
+}
+
+.wg-nav a:hover,
+.wg-nav button:hover,
+.wg-nav [aria-current="page"] {
+    background: var(--bg-3);
+    color: var(--ink);
+}
+
+/* Inside the About Blank shell the toolbar already handles navigation. */
+.in-frame .wg-masthead {
+    display: none;
+}
+
+/* ---------- Type helpers ---------- */
+
+.wg-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink-3);
+    font: 500 11px/1.4 var(--font-mono);
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+
+.wg-kicker::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 1px;
+    background: var(--accent-2);
+}
+
+.wg-title {
+    font-size: clamp(34px, 6vw, 60px);
+    font-weight: 800;
+    letter-spacing: -.035em;
+}
+
+.wg-lede {
+    max-width: 60ch;
+    color: var(--ink-2);
+    font-size: 16px;
+}
+
+.wg-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: clamp(24px, 4vw, 36px);
+}
+
+/* ---------- Panels ---------- */
+
+.wg-panel {
+    position: relative;
+    padding: clamp(18px, 3vw, 28px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg-2);
+}
+
+.wg-panel + .wg-panel {
+    margin-top: 16px;
+}
+
+.wg-panel > h2 {
+    font-size: 22px;
+    margin-bottom: 6px;
+}
+
+.wg-panel > p,
+.wg-panel .wg-help {
+    color: var(--ink-2);
+}
+
+.wg-panel__tag {
+    position: absolute;
+    top: -9px;
+    left: 18px;
+    padding: 1px 8px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    background: var(--bg);
+    color: var(--ink-3);
+    font: 500 10px/1.5 var(--font-mono);
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+
+/* ---------- Buttons ---------- */
+
+.wg-btn,
+.game-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 9px 16px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: var(--accent);
+    color: var(--on-accent);
+    font: 650 14px/1.1 var(--font-display);
+    text-decoration: none;
+    cursor: pointer;
+    transition: transform .15s var(--ease), background-color .15s, border-color .15s, color .15s;
+}
+
+.wg-btn:hover,
+.game-link:hover {
+    background: color-mix(in oklab, var(--accent), white 12%);
+    text-decoration: none;
+}
+
+.wg-btn:active {
+    transform: translateY(1px);
+}
+
+.wg-btn:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.wg-btn--ghost,
+.game-link.wg-btn--ghost {
+    border-color: var(--line-2);
+    background: transparent;
+    color: var(--ink);
+}
+
+.wg-btn--ghost:hover,
+.game-link.wg-btn--ghost:hover {
+    border-color: var(--ink-3);
+    background: var(--bg-3);
+}
+
+.wg-btn--danger {
+    background: var(--danger);
+    color: #1a0306;
+}
+
+.wg-btn--danger:hover {
+    background: color-mix(in oklab, var(--danger), white 12%);
+}
+
+.wg-btn--sm {
+    min-height: 32px;
+    padding: 6px 11px;
+    font-size: 13px;
+}
+
+/* ---------- Fields ---------- */
+
+.wg-field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.wg-field + .wg-field {
+    margin-top: 14px;
+}
+
+.wg-label,
+.wg-field > label {
+    color: var(--ink-2);
+    font: 500 11px/1.4 var(--font-mono);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.wg-input,
+.wg-field input,
+.wg-field select,
+.wg-field textarea {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 13px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background: var(--bg);
+    color: var(--ink);
+    font: 400 15px/1.4 var(--font-display);
+    transition: border-color .15s, box-shadow .15s;
+}
+
+.wg-input:focus,
+.wg-field input:focus,
+.wg-field select:focus,
+.wg-field textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.wg-input::placeholder,
+.wg-field input::placeholder,
+.wg-field textarea::placeholder {
+    color: var(--ink-3);
+}
+
+.wg-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+.wg-alert,
+.alertText {
+    min-height: 1.4em;
+    margin-top: 14px;
+    color: var(--danger);
+    font-size: 14px;
+}
+
+.wg-alert:empty,
+.alertText:empty {
+    margin-top: 0;
+}
+
+kbd {
+    padding: 1px 6px;
+    border: 1px solid var(--line-2);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: var(--bg-3);
+    color: var(--ink-2);
+    font: 500 11px/1.5 var(--font-mono);
+}
+
+/* ---------- Modal popups (shared .popup/.popupBox hooks) ---------- */
+
+.popup {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgb(5 4 3 / .72);
+    backdrop-filter: blur(4px);
+    cursor: pointer;
+    animation: wg-fade .2s var(--ease);
+}
+
+.popupBox {
+    position: relative;
+    width: min(420px, 100%);
+    padding: 26px 24px 20px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-lg);
+    background: var(--bg-2);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+    text-align: start;
+    animation: wg-rise .25s var(--ease);
+}
+
+.popupBox p {
+    color: var(--ink-2);
+}
+
+.popupBox p:last-child {
+    margin-top: 16px;
+    color: var(--ink-3);
+    font: 500 10.5px/1.4 var(--font-mono);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.popupBox br {
+    display: none;
+}
+
+/* ---------- Footer ---------- */
+
+.wg-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 56px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-3);
+    font: 500 11px/1.6 var(--font-mono);
+    letter-spacing: .04em;
+}
+
+/* ---------- Motion ---------- */
+
+@keyframes wg-rise {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+}
+
+@keyframes wg-fade {
+    from {
+        opacity: 0;
+    }
+}
+
+.wg-rise {
+    animation: wg-rise .5s var(--ease) both;
+    animation-delay: calc(var(--i, 0) * 70ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+    }
+}
+
+/* ---------- Scrollbars ---------- */
+
+* {
+    scrollbar-color: var(--line-2) transparent;
+    scrollbar-width: thin;
+}
+
+@media (max-width: 640px) {
+    body {
+        font-size: 15px;
+    }
+
+    .wg-masthead__inner {
+        gap: 8px;
+        min-height: 54px;
+    }
+
+    .wg-wordmark small {
+        display: none;
+    }
+
+    .wg-nav a,
+    .wg-nav button {
+        padding: 8px 9px;
+        font-size: 13px;
+    }
+}

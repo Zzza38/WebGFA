@@ -1,0 +1,132 @@
+const el = id => document.getElementById("analytics-" + id);
+const unit = el("unit");
+const bars = el("bars");
+const rows = el("rows");
+const history = [null];
+let batch = 0;
+let report;
+let selected;
+const covers = new Map();
+
+function title(time) {
+    const options = {timeZone: "UTC", month: "short", day: "numeric"};
+    if (unit.querySelector("input:checked").value === "hour") Object.assign(options, {hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+    return (unit.querySelector("input:checked").value === "week" ? "Week of " : "") + new Date(time).toLocaleString(undefined, options);
+}
+
+function duration(ms) {
+    const seconds = Math.floor(ms / 1000);
+    if (seconds < 60) return seconds + "s";
+    const minutes = Math.floor(seconds / 60);
+    return minutes >= 60 ? Math.floor(minutes / 60) + "h " + minutes % 60 + "m" : minutes + "m";
+}
+
+function select(bucket) {
+    selected = bucket;
+    for (const button of bars.children) button.setAttribute("aria-pressed", String(Number(button.dataset.time) === bucket.start));
+    el("games").textContent = title(bucket.start) + " UTC";
+    el("total").textContent = bucket.players.toLocaleString();
+    el("table").hidden = !bucket.games.length;
+    el("empty").hidden = Boolean(bucket.games.length);
+    rows.replaceChildren();
+    for (const game of bucket.games) {
+        const row = rows.insertRow();
+        const cell = row.insertCell();
+        const name = document.createElement(game.url ? "a" : "span");
+        if (game.url) name.href = game.url;
+        name.textContent = game.name.replaceAll("**", "");
+        if (covers.has(game.name)) {
+            const image = document.createElement("img");
+            image.alt = "";
+            image.loading = "lazy";
+            image.src = covers.get(game.name);
+            image.addEventListener("error", () => image.remove(), {once:true});
+            cell.append(image);
+        }
+        cell.append(name);
+        for (const value of [game.players, game.plays, duration(game.playtimeMs)]) row.insertCell().textContent = value;
+    }
+}
+
+async function load() {
+    const request = ++batch;
+    const previous = selected?.start;
+    report = selected = undefined;
+    bars.replaceChildren();
+    el("axis").hidden = true;
+    rows.replaceChildren();
+    el("games").textContent = "";
+    el("total").textContent = "—";
+    el("table").hidden = el("empty").hidden = true;
+    el("period").textContent = "Loading player counts…";
+    el("prev").disabled = el("next").disabled = true;
+    try {
+        const params = new URLSearchParams({unit:unit.querySelector("input:checked").value});
+        if (history.at(-1) !== null) params.set("before", history.at(-1));
+        const response = await fetch("/api/admin-player-analytics?" + params);
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (request !== batch) return;
+        report = data;
+        const peak = Math.max(1,...data.buckets.map(b => b.players));
+        bars.classList.toggle("quiet", data.buckets.every(b => !b.players));
+        el("axis").hidden = bars.classList.contains("quiet") || !data.buckets.length;
+        el("axis").firstElementChild.textContent = peak;
+        for (const [index, bucket] of data.buckets.entries()) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.dataset.time = bucket.start;
+            b.title = title(bucket.start) + " UTC · " + bucket.players + " unique players";
+            b.setAttribute("aria-label", b.title);
+            const bar = document.createElement("i");
+            bar.style.setProperty("--height", Math.max(2, 100 * bucket.players / peak) + "%");
+            const track = document.createElement("span");
+            track.className = "analytics-track";
+            track.append(bar);
+            const tick = document.createElement("span");
+            tick.className = "analytics-tick";
+            const shortDate = unit.querySelector("input:checked").value === "hour"
+                ? {hour: "2-digit", minute: "2-digit", hourCycle: "h23"} : {month: "short",day: "numeric"};
+            if (index === 0 || index === data.buckets.length - 1 || index % Math.ceil(data.buckets.length / 5) === 0)
+                tick.textContent = new Date(bucket.start).toLocaleString(undefined,{timeZone:"UTC",...shortDate});
+            b.append(track,tick);
+            b.addEventListener("click", () => select(bucket));
+            bars.append(b);
+        }
+        const latest = data.buckets.at(-1);
+        el("period").textContent = latest ? (data.buckets.length === 1 ? title(latest.start) : title(data.buckets[0].start) + " – " + title(latest.start)) + " UTC" : "No intervals recorded.";
+        el("since").textContent = "Interval tracking began " + new Date(data.since).toLocaleString() + ". Plays count once per player and game per hour.";
+        el("prev").disabled = !data.hasEarlier;
+        if (latest) select(data.buckets.find(b => b.start === previous) ?? latest);
+    } catch {
+        if (request === batch) el("period").textContent = "Couldn’t load analytics. Use Refresh to try again.";
+    } finally {
+        if (request === batch) el("next").disabled = history.length < 2;
+    }
+}
+
+let artwork;
+async function loadCovers() {
+    const paths = ["catalog-imports","game-artwork-sources","game-artwork"];
+    const results = await Promise.allSettled(paths.map(async path => {
+        const response = await fetch("/assets/json/" + path + ".json");
+        if (!response.ok) throw new Error();
+        return response.json();
+    }));
+    for (const result of results) if (result.status === "fulfilled") {
+        for (const [name,record] of Object.entries(result.value)) {
+            const src = typeof record === "string" ? record : record?.image;
+            if (typeof src === "string" && /^(https?:\/\/|\/)/i.test(src)) covers.set(name,src);
+        }
+    }
+    if (selected) select(selected);
+}
+
+document.querySelector('[data-tab="analytics"]').addEventListener("click", () => {
+    artwork ??= loadCovers();
+    load();
+});
+unit.addEventListener("change", () => { history.splice(1); load(); });
+el("refresh").onclick = load;
+el("prev").onclick = () => { if (report?.hasEarlier) { history.push(report.buckets[0].start); load(); } };
+el("next").onclick = () => { if (history.length > 1) { history.pop(); load(); } };

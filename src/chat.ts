@@ -1,0 +1,89 @@
+import { fork, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http';
+import path from 'node:path';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+
+export function registerChat(app: FastifyInstance, root: string) {
+  const dir = path.join(root, '.webgfa-chat');
+  const secret = randomBytes(32).toString('hex');
+  let child: ChildProcess | undefined;
+  let starting: Promise<number> | undefined;
+
+  function start(): Promise<number> {
+    if (starting) return starting;
+    if (!existsSync(path.join(dir, '.next/BUILD_ID'))) {
+      throw new Error('Run pnpm build:chat to build Messages.');
+    }
+    const worker = fork(path.join(root, 'chat/serve.cjs'), [], {
+      cwd: dir, execArgv: [], env: {
+        ...process.env, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1',
+        WEBGFA_CHAT_SECRET: secret, WEBGFA_DB_PATH: path.join(root, 'data/webgfa.db'),
+        DATABASE_PATH: path.join(root, 'data/chat/messages.sqlite'),
+      },
+    });
+    child = worker;
+    starting = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => { worker.kill(); reject(new Error('Messages startup timed out')); }, 30_000);
+      worker.once('message', port => {
+        clearTimeout(timeout);
+        if (typeof port === 'number') resolve(port);
+        else reject(new Error('Invalid Messages listener'));
+      });
+      const stopped = () => {
+        clearTimeout(timeout);
+        starting = undefined;
+        child = undefined;
+        reject(new Error('Messages stopped before startup'));
+      };
+      worker.once('error', stopped);
+      worker.once('exit', stopped);
+    });
+    return starting;
+  }
+
+  app.addHook('onClose', async () => { child?.kill(); });
+  app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
+    const pathname = req.url.split('?')[0];
+    if (pathname === '/tools/messages' || pathname === '/tools/messages/index.html') {
+      return reply.redirect('/tools/messages/' + req.url.slice(pathname.length));
+    }
+    if (!/^\/(?:tools\/messages(?:\/(?:context\/?|sw\.js)?)?|_next\/static\/[\w./%-]+|api\/(?:trpc\/[\w.,%-]+|avatars\/[\w-]+|chat\/(?:events|images\/[\w-]+\/[\w-]+)))$/.test(pathname)) return;
+    if (pathname.includes('..') || /%2[ef]|%5c/i.test(pathname)) return reply.code(400).send();
+    let port: number;
+    try { port = await start(); }
+    catch (error) {
+      req.log.error(error);
+      return reply.code(503).send('Messages could not start. Check the WebGFA server log.');
+    }
+    const headers: OutgoingHttpHeaders = {};
+    for (const name of ['host', 'accept', 'accept-encoding', 'accept-language', 'content-type',
+      'content-length', 'origin', 'sec-fetch-site', 'user-agent', 'if-none-match', 'if-modified-since']) {
+      if (req.headers[name] !== undefined) headers[name] = req.headers[name];
+    }
+    const https = req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
+    headers['x-webgfa-origin'] = (https ? 'https://' : 'http://') + req.headers.host;
+    headers['x-webgfa-bridge'] = secret;
+    const session = req.cookies.uid;
+    if (session && !session.startsWith('GUEST-ACCOUNT-')) headers['x-webgfa-session'] = session;
+
+    reply.hijack();
+    const upstream = httpRequest({ hostname: '127.0.0.1', port, method: req.method, path: req.url, headers }, res => {
+      for (const [name, value] of Object.entries(res.headers)) {
+        if (value !== undefined && !['connection', 'keep-alive', 'transfer-encoding', 'set-cookie'].includes(name)) reply.raw.setHeader(name, value);
+      }
+      reply.raw.writeHead(res.statusCode ?? 502);
+      res.on('error', () => reply.raw.destroy());
+      res.pipe(reply.raw);
+    });
+    upstream.on('error', () => {
+      if (!reply.raw.headersSent) reply.raw.writeHead(502).end('Messages disconnected.');
+      else reply.raw.destroy();
+    });
+    reply.raw.on('close', () => upstream.destroy());
+    req.raw.on('error', () => upstream.destroy());
+    req.raw.pipe(upstream);
+    return reply;
+  });
+}

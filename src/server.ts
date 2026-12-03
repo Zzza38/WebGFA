@@ -20,12 +20,15 @@ import { fileURLToPath } from "url";
 // Database
 import {
   users,
-  gamePopularity,
-  metadata
 } from "./database.js";
+import { playerKey, recordGamePlay, recordGameSignal } from "./game-activity.js";
+import { recordTasteSignal } from "./taste-activity.js";
+import { recordTool } from "./recommendations.js";
+import { handleRecommendations } from "./recommendation-api.js";
 
 // API
 import { handleApiRequest } from "./api.js";
+import { registerChat } from "./chat.js";
 
 // Dotenv
 import { config } from "dotenv";
@@ -47,7 +50,9 @@ if (!fs.existsSync("../config.json")) {
 const webgfaConfig = (
   await import(`../config.json`, { with: { type: "json" } })
 ).default;
-import games from "../games.json" with { type: "json" };
+import games from "./catalog.js";
+import { emailAvailable } from "./account-email.js";
+webgfaConfig["client-config"].email.enabled = emailAvailable(webgfaConfig.features.login);
 
 /////////////////////////////////////////////////////////////
 //                 CONSTANTS & CONFIGURATION               //
@@ -80,7 +85,7 @@ const HTTP_PORT: number = Number(
 
 const extraTags = [
   // autoload scripts for cloaking, saving, and particles
-  "<script src='/assets/js/aboutblankcloak.js' type='module'></script>",
+  "<script src='/assets/js/about-blank.js' type='module'></script>",
   "<script src='/assets/js/autoSave.js' type='module'></script>",
   "<script src='/assets/js/particles.js'></script>",
 
@@ -93,17 +98,51 @@ const extraTags = [
 
 const excludedTags = {};
 
+const gameByLaunchUrl = new Map<string, [name: string, url: string]>();
+let indexedGames: Record<string, string> | undefined;
+function lookupGame(url: string) {
+  const links = games.games;
+  if (links !== indexedGames) {
+    gameByLaunchUrl.clear();
+    for (const [name, link] of Object.entries(links)) {
+      const key = normalizeLaunchUrl(link);
+      if (!gameByLaunchUrl.has(key)) gameByLaunchUrl.set(key, [name, link]);
+    }
+    indexedGames = links;
+  }
+  return gameByLaunchUrl.get(normalizeLaunchUrl(url));
+}
+
 /////////////////////////////////////////////////////////////
 //                  Fastify Server Setup                   //
 /////////////////////////////////////////////////////////////
 
 // Static file serving for non html files
+const staticRoot = path.join(__dirname, "../static");
 fastify.register(fastifyStatic, {
-  root: path.join(__dirname, "../static"),
+  root: staticRoot,
   prefix: "/",
   decorateReply: true,
   index: false,
 });
+
+// The bundled Run 3 build blocks startup if these optional images are missing.
+// Reuse its local art when the original splash or background textures are absent.
+const run3Images = "games/run-3/img";
+const run3Textures = "singledpi/texture";
+const run3ImageFallbacks = [
+  ["SplashScreen.png", "menu/Run3.png"],
+  ...Array.from({ length: 9 }, (_, index) => [
+    `${run3Textures}/Blackboard${index}.png`,
+    `${run3Textures}/Skybox${index % 6}.png`,
+  ]),
+];
+for (const [image, fallback] of run3ImageFallbacks) {
+  const original = `${run3Images}/${image}`;
+  if (!fs.existsSync(path.join(staticRoot, original))) {
+    fastify.get(`/${original}`, (_, reply) => reply.sendFile(`${run3Images}/${fallback}`));
+  }
+}
 
 // Parsers
 fastify.register(fastifyCookie);
@@ -117,12 +156,22 @@ fastify.register(fastifyMultipart, {
 
 // Handlers
 fastify.addHook("onRequest", handleGuestSession);
+fastify.addHook("onRequest", async request => {
+  if (request.method === "GET" && request.url.split("?")[0] === "/tools/messages/" && !isPrefetch(request)) {
+    recordTool(requestPlayer(request), "Messaging");
+  }
+});
+registerChat(fastify, path.resolve(__dirname, ".."));
 
 // Post Requests
 fastify.post("/webhook/github", handleGitHubWebhook);
 fastify.post("/login", handleLogin);
 
 // API
+fastify.post("/api/game-activity", handleGameActivity);
+fastify.get("/api/recommendations", handleRecommendations);
+fastify.post("/api/recommendation-event", handleRecommendations);
+fastify.post("/api/save-data", { bodyLimit: 10 * 1024 * 1024 + 1024 }, handleApiRequest);
 fastify.all("/api/*", handleApiRequest);
 
 // HTML
@@ -131,14 +180,12 @@ fastify.addHook("onRequest", handleMainRequest);
 /////////////////////////////////////////////////////////////
 //                   SERVER INITIALIZATION                 //
 /////////////////////////////////////////////////////////////
-// If Interstellar is installed, then put it into the tools category
-if (webgfaConfig.installed.interstellar) {
-  // Dynamic assignment of Interstellar proxy URL to tools catalog
-  (games.tools as Record<string, string>)["Interstellar"] =
-    webgfaConfig.features.interstellarURL;
+const interstellarURL = URL.parse(webgfaConfig.features.interstellarURL);
+if (webgfaConfig.features.interstellar && webgfaConfig.installed.interstellar && interstellarURL &&
+    ["http:", "https:"].includes(interstellarURL.protocol) &&
+    !/(^|\.)example\.(com|net|org)\.?$/i.test(interstellarURL.hostname)) {
+  (games.tools as Record<string, string>).Interstellar = interstellarURL.href;
 }
-// Force Disable email for now
-webgfaConfig["client-config"].email.enabled = false;
 try {
   await startServer();
 } catch (error) {
@@ -151,19 +198,6 @@ try {
 /////////////////////////////////////////////////////////////
 async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
   const reqPath = normalizePath(request.url.split("?")[0]);
-  const existingSessionId = request.cookies.uid;
-  const sessionId = existingSessionId || "GUEST-ACCOUNT-" + generateUID();
-  if (!existingSessionId) {
-    reply.cookie("uid", sessionId, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "lax",
-      path: "/",
-    });
-  }
-  const foundUser = users.getBySessionId(sessionId);
-  const user = foundUser?.username || "guest";
-
   const prefixesToIgnore = ["/api/", "/webhook/"];
 
   if (
@@ -173,6 +207,19 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
     return;
   }
 
+  if (reqPath.toLowerCase().startsWith("/tools/webgpt/")) return reply.code(410).send("WebGPT is offline.");
+
+  if (reqPath === "/tools/cloakselect/index.html") {
+    return reply.code(301).redirect("/settings/#about-blank");
+  }
+
+  if (reqPath.endsWith(".part") || reqPath.endsWith(".localizing")) {
+    return reply.code(404).send();
+  }
+  if (/^\/games\/vendor-gn\/\d+\/index\.html$/.test(reqPath) && !lookupGame(request.url)) {
+    return reply.code(404).sendFile("404.html");
+  }
+
   if (isHtmlRequest(reqPath)) {
     // Check if this is a directory-like path without trailing slash
     const originalPath = request.url.split("?")[0];
@@ -180,6 +227,18 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
     const hasExtension = /\.[a-zA-Z0-9]+$/.test(lastSegment);
 
     if (!hasExtension && !originalPath.endsWith("/") && originalPath !== "/") {
+      if (originalPath.startsWith("/games/bundle-files/")) {
+        const assetRoot = path.resolve(staticRoot, "games", "bundle-files");
+        let assetPath: string;
+        try {
+          assetPath = path.resolve(staticRoot, "." + decodeURIComponent(originalPath));
+        } catch {
+          return reply.code(400).send();
+        }
+        if (assetPath.startsWith(assetRoot + path.sep) && fs.statSync(assetPath, { throwIfNoEntry: false })?.isFile()) {
+          return;
+        }
+      }
       // Redirect to version with trailing slash to fix relative URL resolution
       const queryString = request.url.split("?")[1];
       const redirectUrl =
@@ -187,8 +246,18 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
       return reply.code(301).redirect(redirectUrl);
     }
 
-    serveHtmlFile(reqPath, request, reply);
-    await handleStatistics(request, reply, user as string, sessionId as string); // TODO: actually fix it
+    const sessionId = request.cookies.uid!;
+    const user = users.getBySessionId(sessionId)?.username;
+    const player = playerKey(user, sessionId);
+    if (reqPath === "/games/catalog/open/index.html" || reqPath === "/games/catalog/index.html") {
+      const title = new URL(request.url, "http://localhost").searchParams.get("title") ?? "";
+      if (!Object.hasOwn(games.games, title) || !games.games[title].startsWith("/games/")) {
+        return reply.code(404).sendFile("404.html");
+      }
+      return reply.header("Cache-Control", "private, no-store").redirect(games.games[title]);
+    }
+    serveHtmlFile(reqPath, request, reply, player);
+    await handleStatistics(request, user ?? "guest", sessionId);
   }
 }
 
@@ -215,19 +284,47 @@ async function handleGuestSession(
   reply: FastifyReply,
 ) {
   const sessionID = String(request.cookies?.uid || "NO-SESSION-ID");
-  const isGuest = sessionID.includes("GUEST-ACCOUNT-");
+  const isGuest = sessionID.startsWith("GUEST-ACCOUNT-");
   const isUser = users.sessionExists(sessionID);
 
   if (isGuest || isUser) return; // already fine, continue chain
   // Create a new guest ID
   const newUID = "GUEST-ACCOUNT-" + generateUID();
 
+  request.cookies.uid = newUID;
   reply.setCookie("uid", newUID, {
     httpOnly: true,
     secure: true,
     sameSite: "lax",
     path: "/",
   });
+}
+
+function requestPlayer(request: FastifyRequest) {
+  const session = request.cookies.uid!;
+  return playerKey(session.startsWith("GUEST-ACCOUNT-") ? undefined : users.getBySessionId(session)?.username, session);
+}
+
+function isPrefetch(request: FastifyRequest) {
+  return [request.headers.purpose, request.headers["sec-purpose"]].some(value => String(value).includes("prefetch"));
+}
+
+async function handleGameActivity(request: FastifyRequest, reply: FastifyReply) {
+  const { game, view, signal, visit, seq } = (request.body ?? {}) as Record<string, unknown>;
+  const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+  if (typeof game !== "string" || !Object.hasOwn(games.games, game) ||
+      typeof view !== "string" || !uuid.test(view) ||
+      (signal !== "start" && signal !== "tick" && signal !== "stop" && signal !== "input" && signal !== "open") ||
+      (visit !== undefined && (typeof visit !== "string" || !uuid.test(visit))) ||
+      (seq !== undefined && (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1)) ||
+      ((signal === "input" || signal === "open") && !visit)) {
+    return reply.code(400).send({ error: "Invalid game activity" });
+  }
+  const player = requestPlayer(request);
+  const now = Date.now();
+  if (signal === "start" || signal === "tick" || signal === "stop") recordGameSignal(player, game, view, signal, now);
+  if (typeof visit === "string") recordTasteSignal(player, game, view, visit, signal, now, seq);
+  return reply.code(204).send();
 }
 async function handleGitHubWebhook(
   request: FastifyRequest,
@@ -270,14 +367,10 @@ async function handleGitHubWebhook(
 
 async function handleStatistics(
   request: FastifyRequest,
-  reply: FastifyReply,
   user: string,
   sessionID: string,
 ) {
-  const reqPath = normalizePath(request.url.split("?")[0]);
-  const fullURL =
-    reqPath +
-    (request.url.split("?")[1] ? "?" + request.url.split("?")[1] : "");
+  const fullURL = normalizeLaunchUrl(request.url);
   // Add to CSV file
   const humanReadableDate = new Date().toLocaleString();
   let body = {
@@ -288,70 +381,11 @@ async function handleStatistics(
   };
   const csvFilePath = path.resolve(__dirname, "../logs/webgfa.csv");
   oldTable = await updateTable(body, csvFilePath, oldTable);
-  // Most popular games
-  const getStartOfMonth = () => {
-    let now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-  };
-
-  const getStartOfWeek = () => {
-    let now = new Date();
-    let startOfWeek = new Date(now);
-    startOfWeek.setDate(now.getDate() - now.getDay()); // Move to Sunday
-    startOfWeek.setHours(0, 0, 0, 0); // Set to 12:00 AM
-    return startOfWeek;
-  };
-
-  // Check if we need to reset monthly/weekly counts
-  const lastMonthReset = metadata.get("popularity_month_reset");
-  const lastWeekReset = metadata.get("popularity_week_reset");
-  const currentMonth = getStartOfMonth().toISOString();
-  const currentWeek = getStartOfWeek().toISOString();
-
-  if (!lastMonthReset) {
-    metadata.set("popularity_month_reset", currentMonth);
-    metadata.set("popularity_week_reset", currentWeek);
-  } else {
-    if (lastMonthReset !== currentMonth) {
-      // Reset monthly and weekly counts
-      gamePopularity.resetMonthly();
-      gamePopularity.resetWeekly();
-      metadata.set("popularity_month_reset", currentMonth);
-      metadata.set("popularity_week_reset", currentWeek);
-    } else if (lastWeekReset !== currentWeek) {
-      // Reset only weekly counts
-      gamePopularity.resetWeekly();
-      metadata.set("popularity_week_reset", currentWeek);
-    }
-  }
-
-  if (reqPath.includes("/games")) {
-    const allGames = Object.assign({}, games.games, games.premiumGames);
-    const game = Object.entries(allGames).find(([_, v]) => v === fullURL);
-    if (!game) return;
-    const [name, url] = game;
-    const existingPop = gamePopularity.get(name);
-
-    if (existingPop) {
-      // Increment existing game
-      gamePopularity.increment(name);
-    } else {
-      // Create new game entry
-      gamePopularity.upsert({
-        game_name: name,
-        url: url,
-        premium: name in games.premiumGames ? 1 : 0,
-        all_time: 1,
-        monthly: 1,
-        weekly: 1,
-      });
-    }
-  }
 }
 
 async function startServer() {
   try {
-    await fastify.listen({ port: HTTP_PORT, host: "0.0.0.0" });
+    await fastify.listen({ port: HTTP_PORT, host: process.env.HOST || "0.0.0.0" });
     console.log(`WebGFA running at port ${HTTP_PORT}`);
     console.log(`http://localhost:${HTTP_PORT}`);
   } catch (err) {
@@ -405,6 +439,12 @@ function normalizePath(reqPath: string): string {
   }
 }
 
+function normalizeLaunchUrl(url: string): string {
+  const queryIndex = url.indexOf("?");
+  if (queryIndex === -1) return normalizePath(url);
+  return normalizePath(url.slice(0, queryIndex)) + url.slice(queryIndex);
+}
+
 // Request body interfaces for API validation
 interface LoginRequest {
   username: string;
@@ -445,27 +485,13 @@ function serveHtmlFile(
   reqPath: string,
   request: FastifyRequest,
   reply: FastifyReply,
+  player: string,
 ) {
   const staticDir = path.resolve(__dirname, "../static");
   try {
     const normalizedPath = normalizePath(reqPath);
     const fullPath = path.resolve(staticDir, normalizedPath.slice(1));
 
-    const sessionId = String(
-      request.cookies.uid || `GUEST-ACCOUNT-${generateUID()}`,
-    );
-    const dbUser = sessionId.includes("GUEST-ACCOUNT")
-      ? null
-      : users.getBySessionId(sessionId);
-    const user =
-      dbUser?.username ||
-      (sessionId.includes("GUEST-ACCOUNT") ? "guest" : null);
-
-    if (!user) {
-      throw new Error(
-        "somehow, the user does not exist. either the user manually edited the cookies or i fucked something up. the latter is obviously more likely",
-      );
-    }
     // Security check
     if (!fullPath.startsWith(staticDir)) {
       console.log(fullPath);
@@ -474,35 +500,27 @@ function serveHtmlFile(
     }
 
     // Admin page protection
-    if (
-      normalizedPath.startsWith("/admin/") &&
-      (user === "guest" || !dbUser?.permissions?.includes("admin"))
-    ) {
-      return reply.code(403).sendFile(path.resolve(staticDir, "403.html"));
+    if (normalizedPath.startsWith("/admin/")) {
+      const user = request.cookies.uid ? users.getBySessionId(request.cookies.uid) : undefined;
+      if (!user || user.username === "guest" || !user.permissions?.includes("admin")) {
+        return reply.code(403).sendFile("403.html");
+      }
     }
 
-    const fullURL =
-      normalizedPath +
-      (request.url.split("?")[1] ? "?" + request.url.split("?")[1] : "");
-    const allGames = Object.assign({}, games.games, games.premiumGames);
-    const game = Object.entries(allGames).find(([_, v]) => v === fullURL);
-
-    let html: string;
-    let statusCode = 200;
-    if (!game) {
-      // If it isn't a game read the file in
-      html = fs.readFileSync(fullPath, "utf8");
-    } else if (
-      game[0] in games.premiumGames &&
-      !dbUser?.permissions?.includes("prem")
-    ) {
-      html = fs.readFileSync(path.resolve(staticDir, "403.html"), "utf8");
-      statusCode = 403;
-    } else {
-      html = fs.readFileSync(fullPath, "utf8");
+    let html = fs.readFileSync(fullPath, "utf8");
+    if (normalizedPath === "/index.html") {
+      const key = crypto.createHash("sha256").update(player).digest("base64url");
+      html = html.replace(/<head>/i, `<head><meta name="webgfa-player" content="${key}">`);
+      reply.header("Cache-Control", "private, no-store");
+    }
+    if (!isPrefetch(request) && (normalizedPath.startsWith("/tools/") || normalizedPath === "/admin/index.html")) {
+      const tool = Object.entries(games.tools).find(([name, route]) =>
+        name !== "Messaging" && route.startsWith("/") && !route.includes("#") && normalizePath(route) === normalizedPath);
+      if (tool) recordTool(player, tool[0]);
     }
 
-    const filteredTags = extraTags.filter((tag) => {
+    const imported = /^\/games\/(?:downloaded|bundle-files|standalone|recovered-gn|recovered-lfg|vendor-gn|vendor-weblfg|emu[^/]*)\//.test(normalizedPath);
+    const filteredTags = imported ? [] : extraTags.filter((tag) => {
       return !Object.entries(excludedTags).some(([pathKey, excludedTag]) => {
         const isMatchingPath =
           reqPath === pathKey || normalizedPath === pathKey;
@@ -510,13 +528,24 @@ function serveHtmlFile(
       });
     });
 
+    const game = normalizedPath.startsWith("/games/") && lookupGame(request.url);
+    if (game) {
+      try {
+        recordGamePlay(player, ...game);
+        filteredTags.push(`<script type="module" src="/assets/js/game-activity.js" data-game="${encodeURIComponent(game[0])}" data-view="${crypto.randomUUID()}"></script>`);
+        reply.header("Cache-Control", "private, no-store");
+      } catch (error) {
+        request.log.warn({ err: error }, "Unable to record game activity");
+      }
+    }
+
     if (!html.includes("<body>")) {
       html += filteredTags.join("");
     } else {
       html = html.replace("<body>", "<body>" + filteredTags.join(""));
     }
 
-    reply.code(statusCode).header("Content-Type", "text/html").send(html);
+    reply.header("Content-Type", "text/html").send(html);
   } catch (error) {
     const err = error as NodeJS.ErrnoException;
 

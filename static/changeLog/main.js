@@ -1,15 +1,48 @@
-async function fetchUsername() {
-    try {
-        const response = await fetch("/api/get-user", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            }
-        });
-        const data = await response.json();
-        return data.user;
-    } catch (error) {
-        console.error("Error fetching username:", error);
+const historyContainer = document.getElementById("releases");
+const formatDate = new Intl.DateTimeFormat(undefined, {
+    year: "numeric", month: "short", day: "numeric", timeZone: "UTC"
+});
+
+async function displayReleases() {
+    const response = await fetch("releases.json");
+    if (!response.ok) throw new Error("Could not load release history");
+    const releases = await response.json();
+    const fragment = document.createDocumentFragment();
+
+    for (const release of releases) {
+        const entry = document.createElement("section");
+        entry.className = "release";
+        const header = document.createElement("header");
+        const title = document.createElement("h2");
+        title.textContent = "v" + release.version;
+        header.append(title);
+
+        if (release.commit) {
+            const link = document.createElement("a");
+            link.href = "https://github.com/Zzza38/WebGFA/commit/" + release.commit;
+            const date = document.createElement("time");
+            date.dateTime = release.date;
+            date.textContent = formatDate.format(new Date(release.date + "T00:00:00Z"));
+            link.append(date);
+            header.append(link);
+        } else {
+            const status = document.createElement("span");
+            status.textContent = "Unreleased";
+            header.append(status);
+        }
+
+        entry.append(header);
+        for (const text of release.notes ?? [release.note]) {
+            const note = document.createElement("p");
+            note.textContent = text;
+            entry.append(note);
+        }
+        fragment.append(entry);
     }
+
+    historyContainer.replaceChildren(fragment);
 }
 
+displayReleases().catch(() => {
+    historyContainer.querySelector("p").textContent = "Release history couldn't load. Refresh the page to try again.";
+}).finally(() => historyContainer.setAttribute("aria-busy", "false"));
