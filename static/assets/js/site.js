@@ -165,8 +165,16 @@
         nudge.src = "/assets/js/account-nudge.js" + (version ? "?v=" + version : "");
         document.body.append(nudge);
     };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadAccountNudge, { once: true });
-    else loadAccountNudge();
+    // Signed-in visitors get the Friends button and drawer on the same pages, plus inside Messages.
+    const loadFriends = () => {
+        if (!document.querySelector(".wg-nav, [data-friends-drawer]")) return;
+        const friends = document.createElement("script");
+        friends.src = "/assets/js/friends.js" + (version ? "?v=" + version : "");
+        document.body.append(friends);
+    };
+    const loadExtras = () => { loadAccountNudge(); loadFriends(); };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadExtras, { once: true });
+    else loadExtras();
 })();
 
 

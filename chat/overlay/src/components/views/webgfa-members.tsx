@@ -102,7 +102,7 @@ export function usePeople(state: AppState) {
     try { await action(); } catch (err) { failure = err; }
     // Reload after a refusal too: some commit first (accepting a request from someone who has since changed schools
     // deletes it), so the lists and badges must drop what is gone.
-    try { await refresh(); await state.refresh(); if (failure) setError(errorMessage(failure)); else if (done) setNotice(done); } catch (err) { setError(errorMessage(failure ?? err)); } finally { setPending(false); }
+    try { await refresh(); await state.refresh(); if (failure) setError(errorMessage(failure)); else if (done) setNotice(done); } catch (err) { setError(errorMessage(failure ?? err)); } finally { setPending(false); announceFriendsChanged(); }
   };
   // Friends and both request lists have their own sections, so Schoolmates lists only everyone else.
   const directory = (members ?? []).filter(member => member.friendState === 'none');
@@ -119,7 +119,13 @@ export function usePeople(state: AppState) {
   const sheets = <>
     {profileId && <ProfileSheet key={profileId} userId={profileId} state={state} onClose={closeProfile} onChanged={refresh} />}
   </>;
-  return { friends, members, directory, query, setQuery, error, notice, failed, pending, friendsLoading, membersLoading, actions, openProfile: setProfileId, sheets };
+  return { friends, members, directory, query, setQuery, error, notice, failed, pending, friendsLoading, membersLoading, actions, openProfile: setProfileId, sheets, refresh };
+}
+
+/** The site-wide Friends drawer (/assets/js/friends.js) and this page refresh each other through this window event. */
+export const FRIENDS_CHANGED_EVENT = 'webgfa:friends-changed';
+function announceFriendsChanged() {
+  window.dispatchEvent(new CustomEvent(FRIENDS_CHANGED_EVENT, { detail: { source: 'messages' } }));
 }
 
 function ProfileSheet({ userId, state, onClose, onChanged }: { userId: string; state: AppState; onClose: () => void; onChanged: () => Promise<void> }) {
@@ -143,7 +149,7 @@ function ProfileSheet({ userId, state, onClose, onChanged }: { userId: string; s
     let failure: unknown = null;
     try { await action(); } catch (err) { failure = err; }
     // Reload after a refusal too, since some commit first (see the list's run); the action's error shows last.
-    try { await load(); await onChanged(); await state.refresh(); if (failure) setError(errorMessage(failure)); else if (done) setNotice(done); } catch (err) { setError(errorMessage(failure ?? err)); } finally { setPending(false); }
+    try { await load(); await onChanged(); await state.refresh(); if (failure) setError(errorMessage(failure)); else if (done) setNotice(done); } catch (err) { setError(errorMessage(failure ?? err)); } finally { setPending(false); announceFriendsChanged(); }
   };
   const name = profile?.displayName ?? 'Member';
   const result = <>
