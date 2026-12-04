@@ -92,6 +92,9 @@ const extraTags = [
   // client config
   `<script> const config = JSON.parse('${JSON.stringify(webgfaConfig["client-config"])}')</script>`,
 
+  // guest sign-up popup; runs after the config above and skips pages without the site nav
+  "<script src='/assets/js/account-nudge.js' defer></script>",
+
   // particles div
   "<div id='particles-js' style='position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;'></div>",
 ];
