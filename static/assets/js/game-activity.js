@@ -5,12 +5,16 @@ const tracker = document.querySelector('script[data-game][data-view]');
 function trackGame() {
     if (!tracker) return;
 
+    // Games count when opened directly, inside the about:blank cloak, or inside toolbar.html
+    // (which the S3 launcher frames from another origin, so it is never the top window).
     let shell;
     if (window !== window.top) {
         try {
-            if (window.parent !== window.top || window.frameElement?.id !== "webgfa-page" ||
-                window.parent.location.href !== "about:blank") return;
-            shell = window.parent;
+            const parent = window.parent;
+            const aboutBlankShell = parent === window.top && parent.location.href === "about:blank";
+            const toolbarShell = parent.location.pathname === "/toolbar.html";
+            if (window.frameElement?.id !== "webgfa-page" || !(aboutBlankShell || toolbarShell)) return;
+            shell = parent;
         } catch {
             return;
         }

@@ -56,8 +56,9 @@ function buildDialog(emailReady) {
                         pattern="[A-Za-z0-9_\\-]{3,30}" spellcheck="false" autocapitalize="off" data-autofocus>
                 </div>
                 <div class="wg-field">
-                    <label for="signup-email">Email</label>
-                    <input id="signup-email" name="email" type="email" autocomplete="email" required maxlength="254" spellcheck="false">
+                    <label for="signup-email">Email <span class="signup-modal__hint">Use your school email</span></label>
+                    <input id="signup-email" name="email" type="email" autocomplete="email" required maxlength="254" spellcheck="false"
+                        placeholder="you@yourschool.org">
                 </div>
                 <div class="wg-field">
                     <label for="signup-password">Password</label>

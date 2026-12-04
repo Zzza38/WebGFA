@@ -622,6 +622,14 @@ kbd {
     flex-direction: column;
 }
 
+.signup-modal__hint {
+    margin-left: 6px;
+    color: var(--accent-2);
+    font: 500 12px/1.4 var(--font-display);
+    letter-spacing: 0;
+    text-transform: none;
+}
+
 .signup-modal__password {
     position: relative;
 }

@@ -206,8 +206,10 @@ function plainName(name) {
 
 function playsText(game, period) {
     const plays = Number(game[period]) || 0;
-    const playtime = window.WebGFA.formatPlaytime(game.playtimeMs);
-    return `${compactNumber.format(plays)} ${plays === 1 ? "play" : "plays"} ${periodLabels[period]} · ${playtime} total playtime`;
+    const playsLabel = `${compactNumber.format(plays)} ${plays === 1 ? "play" : "plays"} ${periodLabels[period]}`;
+    // Skip "0s total playtime" for games nobody has played long enough to log time.
+    if (!(Number(game.playtimeMs) >= 1000)) return playsLabel;
+    return `${playsLabel} · ${window.WebGFA.formatPlaytime(game.playtimeMs)} total playtime`;
 }
 
 function isPlayable(link) {
