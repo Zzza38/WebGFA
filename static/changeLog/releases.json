@@ -1,13 +1,17 @@
 [
   {
     "version": "2.0.0",
+    "date": "2026-12-03",
+    "commit": "14d184a88b0a137545b257b649ef31ef2f31d93f",
     "notes": [
       "The homepage now has Favorites, a Discoveries row for games you haven't played, and a feed that learns as you play. Each discovery tells you why it showed up.",
       "Refresh your discoveries for another set of picks, or choose “Show me fewer like this” on a card. Returning home within an hour brings you back to where you were scrolling.",
-      "The about:blank toolbar adds back, forward, home, reload, and one search box for games and tools. Changing your cloak updates the tab title and icon immediately.",
+      "The about:blank toolbar adds back, forward, home, reload, and one search box for games and tools. Changing your cloak updates the tab title and icon immediately, including when the site opens from another launcher page.",
       "Messaging now supports friends, groups, and private conversations with your WebGFA account.",
       "Game cards show play counts and total playtime. Returning to the same game counts as another play after an hour. Admins can view player counts by time interval and see which games people played.",
-      "The Save Data Manager now includes IndexedDB saves in backups. Creating an account also carries over your guest recommendation history."
+      "The Save Data Manager now includes IndexedDB saves in backups. Creating an account also carries over your guest recommendation history.",
+      "Guests get a signup popup on the homepage. Pick a username, email and password, then type the 6-digit code we email you, all without leaving the page.",
+      "You can change your email from the Account page with a code sent to the new address. Admins can edit any account’s email from the admin panel."
     ]
   },
   {
