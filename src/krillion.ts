@@ -1,0 +1,163 @@
+import { request as httpsRequest } from 'node:https';
+import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+
+// Krillion (https://krillion.io) refuses to be framed by other sites, so WebGFA serves it from its own
+// origin under PREFIX. A scoped service worker sends the app's root-relative requests (/_next/..., /api/...)
+// back under PREFIX, and a small script keeps in-app navigation inside it. Only krillion.io is ever contacted.
+const UPSTREAM = 'krillion.io';
+export const PREFIX = '/games/krillion/play';
+const SW_PATH = `${PREFIX}/__webgfa-sw.js`;
+// Krillion's cookies are renamed so they can't mix with WebGFA's (uid etc.) and are scoped to PREFIX.
+const COOKIE_TAG = 'krl_';
+
+const forwardHeaders = ['accept', 'accept-language', 'content-type', 'if-none-match', 'if-modified-since', 'range',
+  'rsc', 'next-router-state-tree', 'next-router-prefetch', 'next-router-segment-prefetch', 'next-url', 'next-action',
+  'next-hmr-refresh', 'x-nextjs-data'];
+const dropResponseHeaders = new Set(['x-frame-options', 'content-security-policy', 'strict-transport-security',
+  'content-length', 'content-encoding', 'transfer-encoding', 'connection', 'keep-alive', 'set-cookie', 'location', 'alt-svc',
+  'report-to', 'nel']);
+
+const serviceWorker = `// WebGFA: routes Krillion's root-relative requests through ${PREFIX}.
+const P = ${JSON.stringify(PREFIX)};
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  let path;
+  if (url.origin === location.origin) {
+    if (url.pathname === P || url.pathname.startsWith(P + '/')) return;
+    path = url.pathname;
+  } else if (url.hostname === ${JSON.stringify(UPSTREAM)}) {
+    path = url.pathname;
+  } else {
+    return;
+  }
+  const target = location.origin + P + path + url.search;
+  const request = event.request;
+  event.respondWith((async () => {
+    const init = { method: request.method, headers: request.headers, credentials: 'same-origin', redirect: 'follow',
+      cache: request.cache === 'only-if-cached' ? 'default' : request.cache, signal: request.signal };
+    if (request.method !== 'GET' && request.method !== 'HEAD') init.body = await request.arrayBuffer();
+    return fetch(target, init);
+  })());
+});
+`;
+
+const bootstrap = `<script>(() => {
+  const P = ${JSON.stringify(PREFIX)};
+  if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
+    // The app's own chunk loader uses root paths, so let the service worker take over before it starts.
+    window.stop();
+    navigator.serviceWorker.register(P + '/__webgfa-sw.js', { scope: P + '/' })
+      .then(() => navigator.serviceWorker.ready)
+      .then(() => location.reload());
+    return;
+  }
+  const fix = value => {
+    if (value == null) return value;
+    const url = new URL(String(value), location.href);
+    if (url.origin === location.origin && url.pathname !== P && !url.pathname.startsWith(P + '/')) url.pathname = P + url.pathname;
+    return url.href;
+  };
+  for (const name of ['pushState', 'replaceState']) {
+    const original = history[name];
+    history[name] = function (state, title, url) { return original.call(this, state, title, fix(url)); };
+  }
+})();</script>`;
+
+function upstreamPath(url: string) {
+  const rest = url.slice(PREFIX.length);
+  return rest === '' || rest.startsWith('?') ? '/' + rest : rest;
+}
+
+function toPrefixed(location: string) {
+  try {
+    const url = new URL(location, `https://${UPSTREAM}`);
+    if (url.hostname !== UPSTREAM) return location;
+    return PREFIX + url.pathname + url.search + url.hash;
+  } catch {
+    return location;
+  }
+}
+
+function krillionCookies(header: string | undefined) {
+  return (header ?? '').split(';').map(part => part.trim())
+    .filter(part => part.startsWith(COOKIE_TAG))
+    .map(part => part.slice(COOKIE_TAG.length))
+    .join('; ');
+}
+
+function rewriteSetCookie(cookie: string) {
+  const [pair, ...attrs] = cookie.split(';');
+  const kept = attrs.map(attr => attr.trim()).filter(attr => !/^(domain|path|samesite|secure)\b/i.test(attr));
+  return [COOKIE_TAG + pair.trim(), `Path=${PREFIX}/`, 'SameSite=None', 'Secure', ...kept].join('; ');
+}
+
+function rewriteHtml(html: string) {
+  // Scripts and styles keep their /_next/... URLs: the bundler identifies chunks by those paths, and the
+  // service worker (in control after the first-load reload) routes them here. Only plain links need the prefix,
+  // because full-page navigations to paths outside PREFIX would leave the service worker's scope.
+  const prefixed = html.replace(/(<a\b[^>]*?\shref=["'])(?:https:\/\/krillion\.io)?\/(?!\/)/gi, `$1${PREFIX}/`);
+  return /<head[^>]*>/i.test(prefixed) ? prefixed.replace(/<head[^>]*>/i, match => match + bootstrap) : bootstrap + prefixed;
+}
+
+export function registerKrillion(app: FastifyInstance) {
+  app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
+    if (req.url !== PREFIX && !req.url.startsWith(PREFIX + '/') && !req.url.startsWith(PREFIX + '?')) return;
+    if (req.url.split('?')[0] === SW_PATH) {
+      return reply.header('Content-Type', 'text/javascript').header('Cache-Control', 'no-cache')
+        .header('Service-Worker-Allowed', PREFIX + '/').send(serviceWorker);
+    }
+    const path = upstreamPath(req.url);
+    if (!path.startsWith('/') || path.startsWith('//')) return reply.code(400).send('Bad path');
+
+    const headers: OutgoingHttpHeaders = {
+      host: UPSTREAM,
+      'user-agent': req.headers['user-agent'] ?? 'Mozilla/5.0',
+      'accept-encoding': 'identity',
+    };
+    for (const name of forwardHeaders) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
+    const cookies = krillionCookies(req.headers.cookie);
+    if (cookies) headers.cookie = cookies;
+    if (req.headers.origin) headers.origin = `https://${UPSTREAM}`;
+    if (req.headers.referer) headers.referer = `https://${UPSTREAM}/`;
+
+    reply.hijack();
+    const upstream = httpsRequest({ hostname: UPSTREAM, port: 443, method: req.method, path, headers, timeout: 20_000 }, res => {
+      const out: Record<string, string | string[]> = {};
+      for (const [name, value] of Object.entries(res.headers as IncomingHttpHeaders)) {
+        if (value !== undefined && !dropResponseHeaders.has(name)) out[name] = value;
+      }
+      if (res.headers.location) out.location = toPrefixed(res.headers.location);
+      const setCookie = res.headers['set-cookie'];
+      if (setCookie?.length) out['set-cookie'] = setCookie.map(rewriteSetCookie);
+      const isHtml = String(res.headers['content-type'] ?? '').includes('text/html');
+      if (!isHtml) {
+        reply.raw.writeHead(res.statusCode ?? 502, out);
+        res.pipe(reply.raw);
+        res.on('error', () => reply.raw.destroy());
+        return;
+      }
+      const chunks: Buffer[] = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('error', () => reply.raw.destroy());
+      res.on('end', () => {
+        const body = Buffer.from(rewriteHtml(Buffer.concat(chunks).toString('utf8')));
+        out['content-length'] = String(body.length);
+        out['cache-control'] = 'no-cache';
+        reply.raw.writeHead(res.statusCode ?? 502, out);
+        reply.raw.end(body);
+      });
+    });
+    upstream.on('timeout', () => upstream.destroy(new Error('timeout')));
+    upstream.on('error', () => {
+      if (!reply.raw.headersSent) reply.raw.writeHead(502, { 'content-type': 'text/plain' }).end('Krillion is not reachable right now.');
+      else reply.raw.destroy();
+    });
+    reply.raw.on('close', () => upstream.destroy());
+    if (req.method === 'GET' || req.method === 'HEAD') upstream.end();
+    else req.raw.pipe(upstream);
+    return reply;
+  });
+}
