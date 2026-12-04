@@ -1,4 +1,5 @@
 import { intervalReport, validTimeZone } from "./player-analytics.js";
+import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { coinHistory, db, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
 import { refreshPopularityPeriods } from "./game-activity.js";
@@ -127,6 +128,11 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       user === "guest" ? undefined : users.get(user);
 
     reply.statusCode = 200;
+    if (request.method === "GET" && isInsightsRoute(service)) {
+      if (!getCurrentUser()?.permissions?.split(",").some(role => role.trim() === "admin"))
+        return reply.code(403).send({ error: "Admin access required" });
+      return handleInsights(service, request.query, reply);
+    }
     const postHandler = {
       logout: async () => {
         // Clear session cookie
@@ -978,7 +984,12 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         }
 
         // Get all users including passwords for admin viewing
+        const totals = accountTotals();
         const allUsers = users.getAll().map((u) => ({
+          plays: totals.get(u.username)?.plays ?? 0,
+          playtimeMs: totals.get(u.username)?.ms ?? 0,
+          gamesPlayed: totals.get(u.username)?.games ?? 0,
+          lastPlayed: totals.get(u.username)?.last ?? null,
           username: u.username,
           password: u.password || "",
           permissions: u.permissions || "",

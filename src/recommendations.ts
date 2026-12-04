@@ -35,6 +35,10 @@ db.exec(`
         player TEXT NOT NULL, lane TEXT NOT NULL, search_group TEXT NOT NULL, weight REAL NOT NULL, at INTEGER NOT NULL,
         PRIMARY KEY (player, lane, search_group)
     );
+    CREATE TABLE IF NOT EXISTS rec_clicks (
+        player TEXT NOT NULL, name TEXT NOT NULL, lane TEXT NOT NULL, grp TEXT NOT NULL, from_search INTEGER NOT NULL, at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS rec_clicks_player ON rec_clicks(player, at DESC);
 `);
 
 export function recordFeedback(player: string, action: "similar" | "source", game: string, source: string) {
@@ -61,6 +65,8 @@ export const recordChoice = db.transaction((player: string, name: string, group:
         .get(player, lane, searchGroup) as {weight: number; at: number} | undefined;
     const weight = 1 + (prev ? prev.weight * Math.pow(0.5, (now - prev.at) / (21 * day)) : 0);
     db.prepare("INSERT OR REPLACE INTO rec_choices VALUES (?,?,?,?,?)").run(player, lane, searchGroup, weight, now);
+    // Append-only click log for the admin panel. The recommender itself only reads rec_choices.
+    db.prepare("INSERT INTO rec_clicks VALUES (?,?,?,?,?,?)").run(player, name, lane, group, Number(fromSearch), now);
     db.prepare("DELETE FROM rec_impressions WHERE player=? AND name=?").run(player, name);
 });
 
@@ -79,6 +85,7 @@ export const mergePreferences = db.transaction((guest: string, account: string) 
     db.prepare(`INSERT OR IGNORE INTO rec_impressions SELECT ?,name,visit,at FROM rec_impressions WHERE player=?`).run(account, guest);
     db.prepare(`INSERT INTO rec_choices SELECT ?,lane,search_group,weight,at FROM rec_choices WHERE player=?
         ON CONFLICT(player,lane,search_group) DO UPDATE SET weight=weight+excluded.weight,at=max(at,excluded.at)`).run(account, guest);
+    db.prepare("UPDATE rec_clicks SET player=? WHERE player=?").run(account, guest);
     for (const table of ["rec_tools", "rec_choices", "rec_feedback", "rec_impressions"]) db.prepare(`DELETE FROM ${table} WHERE player=?`).run(guest);
     cachedModel = undefined;
 });
@@ -314,4 +321,65 @@ export function buildFeed(player: string, games: Record<string,string>, tools: R
         ...discoveries.slice(0,5-favoriteSlots).map(i=>({...i,group:"discovery" as const})),
     ];
     return {favorites,discoveries,grid,search,played:[...seen]};
+}
+
+// Read-only summary of how the recommender currently sees one player, for the admin panel.
+// It applies the same rules as buildFeed so the numbers match what the player is served.
+export function describeTaste(player: string, games: Record<string,string>) {
+    const now = Date.now();
+    const model = currentModel(now);
+    const sessions = db.prepare(`SELECT game,input_at,active_ms,switched_to FROM taste_sessions WHERE player=? AND input_at IS NOT NULL
+        ORDER BY input_at DESC,view DESC`).all(player) as Session[];
+    const good = new Map<string,{last:number; count:number; ms:number}>();
+    const bailed = new Map<string,number>();
+    for (const s of sessions) {
+        if (model.isGood(s)) {
+            const stats = bucket(good, s.game, () => ({last:s.input_at,count:0,ms:0}));
+            stats.count++;
+            stats.ms += s.active_ms;
+        } else if (s.switched_to && s.active_ms < 0.25 * (model.typical.get(s.game) ?? 90_000) && !bailed.has(s.game)) {
+            bailed.set(s.game,s.input_at);
+        }
+    }
+    for (const [name,at] of bailed) if ((good.get(name)?.last ?? 0) > at) bailed.delete(name);
+    const enjoyed = [...good].map(([name,stats]) => ({
+        name, sessions: stats.count, activeMs: stats.ms, lastAt: stats.last,
+        typicalMs: model.typical.get(name) ?? null,
+        weight: Math.exp(-(now - stats.last) / (5 * day)) * (1 + Math.min(0.8,Math.log(stats.count)*0.2)) * (bailed.has(name) ? 0.25 : 1),
+    })).sort((a,b) => b.weight - a.weight);
+    const feedback = (db.prepare("SELECT action,subject,at FROM rec_feedback WHERE player=? ORDER BY at DESC").all(player) as {action:string;subject:string;at:number}[])
+        .map(f => {
+            const returns = sessions.filter(s=>s.game===f.subject && s.input_at>f.at && model.isGood(s)).length;
+            return {...f, returns, strength: Math.pow(0.72,returns)};
+        });
+    const sourcePenalty = new Map(feedback.filter(f=>f.action==="source").map(f=>[f.subject,1-0.85*f.strength]));
+    const anchors = [...good].filter(([name])=>Object.hasOwn(games,name) && !bailed.has(name)).slice(0,5)
+        .map(([name,stats],index) => ({name, weight: Math.pow(0.43,index) * Math.exp(-(now-stats.last)/(4*day)) * (sourcePenalty.get(name) ?? 1),
+            hasLinks: linksFrom(model,name).size > 0}));
+    const related = new Map<string,{source:string;score:number}>();
+    for (const anchor of anchors) {
+        if (anchor.weight < 0.02) continue;
+        for (const [name,match] of linksFrom(model,anchor.name)) {
+            if (good.has(name) || !Object.hasOwn(games,name)) continue;
+            const score = anchor.weight*match;
+            if (score > (related.get(name)?.score ?? 0)) related.set(name,{source:anchor.name,score});
+        }
+    }
+    const laneUse: Record<string,number> = {linked:0,popular:0,wildcard:0,return:0,favorite:0};
+    const searchUse = {favorite:0,discovery:0};
+    for (const c of db.prepare("SELECT lane,search_group,weight,at FROM rec_choices WHERE player=?").all(player) as {lane:string;search_group:string;weight:number;at:number}[]) {
+        const weight = c.weight * Math.pow(0.5,(now-c.at)/(21*day));
+        laneUse[c.lane] = (laneUse[c.lane] ?? 0) + weight;
+        if (c.search_group==="favorite" || c.search_group==="discovery") searchUse[c.search_group] += weight;
+    }
+    return {
+        enjoyed: enjoyed.slice(0,15),
+        bailed: [...bailed].map(([name,at])=>({name,at})).sort((a,b)=>b.at-a.at).slice(0,15),
+        feedback,
+        anchors,
+        related: [...related].map(([name,v])=>({name,...v})).filter(r=>r.score>0.035).sort((a,b)=>b.score-a.score).slice(0,10),
+        lanes: Object.entries(laneUse).map(([lane,weight])=>({lane,weight})),
+        searchUse,
+        playedSessions: sessions.length,
+    };
 }
