@@ -280,6 +280,7 @@ function openEditUserModal(username) {
     document.getElementById('edit-username-display').textContent = username;
     document.getElementById('edit-permissions').value = user.permissions.includes('admin') ? 'admin' : '';
     document.getElementById('edit-password').value = '';
+    document.getElementById('edit-email').value = user.email || '';
     document.getElementById('current-coins-display').textContent = user.coins;
 
     openModal('edit-user-modal');
@@ -289,8 +290,24 @@ async function updateUser() {
     const username = document.getElementById('edit-username').value;
     const permissions = document.getElementById('edit-permissions').value;
     const newPassword = document.getElementById('edit-password').value;
+    const email = document.getElementById('edit-email').value.trim();
+    const oldEmail = allUsers.find(u => u.username === username)?.email || '';
 
     try {
+        // Save the email first so a taken or malformed address stops the save with a clear reason.
+        if (email !== oldEmail) {
+            const emailResponse = await fetch('/api/admin-update-email', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, email })
+            });
+            if (!emailResponse.ok) {
+                const { error } = await emailResponse.json().catch(() => ({}));
+                showError(error || 'Failed to update email');
+                return;
+            }
+        }
+
         // Update permissions
         await fetch('/api/admin-update-permissions', {
             method: 'POST',

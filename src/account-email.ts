@@ -31,6 +31,20 @@ export async function sendSignupCode(settings: MailSettings, recipient: string, 
       "The code works for 15 minutes. If you didn't sign up, you can ignore this email." });
 }
 
+export async function sendEmailChangeCode(settings: MailSettings, recipient: string, username: string, code: string) {
+  const subject = code + " is your WebGFA email change code";
+  await getTransport().sendMail({ from: settings.email, to: { name: "", address: recipient }, subject,
+    text: "Enter " + code + " to make this the email for the WebGFA account " + username + ".\n\n" +
+      "The code works for 15 minutes. If you didn't ask for this, you can ignore this email." });
+}
+
+export async function sendEmailChangedNotice(settings: MailSettings, recipient: string, username: string, newEmail: string) {
+  await getTransport().sendMail({ from: settings.email, to: { name: "", address: recipient },
+    subject: "Your WebGFA email was changed",
+    text: "The email for the WebGFA account " + username + " was changed to " + newEmail + ".\n\n" +
+      "If you didn't do this, contact the site owner." });
+}
+
 export async function sendAccountLink(settings: MailSettings, recipient: string, username: string, purpose: "create" | "reset", token: string) {
   const transport = getTransport();
   const link = new URL("/account/" + purpose + "/", settings.url);

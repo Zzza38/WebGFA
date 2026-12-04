@@ -29,7 +29,7 @@
     <main class="wg-shell wg-page">
         <div class="wg-heading wg-rise">
             <h1 class="wg-title">Account manager</h1>
-            <p class="wg-lede">Make an account or reset your password. Both steps finish from a link in your email.</p>
+            <p class="wg-lede">Make an account, reset your password or change your email.</p>
         </div>
 
         <div id="container" class="account-grid">
@@ -40,6 +40,31 @@
                     <p>Click anywhere to close</p>
                 </div>
             </div>
+            <section id="changeEmail" class="accountBox wg-panel wg-rise" style="--i: 1" hidden>
+                <span class="wg-panel__tag">Email</span>
+                <h2>Change Email</h2>
+                <p>Your email is <strong id="currentEmail">not set</strong>. We send a code to the new address to make sure it's yours.</p>
+                <form id="emailChangeForm">
+                    <div class="wg-field">
+                        <label for="newEmail">New email</label>
+                        <input id="newEmail" type="email" autocomplete="email" maxlength="254" placeholder="you@yourschool.org">
+                    </div>
+                    <div class="wg-actions">
+                        <button class="wg-btn" type="submit">Send code</button>
+                    </div>
+                </form>
+                <form id="emailCodeForm" hidden>
+                    <div class="wg-field">
+                        <label for="emailCode">Code from the new email</label>
+                        <input id="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+                    </div>
+                    <div class="wg-actions">
+                        <button class="wg-btn" type="submit">Confirm</button>
+                        <button class="wg-btn wg-btn--ghost" type="button" id="emailCodeCancel">Cancel</button>
+                    </div>
+                </form>
+                <p class="alertText" id="emailAlert" role="alert"></p>
+            </section>
             <section id="create" class="accountBox wg-panel wg-rise" style="--i: 1">
                 <span class="wg-panel__tag">New</span>
                 <h2>Account Creation</h2>
