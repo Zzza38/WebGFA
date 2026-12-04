@@ -155,7 +155,17 @@
         applyCustomization, filterSafe, filterDisplayText, displayWords: { site: "WеbGFА", game: "Gаmе", games: "Gаmеs" },
         formatPlaytime, inFrame: root.classList.contains("in-frame")
     });
-    // The guest sign-up nudge is injected by the server (src/server.ts extraTags) so it gets its own ?v= stamp.
+    // The guest sign-up nudge and the Friends drawer are injected by the server (src/server.ts extraTags)
+    // so each gets its own ?v= stamp. Messages is a separate app the server doesn't render, so load Friends here.
+    const version = document.currentScript?.src ? new URL(document.currentScript.src).searchParams.get("v") : null;
+    const loadFriends = () => {
+        if (!document.querySelector("[data-friends-drawer]") || window.WebGFA.friends) return;
+        const friends = document.createElement("script");
+        friends.src = "/assets/js/friends.js" + (version ? "?v=" + version : "");
+        document.body.append(friends);
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadFriends, { once: true });
+    else loadFriends();
 })();
 
 

@@ -68,8 +68,11 @@ export function WebGfaChat({ initial, initialQuery, renderedAt }: {
     window.addEventListener('popstate', pop);
     window.addEventListener('pageshow', restored);
     document.addEventListener('visibilitychange', visibility);
+    // The site-wide Friends drawer changed a friendship, so the People badge may be out of date.
+    window.addEventListener('webgfa:friends-changed', visibility);
     navigator.serviceWorker?.addEventListener('message', activity);
     return () => {
+      window.removeEventListener('webgfa:friends-changed', visibility);
       ++latestRequest.current;
       window.clearInterval(timer);
       window.removeEventListener('online', connection);

@@ -319,4 +319,8 @@ window.addEventListener("storage", event => {
 updateTabAppearance();
 window.onbeforeunload = () => "";
 
-
+// Friends button, drawer and friend request toasts, so they stay reachable while playing.
+const friendsScript = document.createElement("script");
+friendsScript.src = document.documentElement.dataset.friendsSrc
+    || new URL("/assets/js/friends.js" + new URL(import.meta.url).search, import.meta.url).href;
+document.body.append(friendsScript);
