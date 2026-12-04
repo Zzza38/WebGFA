@@ -1,0 +1,36 @@
+{
+  "entries": 244,
+  "headerNames": [
+    "accept",
+    "accept-encoding",
+    "accept-language",
+    "cache-control",
+    "connection",
+    "content-type",
+    "cookie",
+    "host",
+    "if-modified-since",
+    "if-none-match",
+    "origin",
+    "pragma",
+    "referer",
+    "sec-websocket-extensions",
+    "sec-websocket-key",
+    "sec-websocket-version",
+    "traceparent",
+    "upgrade",
+    "user-agent",
+    "x-csrf-token"
+  ],
+  "cookieNames": [
+    "GuestData",
+    "RBXEventTrackerV2",
+    "RBXRoute_sp",
+    "rbx-ip2"
+  ],
+  "uidHeader": false,
+  "uidCookie": false,
+  "forwardedHeader": false,
+  "csrfHeader": true,
+  "securityCookiePresent": false
+}

@@ -14,7 +14,7 @@
       padding: 24px 16px;
     }
     .roblox-card {
-      width: min(560px, 100%);
+      width: min(760px, 100%);
       padding: 0 0 22px;
       overflow: hidden;
     }
@@ -30,6 +30,19 @@
     .roblox-card li + li { margin-top: 6px; }
     .roblox-card .note { margin: 14px 0 0; color: var(--ink-3); font-size: 13px; }
     .roblox-card .wg-btn { width: 100%; min-height: 46px; font-size: 15px; }
+    .roblox-actions { display: grid; gap: 10px; }
+    .roblox-proxy { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 18px; }
+    .roblox-proxy h2 { margin: 0 0 6px; font-size: 20px; }
+    .roblox-proxy p { margin: 0 0 12px; color: var(--ink-2); }
+    .roblox-proxy-frame {
+      display: block;
+      width: 100%;
+      min-height: 72dvh;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #000;
+    }
+    .roblox-proxy[hidden] { display: none; }
   </style>
 </head>
 <body>
@@ -45,10 +58,44 @@
           <li>Log in to your Roblox account.</li>
           <li>Pick a game and press <strong>Play in browser</strong>.</li>
         </ol>
-        <a class="wg-btn" id="open-roblox" href="https://www.roblox.com/home" target="_blank" rel="noopener">Open Roblox</a>
-        <p class="note">Web Play is a beta that works in Google Chrome on Windows, Mac and Android, and is rolling out to accounts gradually. If you don't see "Play in browser" yet, it hasn't reached your account. Roblox doesn't allow being shown inside other sites, so it opens in its own tab, outside the about:blank cloak.</p>
+        <div class="roblox-actions">
+          <a class="wg-btn" id="open-roblox" href="https://www.roblox.com/home" target="_blank" rel="noopener">Open Roblox</a>
+          <button class="wg-btn" id="open-roblox-proxy" type="button" hidden>Play through WebGFA (test)</button>
+        </div>
+        <p class="note">Web Play is a beta that works in Google Chrome on Windows, Mac and Android, and is rolling out to accounts gradually. If you don't see "Play in browser" yet, it hasn't reached your account.</p>
+        <section class="roblox-proxy" id="roblox-proxy" aria-labelledby="roblox-proxy-title" hidden>
+          <h2 id="roblox-proxy-title">WebGFA proxy test</h2>
+          <p id="roblox-proxy-status">Loading Roblox through WebGFA.</p>
+          <iframe class="roblox-proxy-frame" id="roblox-proxy-frame" title="Roblox Web Play through WebGFA" allow="clipboard-read; clipboard-write; fullscreen; gamepad; pointer-lock; autoplay"></iframe>
+        </section>
       </div>
     </section>
   </main>
+  <script>
+    (() => {
+      const button = document.getElementById('open-roblox-proxy');
+      const panel = document.getElementById('roblox-proxy');
+      const frame = document.getElementById('roblox-proxy-frame');
+      const status = document.getElementById('roblox-proxy-status');
+      const showAdminTools = async () => {
+        const current = await fetch('/api/get-user', { credentials: 'same-origin' });
+        if (!current.ok) return;
+        const { user } = await current.json();
+        if (!user || user === 'guest') return;
+        const details = await fetch('/api/admin-get-user-details?username=' + encodeURIComponent(user), { credentials: 'same-origin' });
+        if (!details.ok) return;
+        const account = await details.json();
+        if (!String(account.permissions || '').split(',').some(role => role.trim() === 'admin')) return;
+        button.hidden = false;
+      };
+      button.addEventListener('click', () => {
+        panel.hidden = false;
+        frame.src = '/games/roblox/play/www.roblox.com/';
+        status.textContent = 'Roblox is loading through WebGFA.';
+        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      showAdminTools().catch(() => {});
+    })();
+  </script>
 </body>
 </html>
