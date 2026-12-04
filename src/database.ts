@@ -132,6 +132,7 @@ const statements = {
     updateCoins: db.prepare('UPDATE users SET coins = ? WHERE username = ?'),
     updateCreationId: db.prepare('UPDATE users SET creation_id = ? WHERE username = ?'),
     updateResetId: db.prepare('UPDATE users SET reset_id = ? WHERE username = ?'),
+    updateEmail: db.prepare('UPDATE users SET email = ? WHERE username = ?'),
     sessionExists: db.prepare('SELECT 1 FROM users WHERE session_id = ?'),
 
     // Coin History
@@ -259,6 +260,7 @@ export const users = {
     setCoins: (username: string, coins: number) => statements.updateCoins.run(coins, username),
     setCreationId: (username: string, creationId: string | null) => statements.updateCreationId.run(creationId, username),
     setResetId: (username: string, resetId: string | null) => statements.updateResetId.run(resetId, username),
+    setEmail: (username: string, email: string | null) => statements.updateEmail.run(email, username),
 };
 
 export const coinHistory = {

@@ -7,6 +7,10 @@
     align-items: start;
 }
 
+.account-grid [hidden] {
+    display: none !important;
+}
+
 .account-grid .wg-panel + .wg-panel {
     margin-top: 0;
 }

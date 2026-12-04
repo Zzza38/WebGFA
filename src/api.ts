@@ -4,7 +4,7 @@ import { coinHistory, db, DbUser, gamePopularity, messages, metadata, users } fr
 import { refreshPopularityPeriods } from "./game-activity.js";
 
 import { createHash, randomInt, randomUUID } from "node:crypto";
-import { emailAvailable, sendAccountLink, sendSignupCode } from "./account-email.js";
+import { emailAvailable, sendAccountLink, sendEmailChangeCode, sendEmailChangedNotice, sendSignupCode } from "./account-email.js";
 import path from "path";
 import fs from "fs";
 
@@ -72,6 +72,21 @@ function allowSignupSend(limits: [key: string, max: number][]) {
   if (limits.some(([, max], i) => recent[i].length >= max)) return false;
   limits.forEach(([key], i) => signupSends.set(key, [...recent[i], now]));
   return true;
+}
+
+// Email changes wait on a code sent to the new address. They only live in memory, so a
+// restart just means asking for a new code.
+const pendingEmailChanges = new Map<string, { email: string; code: string; expires: number; tries: number }>();
+
+// An email is free if nobody has it, or only an expired popup signup was holding it.
+function emailTakenBy(email: string, now = Date.now()) {
+  const holder = users.getByEmail(email);
+  const pending = pendingSignup(holder);
+  if (holder && pending && pending.expires < now) {
+    users.delete(holder.username);
+    return undefined;
+  }
+  return holder;
 }
 
 interface ResetPasswordRequest {
@@ -388,6 +403,86 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
             secure: true,
           });
         return reply.code(200).send("Account Created!");
+      },
+      "request-email-change": async () => {
+        const settings = webgfaConfig.features.login;
+        if (!emailAvailable(settings)) return reply.code(503).send("Account email is unavailable.");
+        const account = getCurrentUser();
+        if (!account) return reply.code(403).send("Log in to change your email.");
+        const { email } = (request.body ?? {}) as Record<string, unknown>;
+        if (typeof email !== "string" || email.length > 254 || !emailPattern.test(email.trim())) {
+          return reply.code(400).send("That email doesn't look right.");
+        }
+        const newEmail = email.trim();
+        if (account.email?.toLowerCase() === newEmail.toLowerCase()) return reply.code(400).send("That's already your email.");
+        const holder = emailTakenBy(newEmail);
+        if (holder && holder.username !== account.username) return reply.code(409).send("Another account already uses that email.");
+
+        const ip = String(request.headers["cf-connecting-ip"] ?? request.ip);
+        if (!allowSignupSend([["ip:" + ip, 30], ["email:" + newEmail.toLowerCase(), 5], ["user:" + account.username, 5]])) {
+          return reply.code(429).send("That's a lot of codes. Wait a few minutes and try again.");
+        }
+        const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+        try {
+          await sendEmailChangeCode(settings, newEmail, account.username, code);
+        } catch {
+          return reply.code(503).send("The code email couldn't be sent. Try again in a bit.");
+        }
+        pendingEmailChanges.set(account.username, { email: newEmail, code, expires: Date.now() + signupCodeLifetime, tries: 0 });
+        return reply.send({ sent: true });
+      },
+      "confirm-email-change": async () => {
+        const account = getCurrentUser();
+        if (!account) return reply.code(403).send("Log in to change your email.");
+        const { code } = (request.body ?? {}) as Record<string, unknown>;
+        const pending = pendingEmailChanges.get(account.username);
+        if (!pending || pending.expires < Date.now()) {
+          pendingEmailChanges.delete(account.username);
+          return reply.code(410).send("That code expired. Send a new one.");
+        }
+        if (typeof code !== "string" || code.replace(/\s/g, "") !== pending.code) {
+          pending.tries += 1;
+          if (pending.tries >= signupMaxTries) {
+            pendingEmailChanges.delete(account.username);
+            return reply.code(429).send("Too many wrong codes. Send a new one.");
+          }
+          const left = signupMaxTries - pending.tries;
+          return reply.code(400).send(`Wrong code. ${left} ${left === 1 ? "try" : "tries"} left.`);
+        }
+        const holder = emailTakenBy(pending.email);
+        if (holder && holder.username !== account.username) {
+          pendingEmailChanges.delete(account.username);
+          return reply.code(409).send("Another account took that email in the meantime.");
+        }
+        pendingEmailChanges.delete(account.username);
+        users.setEmail(account.username, pending.email);
+        // Tell the old address, in case someone else made the change.
+        if (account.email && emailPattern.test(account.email)) {
+          sendEmailChangedNotice(webgfaConfig.features.login, account.email, account.username, pending.email)
+            .catch(error => request.log.warn({ err: error }, "Email change notice failed"));
+        }
+        return reply.send({ email: pending.email });
+      },
+      "admin-update-email": async () => {
+        const currentUser = getCurrentUser();
+        if (!currentUser?.permissions?.includes("admin")) {
+          return reply.code(403).send({ error: "Admin access required" });
+        }
+        const { username: targetUser, email } = (request.body ?? {}) as Record<string, unknown>;
+        if (typeof targetUser !== "string" || !users.exists(targetUser)) {
+          return reply.code(404).send({ error: "User not found" });
+        }
+        if (typeof email !== "string" || email.length > 254 || (email.trim() && !emailPattern.test(email.trim()))) {
+          return reply.code(400).send({ error: "That email doesn't look right." });
+        }
+        const newEmail = email.trim() || null;
+        const holder = newEmail ? emailTakenBy(newEmail) : undefined;
+        if (holder && holder.username !== targetUser) {
+          return reply.code(409).send({ error: `${holder.username} already uses that email.` });
+        }
+        users.setEmail(targetUser, newEmail);
+        pendingEmailChanges.delete(targetUser);
+        return reply.send({ success: true, email: newEmail });
       },
       "request-password-reset": async () => {
         const settings = webgfaConfig.features.login;
@@ -807,6 +902,11 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       },
       "get-user": async () => {
         reply.send({ user });
+      },
+      "get-email": async () => {
+        const account = getCurrentUser();
+        if (!account) return reply.code(403).send({ error: "Log in to see your email." });
+        reply.header("Cache-Control", "private, no-store").send({ email: account.email || null });
       },
       "get-save": async () => {
         if (user === "guest")
