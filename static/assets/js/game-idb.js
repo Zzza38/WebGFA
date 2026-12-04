@@ -81,7 +81,7 @@ async function encodeValue(value) {
     return { root, nodes };
 }
 
-function decodeValue(input) {
+export function decodeValue(input) {
     if (!input || !Array.isArray(input.nodes) || !Object.hasOwn(input, "root")) throw invalidBackup();
     const values = new Map();
 
@@ -372,6 +372,31 @@ export async function restoreGameDatabases(input) {
             const detail = error.message || "The IndexedDB transaction failed.";
             const progress = completed.length ? " Other game databases were already restored." : "";
             throw new Error(`Couldn’t restore game database "${database.name}". ${detail}${progress}`, { cause: error });
+        }
+    }
+}
+
+
+// Deletes the given records (same shape as a capture) without touching anything else.
+// Databases that don't exist are skipped instead of being created.
+export async function deleteGameRecords(input) {
+    const existing = new Set((await indexedDB.databases()).map(entry => entry.name));
+    for (const database of readGameDatabases(input)) {
+        if (!existing.has(database.name)) continue;
+        const handle = await openDatabase(database.name);
+        try {
+            const storeNames = database.stores.map(store => store.name).filter(name => handle.objectStoreNames.contains(name));
+            if (!storeNames.length) continue;
+            const transaction = handle.transaction(storeNames, "readwrite");
+            const done = transactionDone(transaction);
+            for (const store of database.stores) {
+                if (!storeNames.includes(store.name)) continue;
+                const target = transaction.objectStore(store.name);
+                for (const record of store.records) target.delete(decodeValue(record.key));
+            }
+            await done;
+        } finally {
+            handle.close();
         }
     }
 }

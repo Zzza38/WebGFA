@@ -25,40 +25,82 @@
     </div>
   </header>
 
-  <main class="wg-shell wg-page wg-page--narrow" id="backup-manager">
+  <main class="wg-shell wg-page" id="save-manager">
     <div class="wg-heading wg-rise">
       <h1 class="wg-title">Save Data Manager</h1>
-      <p>Move your game progress between browsers with an account backup.</p>
+      <p>Every game you've played, its save on this device and in your account, and snapshots you can roll back to.</p>
     </div>
 
-    <div class="backup-grid wg-rise" style="--i: 1">
-      <section class="wg-panel backup-card">
-        <h2>This browser</h2>
-        <p class="backup-value" id="local-summary">Checking this browser…</p>
-        <p class="backup-detail">Copy the saves on this device to your account.</p>
-        <button id="back-up" class="wg-btn" type="button" disabled>Back up now</button>
-      </section>
-      <section class="wg-panel backup-card">
-        <h2>Account backup</h2>
-        <p class="backup-value" id="backup-summary">Checking for a backup…</p>
-        <p class="backup-detail" id="backup-detail">A backup can replace matching saves in this browser.</p>
-        <button id="restore" class="wg-btn wg-btn--ghost" type="button" disabled>Restore backup</button>
-      </section>
-    </div>
+    <section class="sm-where wg-rise" style="--i: 1" aria-label="Where your saves are">
+      <div class="wg-panel sm-where__card">
+        <h2>This device</h2>
+        <p id="device-label">Checking…</p>
+        <p class="sm-muted" id="device-detail"></p>
+      </div>
+      <div class="wg-panel sm-where__card">
+        <h2>Your account</h2>
+        <p id="account-label">Checking…</p>
+        <div class="sm-meter" id="account-meter" hidden><span></span></div>
+        <p class="sm-muted" id="account-detail"></p>
+        <a id="login-link" class="wg-btn wg-btn--sm" href="/login/" hidden>Log in</a>
+      </div>
+    </section>
 
-    <div class="backup-feedback">
-      <p id="backup-status" role="status"></p>
-      <a id="backup-login" class="wg-btn" href="/login/" hidden>Log in</a>
-      <button id="backup-retry" class="wg-btn wg-btn--ghost" type="button" hidden>Try again</button>
-    </div>
+    <section class="sm-toolbar wg-rise" style="--i: 2" aria-label="Find and act on games">
+      <div class="sm-search">
+        <input id="search" class="wg-input" type="search" placeholder="Search your games" aria-label="Search your games" autocomplete="off">
+        <select id="filter" class="wg-input" aria-label="Show">
+          <option value="all">All games</option>
+          <option value="attention">Needs a decision</option>
+          <option value="device">Only on this device</option>
+          <option value="account">Only in my account</option>
+          <option value="states">Has save states</option>
+        </select>
+      </div>
+      <div class="sm-bulk">
+        <label class="sm-check"><input type="checkbox" id="select-all"> <span id="select-label">Select all</span></label>
+        <div class="sm-bulk__actions" id="bulk-actions">
+          <button class="wg-btn wg-btn--sm" data-bulk="upload" type="button">Upload to account</button>
+          <button class="wg-btn wg-btn--sm wg-btn--ghost" data-bulk="download" type="button">Download to this device</button>
+          <button class="wg-btn wg-btn--sm wg-btn--ghost" data-bulk="export" type="button">Export as a file</button>
+          <button class="wg-btn wg-btn--sm wg-btn--ghost" data-bulk="delete-device" type="button">Delete from this device</button>
+          <button class="wg-btn wg-btn--sm wg-btn--ghost" data-bulk="delete-account" type="button">Delete from account</button>
+        </div>
+        <button class="wg-btn wg-btn--sm wg-btn--ghost sm-import" id="import-button" type="button">Import from a file</button>
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
+      </div>
+    </section>
 
-    <dialog id="backup-confirmation" class="wg-panel backup-dialog" aria-labelledby="confirmation-title">
+    <p id="status" class="sm-status" role="status"></p>
+
+    <section class="sm-grid" id="games" aria-label="Your games" aria-busy="true"></section>
+    <p class="sm-empty" id="empty" hidden></p>
+
+    <dialog id="details" class="wg-panel sm-dialog sm-details" aria-labelledby="details-title"></dialog>
+
+    <dialog id="confirm" class="wg-panel sm-dialog sm-confirm" aria-labelledby="confirm-title">
       <form method="dialog">
-        <h2 id="confirmation-title"></h2>
-        <p id="confirmation-detail"></p>
-        <div class="dialog-actions">
-          <button class="wg-btn wg-btn--ghost" value="cancel" autofocus>Cancel</button>
-          <button class="wg-btn" id="confirmation-action" value="confirm">Continue</button>
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-detail"></p>
+        <div class="wg-field" id="confirm-field" hidden>
+          <label for="confirm-input" id="confirm-input-label">Name</label>
+          <input id="confirm-input" maxlength="80" autocomplete="off">
+        </div>
+        <div class="sm-dialog__actions">
+          <button class="wg-btn wg-btn--ghost" value="cancel" formnovalidate>Cancel</button>
+          <button class="wg-btn" id="confirm-action" value="confirm">Continue</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="import" class="wg-panel sm-dialog" aria-labelledby="import-title">
+      <form method="dialog">
+        <h2 id="import-title">Load saves from this file?</h2>
+        <p class="sm-muted" id="import-detail"></p>
+        <ul class="sm-picklist" id="import-list"></ul>
+        <div class="sm-dialog__actions">
+          <button class="wg-btn wg-btn--ghost" value="cancel">Cancel</button>
+          <button class="wg-btn" value="confirm">Load checked games</button>
         </div>
       </form>
     </dialog>

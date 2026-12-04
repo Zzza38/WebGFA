@@ -29,6 +29,7 @@ import { handleRecommendations } from "./recommendation-api.js";
 // API
 import { handleApiRequest } from "./api.js";
 import { registerChat } from "./chat.js";
+import { registerSaves } from "./saves.js";
 
 // Dotenv
 import { config } from "dotenv";
@@ -86,7 +87,7 @@ const HTTP_PORT: number = Number(
 const extraTags = [
   // autoload scripts for cloaking, saving, and particles
   "<script src='/assets/js/about-blank.js' type='module'></script>",
-  "<script src='/assets/js/autoSave.js' type='module'></script>",
+  "<script src='/assets/js/save-sync.js' type='module'></script>",
   "<script src='/assets/js/particles.js'></script>",
 
   // client config
@@ -254,6 +255,7 @@ fastify.addHook("onRequest", async request => {
   }
 });
 registerChat(fastify, path.resolve(__dirname, ".."));
+registerSaves(fastify);
 
 // Post Requests
 fastify.post("/webhook/github", handleGitHubWebhook);
@@ -587,6 +589,14 @@ function stampedAsset(urlPath: string) {
   }
 }
 
+// Save sync is split into ES modules that import each other by plain URL. Browsers apply an
+// import map to those imports, so each one loads under its own modification-time stamp.
+const saveModules = ["save-sync.js", "save-engine.js", "save-units.js", "game-idb.js"].map(name => "/assets/js/" + name);
+function saveImportMap() {
+  const imports = Object.fromEntries(saveModules.map(url => [url, stampedAsset(url)]));
+  return `<script type="importmap" data-webgfa-saves>${JSON.stringify({ imports })}</script>`;
+}
+
 function versionAssets(html: string, pagePath: string, staticDir: string): string {
   return html.replace(assetRef, (match, before: string, ref: string, after: string) => {
     if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(ref)) return match;
@@ -652,9 +662,14 @@ function serveHtmlFile(
     filteredTags.unshift(`<script src="${stampedAsset("/assets/js/panic-key.js")}"></script>`);
 
     const game = normalizedPath.startsWith("/games/") && lookupGame(request.url);
+    // The save modules import each other; this map gives those imports stamped URLs too.
+    // It goes first so it is in place before any module script starts loading.
+    if (!imported || game) filteredTags.unshift(saveImportMap());
     if (game) {
       try {
         const view = recordGameView(player, ...game);
+        // Tells save-sync.js which game owns the saves this page writes.
+        filteredTags.push(`<script type="module" src="${stampedAsset("/assets/js/save-sync.js")}" data-save-game="${encodeURIComponent(game[0])}"></script>`);
         filteredTags.push(`<script type="module" src="${stampedAsset("/assets/js/game-activity.js")}" data-game="${encodeURIComponent(game[0])}" data-view="${view}"></script>`);
         reply.header("Cache-Control", "private, no-store");
       } catch (error) {

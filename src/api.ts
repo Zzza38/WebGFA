@@ -14,6 +14,7 @@ const webgfaConfig = (
 ).default;
 import games from "./catalog.js";
 import { allowedTools, inheritGuestTaste } from "./recommendation-api.js";
+import { importLegacyBackup, legacyAccountBackup } from "./saves.js";
 
 
 const retiredMessageRoutes = new Set([
@@ -167,6 +168,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           return reply.code(403).send("Forbidden for guests");
 
         users.setSaveData(user, dataStr);
+        importLegacyBackup(user, dataStr);
         reply.send({ success: true });
       },
       "request-account-creation": async () => {
@@ -917,15 +919,8 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       "get-save": async () => {
         if (user === "guest")
           return reply.code(403).send("Forbidden for guests");
-        const currentUser = getCurrentUser();
-        // Parse save_data from JSON string
-        let saveData = {};
-        try {
-          saveData = withoutWebGPTChats(JSON.parse(currentUser?.save_data || "{}")) ?? {};
-        } catch {
-          saveData = {};
-        }
-        reply.send({ data: saveData });
+        // Saves now live per game (src/saves.ts). Old clients get them merged into one backup.
+        reply.send({ data: legacyAccountBackup(user) });
       },
 
       getGames: async () => {

@@ -1,0 +1,694 @@
+// Per-game save tracking for this browser. Used by save-sync.js (runs on every page,
+// game, and cloak/launcher wrapper) and by the Save Data Manager.
+//
+// Everything this file remembers lives in localStorage under "webgfa.saves", inside the
+// storage area of the current site address. The main site, the Lambda address and the
+// Lambda inside the S3 launcher each have their own storage area, so each one is a
+// separate "device" here.
+import { captureGameDatabases, deleteGameRecords, restoreGameDatabases } from "./game-idb.js";
+import {
+    buildMatcher, cleanData, dataSize, describeUnit, emptyData, groupData, guessGame, hashData,
+    isEmptyData, isGameCookie, isGameStorageKey, listUnits, mergeData, omitUnits, pickUnits,
+} from "./save-units.js";
+
+export { dataSize, describeUnit, hashData, isEmptyData, listUnits };
+
+const home = new URL("/", import.meta.url);
+const STATE_KEY = "webgfa.saves";
+const UNSORTED = "";
+export { UNSORTED };
+
+// ---------- Where am I? ----------
+
+function browserName() {
+    const ua = navigator.userAgent;
+    const brands = navigator.userAgentData?.brands?.map(brand => brand.brand).join(" ") ?? "";
+    const browser = /Edg\//.test(ua) || /Edge/.test(brands) ? "Edge"
+        : /OPR\//.test(ua) || /Opera/.test(brands) ? "Opera"
+        : /Firefox\//.test(ua) ? "Firefox"
+        : /CriOS|Chrome\//.test(ua) ? "Chrome"
+        : /Safari\//.test(ua) ? "Safari" : "Browser";
+    const platform = navigator.userAgentData?.platform || ua;
+    const os = /CrOS|Chrome OS/i.test(platform) ? "Chromebook"
+        : /Android/i.test(platform) ? "Android"
+        : /iPhone|iPad|iOS/i.test(platform) ? "iPhone/iPad"
+        : /Win/i.test(platform) ? "Windows"
+        : /Mac/i.test(platform) ? "Mac"
+        : /Linux/i.test(platform) ? "Linux" : "";
+    return os ? `${browser} on ${os}` : browser;
+}
+
+function siteName() {
+    let topOrigin = null;
+    let cloaked = false;
+    try {
+        if (window.top !== window) {
+            topOrigin = window.top.location.origin;
+            cloaked = window.top.location.href === "about:blank";
+        }
+    } catch {
+        const ancestors = location.ancestorOrigins;
+        topOrigin = ancestors?.length ? ancestors[ancestors.length - 1] : "other";
+    }
+    if (topOrigin && topOrigin !== "null" && topOrigin !== location.origin) {
+        if (/amazonaws\.com|s3[.-]/i.test(topOrigin)) return "S3 launcher";
+        try { return `launcher on ${new URL(topOrigin).host}`; } catch { return "a launcher page"; }
+    }
+    const host = location.hostname;
+    const name = /\.lambda-url\.[\w-]+\.on\.aws$/i.test(host) ? "Lambda address" : location.host || "this site";
+    return cloaked ? `${name} (about:blank tab)` : name;
+}
+
+let cachedSource;
+export function currentSource() {
+    cachedSource ??= { site: siteName(), device: browserName() };
+    return cachedSource;
+}
+
+// ---------- Wording ----------
+
+export function gameLabel(game) {
+    return game === UNSORTED ? "Other saves (game not known yet)" : game.replaceAll("**", "");
+}
+
+export function timeAgo(at) {
+    if (!at) return "a while ago";
+    const seconds = Math.round((Date.now() - at) / 1000);
+    if (seconds < 45) return "just now";
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+    const days = Math.round(hours / 24);
+    if (days === 1) return "yesterday";
+    if (days < 30) return `${days} days ago`;
+    return new Date(at).toLocaleDateString();
+}
+
+// ---------- Local memory ----------
+
+function blankState() {
+    return {
+        v: 1, owners: {}, units: {}, synced: {}, linked: {}, answered: {}, log: {}, active: {},
+        baselineAt: 0, deviceId: crypto.randomUUID?.() ?? String(Math.random()).slice(2),
+    };
+}
+
+export function readState() {
+    try {
+        const value = JSON.parse(localStorage.getItem(STATE_KEY) ?? "null");
+        if (value?.v === 1) return { ...blankState(), ...value };
+    } catch { /* corrupt or blocked: start fresh */ }
+    return blankState();
+}
+
+function writeState(state) {
+    try {
+        localStorage.setItem(STATE_KEY, JSON.stringify(state));
+    } catch (error) {
+        // Full storage: drop the history log and try once more.
+        state.log = {};
+        try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch { console.warn("Couldn't save tracking info", error); }
+    }
+}
+
+// Several tabs and frames share one storage area. The lock keeps their edits from clobbering each other.
+async function withLock(task) {
+    if (navigator.locks?.request) return navigator.locks.request("webgfa-saves", task);
+    return task();
+}
+
+export async function updateState(change) {
+    return withLock(() => {
+        const state = readState();
+        const result = change(state);
+        writeState(state);
+        return result;
+    });
+}
+
+function addLog(state, game, text, at = Date.now()) {
+    const list = state.log[game] ?? [];
+    list.unshift({ at, text });
+    state.log[game] = list.slice(0, 12);
+}
+
+// ---------- Reading and writing this browser's saves ----------
+
+function readCookies() {
+    return Object.fromEntries(document.cookie.split(/;\s*/).flatMap(cookie => {
+        const at = cookie.indexOf("=");
+        return at < 1 ? [] : [[cookie.slice(0, at), cookie.slice(at + 1)]];
+    }));
+}
+
+export function captureQuick() {
+    const local = {};
+    for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (isGameStorageKey(key)) local[key] = localStorage.getItem(key);
+    }
+    const cookies = Object.fromEntries(Object.entries(readCookies()).filter(([key, value]) => isGameCookie(key, value)));
+    return { localStorage: local, cookies, databases: [] };
+}
+
+export async function captureData() {
+    const quick = captureQuick();
+    let databases = [];
+    try {
+        databases = await captureGameDatabases();
+    } catch (error) {
+        console.warn("Couldn't read game databases", error);
+    }
+    return cleanData({ ...quick, databases });
+}
+
+async function removeData(data) {
+    for (const key of Object.keys(data.localStorage)) localStorage.removeItem(key);
+    for (const key of Object.keys(data.cookies)) document.cookie = `${key}=; path=/; max-age=0`;
+    if (data.databases.length) await deleteGameRecords(data.databases);
+}
+
+async function writeData(data) {
+    const previous = [];
+    try {
+        for (const [key, value] of Object.entries(data.localStorage)) {
+            previous.push([key, localStorage.getItem(key)]);
+            localStorage.setItem(key, value);
+        }
+        if (data.databases.length) await restoreGameDatabases(data.databases);
+    } catch (error) {
+        for (const [key, value] of previous.reverse()) {
+            if (value === null) localStorage.removeItem(key);
+            else localStorage.setItem(key, value);
+        }
+        if (error?.name === "QuotaExceededError") throw new Error("This browser is out of storage space for game saves.");
+        throw error;
+    }
+    for (const [key, value] of Object.entries(data.cookies)) document.cookie = `${key}=${value}; path=/; max-age=31536000`;
+}
+
+// ---------- Catalog: names, links and artwork ----------
+
+let catalogPromise;
+export function loadCatalog() {
+    catalogPromise ??= fetch(new URL("/api/getGames", home)).then(response => response.ok ? response.json() : { base: {} })
+        .then(({ base }) => base && typeof base === "object" ? base : {}).catch(() => ({}));
+    return catalogPromise;
+}
+
+let matcherPromise;
+export function loadMatcher() {
+    matcherPromise ??= loadCatalog().then(buildMatcher);
+    return matcherPromise;
+}
+
+function normalizePath(pathname) {
+    const trimmed = pathname.replace(/\/+$/, "") || "/";
+    if (trimmed === "/") return "/index.html";
+    return /\.[a-z0-9]+$/i.test(trimmed.split("/").pop()) ? trimmed : `${trimmed}/index.html`;
+}
+
+function launchKey(url) {
+    try {
+        const parsed = new URL(url, home);
+        return normalizePath(parsed.pathname) + parsed.search;
+    } catch {
+        return null;
+    }
+}
+
+let urlIndex;
+export async function gameForUrl(url) {
+    if (!urlIndex) {
+        const catalog = await loadCatalog();
+        urlIndex = new Map();
+        for (const [name, link] of Object.entries(catalog)) {
+            const key = launchKey(link);
+            if (key && !urlIndex.has(key)) urlIndex.set(key, name);
+        }
+    }
+    return urlIndex.get(launchKey(url)) ?? null;
+}
+
+let artworkPromise;
+export function loadArtwork() {
+    artworkPromise ??= (async () => {
+        const manifests = [
+            ["/assets/json/catalog-imports.json", true],
+            ["/assets/json/game-artwork-sources.json", true],
+            ["/assets/json/game-artwork.json", false],
+        ];
+        const art = new Map();
+        const results = await Promise.allSettled(manifests.map(async ([path, records]) => {
+            const response = await fetch(new URL(path, home));
+            if (!response.ok) return [];
+            const data = await response.json();
+            return Object.entries(data ?? {}).map(([name, value]) => [name, records ? value?.image : value]);
+        }));
+        // The local screenshots come last so they win, same as the homepage.
+        for (const result of results) {
+            if (result.status !== "fulfilled") continue;
+            for (const [name, value] of result.value) {
+                if (typeof value !== "string") continue;
+                try {
+                    const url = new URL(value, home);
+                    if (url.origin === home.origin || url.protocol === "https:") art.set(name, url.href);
+                } catch { /* skip bad links */ }
+            }
+        }
+        return art;
+    })();
+    return artworkPromise;
+}
+
+// ---------- Which game owns what ----------
+
+export function ownerOf(state, matcher) {
+    return unit => {
+        const known = state.owners[unit.id];
+        if (known) return known.game;
+        return matcher ? guessGame(unit, matcher) ?? UNSORTED : UNSORTED;
+    };
+}
+
+export function howKnown(state, matcher, unit) {
+    const known = state.owners[unit.id];
+    if (known?.how === "manual") return "you picked";
+    if (known) return "seen while playing";
+    return matcher && guessGame(unit, matcher) ? "guessed from the name" : "unknown";
+}
+
+export async function groupLocal(data, state = readState()) {
+    const matcher = await loadMatcher();
+    return groupData(data, ownerOf(state, matcher));
+}
+
+// Facts about one game's copy on this device.
+export function localInfo(state, data) {
+    const units = listUnits(data);
+    let newest = null;
+    for (const unit of units) {
+        const seen = state.units[unit.id];
+        if (seen && (!newest || seen.at > newest.at)) newest = seen;
+    }
+    return {
+        hash: hashData(data), size: dataSize(data), count: units.length,
+        updatedAt: newest?.at || 0,
+        source: newest?.src ?? null,
+        from: newest?.from ?? "here",
+    };
+}
+
+const howRank = { manual: 3, seen: 2 };
+
+function mergeOwners(local, incoming) {
+    let changed = false;
+    for (const [unit, value] of Object.entries(incoming ?? {})) {
+        const old = local[unit];
+        if (!value || typeof value.game !== "string" || !howRank[value.how]) continue;
+        if (old && (howRank[old.how] > howRank[value.how] || (old.how === value.how && old.at >= value.at))) continue;
+        local[unit] = { game: value.game, how: value.how, at: value.at };
+        changed = true;
+    }
+    return changed;
+}
+
+export async function assignUnits(unitIds, game) {
+    const at = Date.now();
+    const owners = {};
+    await updateState(state => {
+        for (const id of unitIds) {
+            state.owners[id] = owners[id] = { game, how: "manual", at };
+            if (state.units[id]) state.units[id].at ||= at;
+        }
+        addLog(state, game, `You sorted ${unitIds.length === 1 ? "1 item" : unitIds.length + " items"} into this game`);
+    });
+    if (await currentUser()) await api("/api/saves/owners", { owners }).catch(() => {});
+}
+
+// ---------- Watching for changes ----------
+
+// Game pages note which keys and databases they wrote, synchronously, in a small separate
+// entry. It survives the page closing, so the next scan anywhere can credit the right game.
+const WRITES_KEY = "webgfa.saves.writes";
+const WRITES_TTL = 15 * 60_000;
+
+function readWrites() {
+    try { return JSON.parse(localStorage.getItem(WRITES_KEY) ?? "{}") ?? {}; } catch { return {}; }
+}
+
+export function noteRecentWrites(ids, game) {
+    const now = Date.now();
+    const writes = Object.fromEntries(Object.entries(readWrites()).filter(([, entry]) => now - entry.at < WRITES_TTL));
+    for (const id of ids) writes[id] = { game, at: now };
+    try { localStorage.setItem(WRITES_KEY, JSON.stringify(writes)); } catch { /* full storage */ }
+}
+
+function recentWriter(writes, unit) {
+    const entry = writes[unit.kind === "db" ? "db:" + unit.db : unit.kind + ":" + unit.name];
+    return entry && Date.now() - entry.at < WRITES_TTL ? entry.game : null;
+}
+
+// Compares the current saves with what was seen last time. New or changed pieces get the
+// time, the site address, and (when known) the game that wrote them.
+export async function recordChanges(data, attribute, full = true) {
+    const units = listUnits(data);
+    const now = Date.now();
+    const source = currentSource();
+    const label = source.site;
+    const changed = [];
+    const writes = readWrites();
+    await updateState(state => {
+        const firstRun = !state.baselineAt;
+        for (const unit of units) {
+            const seen = state.units[unit.id];
+            if (seen?.hash === unit.hash) continue;
+            const recent = recentWriter(writes, unit);
+            const game = firstRun ? null : attribute ? attribute(unit, recent) : recent;
+            state.units[unit.id] = { hash: unit.hash, at: firstRun ? 0 : now, src: label, from: "here" };
+            if (game !== null && state.owners[unit.id]?.how !== "manual") {
+                state.owners[unit.id] = { game, how: "seen", at: now };
+                state.ownersDirty = true;
+            }
+            changed.push({ unit, game });
+        }
+        // A quick scan skips databases, so only a full scan may forget database pieces.
+        const present = new Set(units.map(unit => unit.id));
+        for (const id of Object.keys(state.units)) {
+            if (!present.has(id) && (full || !id.startsWith("db:"))) delete state.units[id];
+        }
+        state.baselineAt ||= now;
+        for (const { game } of changed) if (game !== null) addLog(state, game, `Changed while playing on ${label}`, now);
+        // Log once per game per minute, not once per key.
+        for (const game of Object.keys(state.log)) {
+            const list = state.log[game];
+            if (list.length > 1 && list[0].text === list[1].text && list[0].at - list[1].at < 60_000) list.splice(1, 1);
+        }
+    });
+    return changed;
+}
+
+// ---------- Account ----------
+
+let userPromise;
+export function currentUser(refresh = false) {
+    if (refresh) userPromise = undefined;
+    userPromise ??= fetch(new URL("/api/get-user", home)).then(response => response.ok ? response.json() : null)
+        .then(data => typeof data?.user === "string" && data.user !== "guest" ? data.user : null).catch(() => null);
+    return userPromise;
+}
+
+async function api(path, payload) {
+    const response = await fetch(new URL(path, home), payload === undefined ? { cache: "no-store" } : {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    let data = null;
+    try { data = await response.json(); } catch { /* not JSON */ }
+    if (!response.ok) {
+        const error = new Error(data?.error || (response.status === 413 ? "That's too big to upload." : "The server didn't accept that. Try again."));
+        error.status = response.status;
+        error.data = data;
+        throw error;
+    }
+    return data;
+}
+
+export function accountOverview() {
+    return api("/api/saves");
+}
+
+export async function downloadAccount(games) {
+    if (!games.length) return {};
+    return (await api("/api/saves/download", { games })).games;
+}
+
+// Uploads games. `entries` = [{ game, data, updatedAt, force }]. Returns the server's verdicts.
+export async function uploadGames(entries, user) {
+    if (!entries.length) return {};
+    const state = readState();
+    const synced = state.synced[user] ?? {};
+    const payload = entries.map(entry => ({
+        game: entry.game, data: entry.data, updatedAt: entry.updatedAt || Date.now(),
+        baseHash: synced[entry.game] ?? "", force: Boolean(entry.force),
+    }));
+    // Keep each request comfortably under the server's size limit.
+    const batches = [];
+    let batch = [];
+    let size = 0;
+    for (const entry of payload) {
+        const entrySize = dataSize(entry.data);
+        if (batch.length && size + entrySize > 8 * 1024 * 1024) {
+            batches.push(batch);
+            batch = [];
+            size = 0;
+        }
+        batch.push(entry);
+        size += entrySize;
+    }
+    if (batch.length) batches.push(batch);
+    const results = {};
+    for (const part of batches) {
+        const response = await api("/api/saves/upload", { games: part, source: currentSource() });
+        Object.assign(results, response.results);
+    }
+    await updateState(next => {
+        const map = next.synced[user] ??= {};
+        for (const [game, result] of Object.entries(results)) {
+            if (result.status === "saved" || result.status === "same") {
+                map[game] = result.hash;
+                if (result.status === "saved") addLog(next, game, `Uploaded to your account from ${currentSource().site}`);
+            }
+        }
+    });
+    return results;
+}
+
+export async function deleteFromAccount(games, user) {
+    const { deleted } = await api("/api/saves/delete", { games });
+    await updateState(state => {
+        for (const game of deleted) {
+            delete state.synced[user]?.[game];
+            addLog(state, game, "Deleted from your account (a copy was kept as a save state)");
+        }
+    });
+    return deleted;
+}
+
+export async function pushOwners(user) {
+    const state = readState();
+    const result = await api("/api/saves/owners", { owners: state.owners });
+    await updateState(next => {
+        mergeOwners(next.owners, result.owners);
+        next.ownersDirty = false;
+    });
+    return user;
+}
+
+export async function pullOwners(owners) {
+    let changed = false;
+    await updateState(state => { changed = mergeOwners(state.owners, owners); });
+    return changed;
+}
+
+// ---------- Save states ----------
+
+const localStates = {
+    open() {
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open("webgfa-save-states", 1);
+            request.onupgradeneeded = () => request.result.createObjectStore("states", { keyPath: "id", autoIncrement: true });
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    },
+    async run(mode, work) {
+        const database = await this.open();
+        try {
+            return await new Promise((resolve, reject) => {
+                const transaction = database.transaction("states", mode);
+                const result = work(transaction.objectStore("states"));
+                transaction.oncomplete = () => resolve(result.result ?? result);
+                transaction.onerror = () => reject(transaction.error);
+            });
+        } finally {
+            database.close();
+        }
+    },
+    async list() {
+        const all = await this.run("readonly", store => store.getAll());
+        return all.map(({ data, ...rest }) => ({ ...rest, size: dataSize(data) })).sort((a, b) => b.createdAt - a.createdAt);
+    },
+    get(id) { return this.run("readonly", store => store.get(id)); },
+    async add(entry) {
+        const id = await this.run("readwrite", store => store.add(entry));
+        // Keep the newest 5 automatic snapshots per game.
+        const all = (await this.list()).filter(state => state.game === entry.game && state.auto);
+        for (const old of all.slice(5)) await this.remove(old.id);
+        return id;
+    },
+    async rename(id, name) {
+        const entry = await this.get(id);
+        if (entry) await this.run("readwrite", store => store.put({ ...entry, name, auto: false }));
+    },
+    remove(id) { return this.run("readwrite", store => store.delete(id)); },
+};
+
+export async function listStates(user) {
+    if (user) return (await accountOverview()).states;
+    try { return (await localStates.list()).map(state => ({ ...state, local: true })); } catch { return []; }
+}
+
+export async function createState({ user, game, name, data, auto = false, fromAccount = false }) {
+    if (user) {
+        return api("/api/saves/states", {
+            action: "create", game, name, auto, source: currentSource(),
+            ...(fromAccount ? { from: "account" } : { data }),
+        });
+    }
+    if (isEmptyData(data)) throw new Error("There's no save to snapshot.");
+    return { id: await localStates.add({ game, name, data, auto, createdAt: Date.now(), source: currentSource(), hash: hashData(data) }) };
+}
+
+export async function getState(user, id) {
+    if (user) return api(`/api/saves/state?id=${encodeURIComponent(id)}`);
+    return localStates.get(id);
+}
+
+export async function renameState(user, id, name) {
+    if (user) return api("/api/saves/states", { action: "rename", id, name });
+    return localStates.rename(id, name);
+}
+
+export async function deleteStates(user, ids) {
+    if (user) return api("/api/saves/states", { action: "delete", ids });
+    for (const id of ids) await localStates.remove(id);
+}
+
+export function defaultStateName(date = new Date()) {
+    return "Save from " + date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+// ---------- Changing this device's copy of a game ----------
+
+// Replaces one game's saves on this device. The old copy is kept as an automatic save state first.
+// `meta` = { from: "account" | "file" | "state", source, updatedAt, label }
+export async function applyGame(game, incoming, meta, user) {
+    const clean = cleanData(incoming);
+    const state = readState();
+    const current = await captureData();
+    const groups = await groupLocal(current, state);
+    const mine = groups.get(game) ?? emptyData();
+    if (!isEmptyData(mine) && hashData(mine) !== hashData(clean)) {
+        try {
+            await createState({ user, game, name: `Before ${meta.label ?? "loading another copy"}`, data: mine, auto: true });
+        } catch (error) {
+            console.warn("Couldn't keep a backup snapshot", error);
+            throw new Error("Couldn't keep a backup of this device's copy first, so nothing was changed. " + (error.message ?? ""));
+        }
+    }
+    const incomingIds = new Set(listUnits(clean).map(unit => unit.id));
+    const stale = omitUnits(mine, incomingIds);
+    await removeData(stale);
+    await writeData(clean);
+    const now = Date.now();
+    await updateState(next => {
+        for (const unit of listUnits(clean)) {
+            next.units[unit.id] = {
+                hash: unit.hash, at: meta.from === "account" ? meta.updatedAt || now : now,
+                src: meta.source?.site || null, from: meta.from,
+            };
+            // Unsorted pieces stay open to being sorted later by playing.
+            if (game === UNSORTED) {
+                if (next.owners[unit.id]?.how !== "manual") delete next.owners[unit.id];
+            } else if (next.owners[unit.id]?.game !== game) {
+                next.owners[unit.id] = { game, how: "seen", at: now };
+                next.ownersDirty = true;
+            }
+        }
+        for (const unit of listUnits(stale)) delete next.units[unit.id];
+        if (meta.from === "account" && user) (next.synced[user] ??= {})[game] = hashData(clean);
+        const label = meta.from === "account" ? "Loaded from your account"
+            : meta.from === "file" ? "Loaded from a file" : `Restored ${meta.label?.replace(/^restoring /, "") ?? "a save state"}`;
+        addLog(next, game, label, now);
+    });
+}
+
+export async function removeGameFromDevice(game, user) {
+    const current = await captureData();
+    const mine = (await groupLocal(current)).get(game);
+    if (!mine || isEmptyData(mine)) return;
+    await createState({ user, game, name: "Before deleting from this device", data: mine, auto: true });
+    await removeData(mine);
+    await updateState(state => {
+        for (const unit of listUnits(mine)) delete state.units[unit.id];
+        addLog(state, game, "Deleted from this device (a copy was kept as a save state)");
+    });
+}
+
+// ---------- Files ----------
+
+export function buildExport(entries) {
+    return {
+        format: "webgfa-saves", version: 2, exportedAt: new Date().toISOString(), source: currentSource(),
+        games: Object.fromEntries(entries.map(entry => [entry.game, {
+            data: entry.data, updatedAt: entry.updatedAt || null, source: entry.source ?? null,
+        }])),
+    };
+}
+
+// Reads an export file. Also accepts the old single-backup format and splits it by game.
+export async function readExport(text) {
+    let value;
+    try {
+        value = JSON.parse(text);
+    } catch {
+        throw new Error("That file isn't a WebGFA save file.");
+    }
+    if (value?.format === "webgfa-saves" && value.games && typeof value.games === "object") {
+        const games = new Map();
+        for (const [game, entry] of Object.entries(value.games)) {
+            const data = cleanData(entry?.data);
+            if (!isEmptyData(data)) games.set(game, { data, updatedAt: Number(entry.updatedAt) || 0, source: entry.source ?? null });
+        }
+        return games;
+    }
+    const data = cleanData(value?.data ?? value);
+    if (isEmptyData(data)) throw new Error("That file has no game saves in it.");
+    const matcher = await loadMatcher();
+    const groups = groupData(data, unit => guessGame(unit, matcher) ?? UNSORTED);
+    const updatedAt = Date.parse(value?.savedAt ?? value?.data?.savedAt) || 0;
+    return new Map([...groups].map(([game, part]) => [game, { data: part, updatedAt, source: { site: "Old backup file", device: "" } }]));
+}
+
+// ---------- Comparing this device with the account ----------
+
+// For each game: what this device has, what the account has, and what to do.
+//  same        both copies match
+//  upload      only this device changed since the last sync
+//  download    only the account changed since the last sync
+//  conflict    both changed, or this device never synced and they differ
+//  local-only  the account has no copy
+//  account-only this device has no copy
+export function compareGame({ local, account, base }) {
+    if (local && account) {
+        if (local.hash === account.hash) return "same";
+        if (base === account.hash) return "upload";
+        if (base === local.hash) return "download";
+        return "conflict";
+    }
+    if (local) return "local-only";
+    if (account) return "account-only";
+    return "none";
+}
+
+export async function snapshotOverview(user) {
+    const state = readState();
+    const data = await captureData();
+    const groups = await groupLocal(data, state);
+    const account = user ? await accountOverview() : null;
+    if (account?.owners && await pullOwners(account.owners)) return snapshotOverview(user);
+    return { state: readState(), data, groups, account };
+}
+
+export { mergeData, pickUnits };

@@ -1,161 +1,688 @@
-import { backupItemCount, captureGameData, readGameBackup, restoreGameBackup, saveGameBackup } from "/assets/js/save-storage.js";
+import * as engine from "/assets/js/save-engine.js";
+const { gameLabel, timeAgo } = engine;
 
-const localSummary = document.getElementById("local-summary");
-const backupSummary = document.getElementById("backup-summary");
-const backupDetail = document.getElementById("backup-detail");
-const backupButton = document.getElementById("back-up");
-const restoreButton = document.getElementById("restore");
-const loginLink = document.getElementById("backup-login");
-const retryButton = document.getElementById("backup-retry");
-const status = document.getElementById("backup-status");
-const dialog = document.getElementById("backup-confirmation");
+const $ = id => document.getElementById(id);
+const grid = $("games");
+const statusLine = $("status");
+const details = $("details");
+const confirmDialog = $("confirm");
+const importDialog = $("import");
+const searchInput = $("search");
+const filterSelect = $("filter");
+const selectAll = $("select-all");
 
-const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-let snapshot = readGameBackup(null);
-let account;
+let model = null;
+let catalog = {};
+let art = new Map();
+const selected = new Set();
 let busy = false;
-let pendingAction;
+let openGame = null;
 
-function describe(count) {
-    return count === 1 ? "1 save entry" : `${count} save entries`;
-}
+// ---------- Small helpers ----------
 
-function showStatus(message, isError = false) {
-    status.textContent = message;
-    status.classList.toggle("backup-error", isError);
-}
-
-let localCount = null;
-let scanId = 0;
-async function refreshLocalCount() {
-    const id = ++scanId;
-    let count = null;
-    try {
-        count = backupItemCount(await captureGameData());
-    } catch (error) {
-        if (id === scanId) showStatus(error.message || "Couldn’t read browser storage.", true);
+function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+        if (value === undefined || value === null || value === false) continue;
+        if (key === "class") node.className = value;
+        else if (key === "text") node.textContent = value;
+        else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+        else if (key in node && typeof value !== "string") node[key] = value;
+        else node.setAttribute(key, value === true ? "" : value);
     }
-    if (id === scanId) {
-        localCount = count;
-        render();
+    node.append(...children.flat().filter(child => child !== null && child !== undefined && child !== false));
+    return node;
+}
+
+function formatSize(bytes) {
+    if (!bytes) return "empty";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function say(message, isError = false) {
+    statusLine.textContent = message;
+    statusLine.classList.toggle("sm-error", isError);
+}
+
+function plural(n, word) {
+    return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function sourceText(source, fallback = "") {
+    if (!source?.site) return fallback;
+    return source.device ? `${source.site}, ${source.device}` : source.site;
+}
+
+function ask({ title, detail, action = "Continue", danger = false, input = null }) {
+    $("confirm-title").textContent = title;
+    $("confirm-detail").textContent = detail ?? "";
+    $("confirm-detail").hidden = !detail;
+    const actionButton = $("confirm-action");
+    actionButton.textContent = action;
+    actionButton.classList.toggle("wg-btn--danger", danger);
+    const field = $("confirm-field");
+    const text = $("confirm-input");
+    field.hidden = !input;
+    if (input) {
+        $("confirm-input-label").textContent = input.label;
+        text.value = input.value ?? "";
+        text.placeholder = input.placeholder ?? "";
+    }
+    confirmDialog.returnValue = "";
+    confirmDialog.showModal();
+    if (input) text.select();
+    return new Promise(resolve => {
+        confirmDialog.addEventListener("close", () => {
+            if (confirmDialog.returnValue !== "confirm") resolve(null);
+            else resolve(input ? (text.value.trim() || input.placeholder || input.value || "") : true);
+        }, { once: true });
+    });
+}
+
+function downloadFile(name, value) {
+    const blob = new Blob([JSON.stringify(value)], { type: "application/json" });
+    const link = el("a", { href: URL.createObjectURL(blob), download: name });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
+function fileSlug(text) {
+    return text.toLowerCase().replace(/\*\*/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "saves";
+}
+
+// ---------- Building the picture ----------
+
+async function load() {
+    const user = await engine.currentUser(true);
+    let snapshot;
+    try {
+        snapshot = await engine.snapshotOverview(user);
+    } catch (error) {
+        // Account unreachable: still show this device.
+        snapshot = { ...(await engine.snapshotOverview(null)), accountError: error.message };
+    }
+    const { state, groups, account } = snapshot;
+    let states = [];
+    if (user && account) states = account.states;
+    else states = await engine.listStates(null);
+
+    const accountGames = new Map((account?.games ?? []).map(entry => [entry.game, entry]));
+    const base = user ? state.synced[user] ?? {} : {};
+    const names = new Set([...groups.keys(), ...accountGames.keys(), ...states.map(entry => entry.game)]);
+    const games = [...names].map(game => {
+        const data = groups.get(game);
+        const local = data ? engine.localInfo(state, data) : null;
+        const remote = accountGames.get(game) ?? null;
+        return {
+            game, data, local, remote,
+            verdict: user ? engine.compareGame({ local, account: remote, base: base[game] }) : local ? "guest" : "none",
+            states: states.filter(entry => entry.game === game),
+            log: state.log[game] ?? [],
+        };
+    });
+    games.sort((a, b) => {
+        if ((a.game === engine.UNSORTED) !== (b.game === engine.UNSORTED)) return a.game === engine.UNSORTED ? 1 : -1;
+        const recent = item => Math.max(item.local?.updatedAt ?? 0, item.remote?.updatedAt ?? 0);
+        return recent(b) - recent(a) || gameLabel(a.game).localeCompare(gameLabel(b.game));
+    });
+    model = { user, state, groups, account, games, accountError: snapshot.accountError, matcher: await engine.loadMatcher() };
+    for (const game of [...selected]) if (!names.has(game)) selected.delete(game);
+}
+
+function verdictBadge(item) {
+    const { verdict, local, remote } = item;
+    switch (verdict) {
+    case "same": return ["Same on both", "ok"];
+    case "upload": return ["This device is newer", "info"];
+    case "download": return ["Account is newer", "info"];
+    case "local-only": return [model.user ? "Only on this device" : "On this device", "muted"];
+    case "account-only": return ["Only in your account", "muted"];
+    case "conflict": {
+        if (local?.updatedAt && remote?.updatedAt) {
+            return [local.updatedAt > remote.updatedAt ? "Different: this device looks newer" : "Different: account looks newer", "warn"];
+        }
+        return ["Different copies, pick one", "warn"];
+    }
+    case "guest": return ["On this device", "muted"];
+    default: return ["Save states only", "muted"];
+    }
+}
+
+function localLine(item) {
+    if (!item.local) return "On this device: nothing saved";
+    const { updatedAt, source, from } = item.local;
+    if (!updatedAt) return "On this device: saved before tracking started";
+    const where = from === "account" ? ` (loaded from your account${source ? `, made on ${source}` : ""})`
+        : from === "file" ? " (loaded from a file)"
+        : from === "state" ? " (restored from a save state)"
+        : source ? ` (on ${source})` : "";
+    return `On this device: updated ${timeAgo(updatedAt)}${where}`;
+}
+
+function accountLine(item) {
+    if (!model.user) return null;
+    if (model.accountError) return "In your account: couldn't check";
+    if (!item.remote) return "In your account: nothing saved";
+    const where = sourceText(item.remote.source);
+    return `In your account: updated ${timeAgo(item.remote.updatedAt)}${where ? ` (from ${where})` : ""}`;
+}
+
+function cover(game, className = "sm-cover") {
+    const box = el("span", { class: className, "aria-hidden": "true" });
+    const face = el("span", { class: "sm-cover__face", text: game === engine.UNSORTED ? "?" : gameLabel(game) });
+    box.append(face);
+    const src = art.get(game) ?? art.get(game.trim());
+    if (src) {
+        const img = el("img", { alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer", src });
+        img.addEventListener("load", () => { if (img.naturalWidth) box.classList.add("has-art"); });
+        img.addEventListener("error", () => img.remove());
+        box.append(img);
+    }
+    return box;
+}
+
+function matchesFilter(item) {
+    const query = searchInput.value.trim().toLowerCase();
+    if (query && !gameLabel(item.game).toLowerCase().includes(query)) return false;
+    switch (filterSelect.value) {
+    case "attention": return item.verdict === "conflict" || item.verdict === "download" || item.game === engine.UNSORTED;
+    case "device": return Boolean(item.local) && !item.remote;
+    case "account": return Boolean(item.remote) && !item.local;
+    case "states": return item.states.length > 0;
+    default: return true;
     }
 }
 
 function render() {
-    const backupCount = backupItemCount(snapshot);
-    localSummary.textContent = localCount === null ? "Storage unavailable" :
-        localCount ? describe(localCount) : "No saves found";
-    backupSummary.textContent = account === "guest" ? "Log in to use backups" :
-        !account ? (busy ? "Checking for a backup…" : "Backup unavailable") :
-        backupCount ? describe(backupCount) : "No backup yet";
-
-    const savedAt = Date.parse(snapshot.savedAt);
-    backupDetail.textContent = Number.isFinite(savedAt)
-        ? `Last backed up ${formatDate.format(savedAt)}.`
-        : "Restore copies the account backup into this browser.";
-
-    const canUseBackup = !busy && Boolean(account) && account !== "guest";
-    backupButton.disabled = !canUseBackup || !localCount;
-    restoreButton.disabled = !canUseBackup || !backupCount || localCount === null;
-    loginLink.hidden = account !== "guest";
-}
-
-async function loadBackup() {
-    busy = true;
-    account = undefined;
-    retryButton.hidden = true;
-    showStatus("");
-    render();
-
-    try {
-        const session = await fetch("/api/get-user");
-        if (!session.ok) throw new Error();
-        const { user } = await session.json();
-        if (typeof user !== "string" || !user) throw new Error();
-        if (user === "guest") {
-            account = user;
-            showStatus("Guest saves stay in this browser. Log in to back them up.");
-            return;
-        }
-
-        const response = await fetch("/api/get-save");
-        if (!response.ok) throw new Error();
-        const { data } = await response.json();
-        snapshot = readGameBackup(data);
-        account = user;
-    } catch {
-        retryButton.hidden = false;
-        showStatus("Couldn’t check your account backup. Try again.", true);
-    } finally {
-        busy = false;
-        render();
+    grid.setAttribute("aria-busy", "false");
+    renderWhere();
+    const visible = model.games.filter(matchesFilter);
+    grid.replaceChildren(...visible.map(card));
+    const empty = $("empty");
+    empty.hidden = visible.length > 0;
+    empty.textContent = model.games.length
+        ? "No games match."
+        : "No game saves yet. Play something and its progress shows up here within a minute.";
+    const count = [...selected].length;
+    selectAll.checked = visible.length > 0 && visible.every(item => selected.has(item.game));
+    selectAll.indeterminate = count > 0 && !selectAll.checked;
+    $("select-label").textContent = count ? `${count} selected` : "Select all";
+    $("bulk-actions").classList.toggle("is-active", count > 0);
+    for (const button of document.querySelectorAll("[data-bulk]")) {
+        const kind = button.dataset.bulk;
+        button.disabled = busy || !count || (!model.user && ["upload", "download", "delete-account"].includes(kind));
     }
+    $("import-button").disabled = busy;
+    if (openGame !== null && details.open) renderDetails(openGame);
 }
 
-async function backUp() {
-    busy = true;
-    showStatus("Backing up…");
-    render();
-    try {
-        const data = await captureGameData();
-        localCount = backupItemCount(data);
-        if (!backupItemCount(data)) {
-            showStatus("There are no saves to back up.");
-            return;
-        }
-        snapshot = await saveGameBackup(data);
-        showStatus("Your game saves are backed up.");
-    } catch (error) {
-        showStatus(error.message || "Couldn’t save your backup. Try again.", true);
-    } finally {
-        busy = false;
-        render();
-    }
-}
-
-async function restore() {
-    busy = true;
-    render();
-    try {
-        await restoreGameBackup(snapshot);
-        showStatus("Backup restored. Reopen any running games to load their restored saves.");
-    } catch (error) {
-        showStatus(error.message || "Couldn’t restore the backup.", true);
-    } finally {
-        await refreshLocalCount();
-        busy = false;
-        render();
-    }
-}
-
-function confirmAction(title, detail, label, action) {
-    document.getElementById("confirmation-title").textContent = title;
-    document.getElementById("confirmation-detail").textContent = detail;
-    document.getElementById("confirmation-action").textContent = label;
-    pendingAction = action;
-    dialog.returnValue = "";
-    dialog.showModal();
-}
-
-backupButton.addEventListener("click", () => {
-    if (!backupItemCount(snapshot)) {
-        backUp();
+function renderWhere() {
+    const source = engine.currentSource();
+    $("device-label").textContent = source.site;
+    const local = model.games.filter(item => item.local);
+    const localBytes = local.reduce((sum, item) => sum + item.local.size, 0);
+    $("device-detail").textContent = `${source.device} · ${local.length ? `${plural(local.length, "game")}, ${formatSize(localBytes)}` : "no saves yet"}`;
+    const meter = $("account-meter");
+    $("login-link").hidden = Boolean(model.user);
+    if (!model.user) {
+        $("account-label").textContent = "Not logged in";
+        $("account-detail").textContent = "Saves stay on this device. You can still export and import files, and keep save states here.";
+        meter.hidden = true;
         return;
     }
-    confirmAction("Replace your account backup?", "The saves in this browser will replace the backup stored in your account.",
-        "Replace backup", backUp);
+    $("account-label").textContent = model.user;
+    if (model.accountError) {
+        $("account-detail").textContent = "Couldn't reach your account. Showing this device only.";
+        meter.hidden = true;
+        return;
+    }
+    const remote = model.games.filter(item => item.remote);
+    const { used, limit } = model.account.usage;
+    const share = Math.min(1, used / limit);
+    meter.hidden = false;
+    meter.firstElementChild.style.width = `${Math.max(2, share * 100)}%`;
+    meter.classList.toggle("is-near", share > 0.8);
+    const near = share > 0.8 ? " Almost full: delete old save states or games you don't play." : "";
+    $("account-detail").textContent = `${plural(remote.length, "game")} · ${formatSize(used)} of ${formatSize(limit)} used (saves plus save states).${near}`;
+}
+
+function card(item) {
+    const [badge, tone] = verdictBadge(item);
+    const lines = [localLine(item), accountLine(item)].filter(Boolean);
+    const size = Math.max(item.local?.size ?? 0, item.remote?.size ?? 0);
+    const box = el("input", {
+        type: "checkbox", class: "sm-card__check", checked: selected.has(item.game),
+        "aria-label": `Select ${gameLabel(item.game)}`,
+        onchange: event => {
+            if (event.target.checked) selected.add(item.game);
+            else selected.delete(item.game);
+            render();
+        },
+    });
+    const open = el("button", { type: "button", class: "sm-card__open", onclick: () => showDetails(item.game) },
+        cover(item.game),
+        el("span", { class: "sm-card__body" },
+            el("span", { class: "sm-card__title", text: gameLabel(item.game) }),
+            el("span", { class: `sm-badge sm-badge--${tone}`, text: badge }),
+            ...lines.map(line => el("span", { class: "sm-card__line", text: line })),
+            el("span", { class: "sm-card__meta", text: [formatSize(size), item.states.length ? plural(item.states.length, "save state") : ""].filter(Boolean).join(" · ") }),
+        ));
+    return el("article", { class: "wg-panel sm-card" + (selected.has(item.game) ? " is-selected" : "") }, box, open);
+}
+
+// ---------- One game ----------
+
+function findItem(game) {
+    return model.games.find(item => item.game === game);
+}
+
+function showDetails(game) {
+    openGame = game;
+    renderDetails(game);
+    if (!details.open) details.showModal();
+}
+
+details.addEventListener("close", () => { openGame = null; });
+
+function renderDetails(game) {
+    const item = findItem(game);
+    if (!item) {
+        details.close();
+        return;
+    }
+    const [badge, tone] = verdictBadge(item);
+    const user = model.user;
+    const actions = el("div", { class: "sm-actions" },
+        user && el("button", { class: "wg-btn wg-btn--sm", type: "button", disabled: busy || !item.local, onclick: () => uploadGames([game]) }, "Upload to account"),
+        user && el("button", { class: "wg-btn wg-btn--sm wg-btn--ghost", type: "button", disabled: busy || !item.remote, onclick: () => downloadGames([game]) }, "Download to this device"),
+        el("button", { class: "wg-btn wg-btn--sm wg-btn--ghost", type: "button", disabled: busy || (!item.local && !item.remote), onclick: () => exportGames([game]) }, "Export as a file"),
+        el("button", { class: "wg-btn wg-btn--sm wg-btn--ghost", type: "button", disabled: busy, onclick: () => pickImport(game) }, "Import from a file"),
+        el("button", { class: "wg-btn wg-btn--sm wg-btn--ghost", type: "button", disabled: busy || !item.local, onclick: () => deleteDevice([game]) }, "Delete from this device"),
+        user && el("button", { class: "wg-btn wg-btn--sm wg-btn--ghost", type: "button", disabled: busy || !item.remote, onclick: () => deleteAccount([game]) }, "Delete from account"),
+    );
+
+    const stateName = el("input", { class: "wg-input", maxlength: "80", placeholder: engine.defaultStateName(), "aria-label": "Save state name" });
+    const states = el("section", { class: "sm-section" },
+        el("h3", { text: "Save states" }),
+        el("p", { class: "sm-muted", text: user
+            ? "Snapshots of this game's save, kept in your account. Restoring one replaces the save on this device (and the old one is snapshotted first)."
+            : "Snapshots of this game's save, kept on this device. Log in to keep them in your account." }),
+        el("form", { class: "sm-state-form", onsubmit: event => { event.preventDefault(); createState(game, stateName.value.trim() || stateName.placeholder); } },
+            stateName,
+            el("button", { class: "wg-btn wg-btn--sm", type: "submit", disabled: busy || (!item.local && !item.remote) }, "Save a state")),
+        item.states.length
+            ? el("ul", { class: "sm-states" }, item.states.map(entry => el("li", {},
+                el("span", { class: "sm-states__text" },
+                    el("b", { text: entry.name }),
+                    el("small", { text: [entry.auto ? "Automatic" : null, timeAgo(entry.createdAt), formatSize(entry.size), sourceText(entry.source)].filter(Boolean).join(" · ") })),
+                el("span", { class: "sm-states__actions" },
+                    el("button", { class: "wg-btn wg-btn--sm", type: "button", disabled: busy, onclick: () => restoreState(game, entry) }, "Restore"),
+                    el("button", { class: "wg-btn wg-btn--sm wg-btn--ghost", type: "button", disabled: busy, onclick: () => renameState(entry) }, "Rename"),
+                    el("button", { class: "wg-btn wg-btn--sm wg-btn--ghost", type: "button", disabled: busy, onclick: () => deleteState(entry) }, "Delete")),
+            )))
+            : el("p", { class: "sm-muted", text: "No save states yet." }),
+    );
+
+    const units = item.data ? engine.listUnits(item.data).filter(unit => !unit.shared) : [];
+    const unsorted = game === engine.UNSORTED;
+    const contents = el("section", { class: "sm-section" },
+        el("details", { class: "sm-more", open: unsorted },
+            el("summary", { text: unsorted ? "Which game are these from?" : `What's in this save (${plural(units.length, "piece")})` }),
+            el("div", {},
+                el("p", { class: "sm-muted", text: unsorted
+                    ? "WebGFA hasn't seen these change while a game was open, and the names don't match a game. Pick the game each one belongs to. Playing the game also sorts them automatically."
+                    : "WebGFA tells games apart by watching what changes while each game is open. If something landed in the wrong game, move it." }),
+                units.length
+                    ? el("ul", { class: "sm-units" }, units.map(unit => unitRow(game, unit)))
+                    : el("p", { class: "sm-muted", text: "Nothing on this device." }))),
+    );
+
+    const history = item.log.length
+        ? el("section", { class: "sm-section" }, el("h3", { text: "Recent history on this device" }),
+            el("ul", { class: "sm-log" }, item.log.map(entry => el("li", {}, el("span", { text: entry.text }), el("small", { text: timeAgo(entry.at) })))))
+        : null;
+
+    details.replaceChildren(
+        el("header", { class: "sm-details__head" },
+            cover(game, "sm-cover sm-cover--big"),
+            el("div", {},
+                el("h2", { id: "details-title", text: gameLabel(game) }),
+                el("span", { class: `sm-badge sm-badge--${tone}`, text: badge }),
+                el("p", { text: localLine(item) }),
+                accountLine(item) && el("p", { text: accountLine(item) }),
+                catalog[game] && el("a", { class: "sm-play", href: catalog[game] }, "Play")),
+            el("button", { class: "sm-close", type: "button", "aria-label": "Close", onclick: () => details.close() }, "×")),
+        actions,
+        el("p", { class: "sm-status", role: "status", text: statusLine.textContent }),
+        states,
+        contents,
+        history,
+    );
+}
+
+let gameOptions;
+function gameDatalist() {
+    if (gameOptions) return gameOptions;
+    gameOptions = el("datalist", { id: "sm-game-names" }, Object.keys(catalog).sort().map(name => el("option", { value: name })));
+    document.body.append(gameOptions);
+    return gameOptions;
+}
+
+function unitRow(game, unit) {
+    gameDatalist();
+    const how = engine.howKnown(model.state, model.matcher, unit);
+    const input = el("input", { class: "wg-input", list: "sm-game-names", placeholder: "Type a game name", "aria-label": `Game for ${engine.describeUnit(unit)}` });
+    const form = el("form", { class: "sm-unit__move", onsubmit: async event => {
+        event.preventDefault();
+        const target = input.value.trim();
+        if (!Object.hasOwn(catalog, target)) {
+            say("Pick a game from the list.", true);
+            return;
+        }
+        await engine.assignUnits([unit.id], target);
+        say(`Moved to ${gameLabel(target)}.`);
+        await refresh();
+    } }, input, el("button", { class: "wg-btn wg-btn--sm wg-btn--ghost", type: "submit" }, game === engine.UNSORTED ? "Sort" : "Move"));
+    return el("li", { class: "sm-unit" },
+        el("span", { class: "sm-unit__text" },
+            el("b", { text: engine.describeUnit(unit) }),
+            el("small", { text: `${formatSize(unit.size)} · ${how === "unknown" ? "game unknown" : how}` })),
+        form);
+}
+
+// ---------- Actions ----------
+
+async function runTask(label, task) {
+    if (busy) return;
+    busy = true;
+    say(label);
+    render();
+    try {
+        const message = await task();
+        if (message) say(message);
+    } catch (error) {
+        console.error(error);
+        say(error.message || "Something went wrong.", true);
+    } finally {
+        busy = false;
+        await refresh();
+    }
+}
+
+function names(list) {
+    const labels = list.map(gameLabel);
+    return labels.length <= 3 ? labels.join(", ") : `${labels.slice(0, 2).join(", ")} and ${labels.length - 2} more`;
+}
+
+async function uploadGames(games) {
+    const items = games.map(findItem).filter(item => item?.local);
+    if (!items.length) return say("None of those have a save on this device.", true);
+    const risky = items.filter(item => item.remote && item.verdict !== "upload" && item.verdict !== "same");
+    if (risky.length) {
+        const ok = await ask({
+            title: risky.length === 1 ? `Replace the account save for ${gameLabel(risky[0].game)}?` : `Replace account saves for ${risky.length} games?`,
+            detail: `Your account has a different save for ${names(risky.map(item => item.game))}${risky.length === 1 && risky[0].remote ? `, from ${timeAgo(risky[0].remote.updatedAt)}` : ""}. This device's copy will replace it. The account copy is kept as an automatic save state, so you can get it back.`,
+            action: "Replace account save",
+        });
+        if (!ok) return;
+    }
+    await runTask("Uploading…", async () => {
+        const results = await engine.uploadGames(items.map(item => ({
+            game: item.game, data: item.data, updatedAt: item.local.updatedAt, force: risky.includes(item),
+        })), model.user);
+        const values = Object.values(results);
+        const conflicts = Object.entries(results).filter(([, result]) => result.status === "conflict").map(([game]) => game);
+        const tooBig = Object.entries(results).filter(([, result]) => result.status === "too-large").map(([game]) => game);
+        const full = values.some(result => result.status === "full");
+        const done = values.filter(result => result.status === "saved" || result.status === "same").length;
+        const problems = [
+            conflicts.length && `${names(conflicts)} changed in your account a moment ago. Check it and try again.`,
+            tooBig.length && `${names(tooBig)} is over 10 MB, too big to upload. Export it as a file instead.`,
+            full && "Your account save space is full. Delete old save states first.",
+        ].filter(Boolean);
+        if (problems.length) throw new Error(`${done ? `Uploaded ${plural(done, "game")}. ` : ""}${problems.join(" ")}`);
+        return `Uploaded ${plural(done, "game")} to your account.`;
+    });
+}
+
+async function downloadGames(games) {
+    const items = games.map(findItem).filter(item => item?.remote);
+    if (!items.length) return say("None of those have a save in your account.", true);
+    const replacing = items.filter(item => item.local && item.local.hash !== item.remote.hash);
+    if (replacing.length) {
+        const ok = await ask({
+            title: replacing.length === 1 ? `Replace this device's save for ${gameLabel(replacing[0].game)}?` : `Replace this device's saves for ${replacing.length} games?`,
+            detail: `Your account copy will replace the save on this device for ${names(replacing.map(item => item.game))}. This device's copy is kept as an automatic save state first. Close the game if it's open, or it may save over this.`,
+            action: "Replace with account save",
+        });
+        if (!ok) return;
+    }
+    await runTask("Downloading…", async () => {
+        const copies = await engine.downloadAccount(items.map(item => item.game));
+        let count = 0;
+        for (const [game, copy] of Object.entries(copies)) {
+            await engine.applyGame(game, copy.data, { from: "account", source: copy.source, updatedAt: copy.updatedAt, label: "loading your account copy" }, model.user);
+            count++;
+        }
+        return `Loaded ${plural(count, "game")} onto this device. Reopen a game to see its save.`;
+    });
+}
+
+async function exportGames(games) {
+    const items = games.map(findItem).filter(item => item && (item.local || item.remote));
+    if (!items.length) return say("Nothing to export.", true);
+    await runTask("Preparing your file…", async () => {
+        const needAccount = items.filter(item => !item.local).map(item => item.game);
+        const copies = needAccount.length && model.user ? await engine.downloadAccount(needAccount) : {};
+        const entries = items.flatMap(item => {
+            if (item.local) return [{ game: item.game, data: item.data, updatedAt: item.local.updatedAt, source: engine.currentSource() }];
+            const copy = copies[item.game];
+            return copy ? [{ game: item.game, data: copy.data, updatedAt: copy.updatedAt, source: copy.source }] : [];
+        });
+        const date = new Date().toISOString().slice(0, 10);
+        const name = entries.length === 1 ? `${fileSlug(entries[0].game)}-save-${date}.json` : `webgfa-saves-${date}.json`;
+        downloadFile(name, engine.buildExport(entries));
+        return `Exported ${plural(entries.length, "game")}.`;
+    });
+}
+
+async function deleteDevice(games) {
+    const items = games.map(findItem).filter(item => item?.local);
+    if (!items.length) return say("None of those have a save on this device.", true);
+    const ok = await ask({
+        title: items.length === 1 ? `Delete ${gameLabel(items[0].game)} from this device?` : `Delete ${items.length} games from this device?`,
+        detail: `This removes the save for ${names(items.map(item => item.game))} from this browser. A copy is kept as an automatic save state${model.user ? " in your account" : " on this device"}. Your account copy isn't touched.`,
+        action: "Delete from this device", danger: true,
+    });
+    if (!ok) return;
+    await runTask("Deleting…", async () => {
+        for (const item of items) await engine.removeGameFromDevice(item.game, model.user);
+        return `Deleted ${plural(items.length, "game")} from this device.`;
+    });
+}
+
+async function deleteAccount(games) {
+    const items = games.map(findItem).filter(item => item?.remote);
+    if (!items.length) return say("None of those have a save in your account.", true);
+    const ok = await ask({
+        title: items.length === 1 ? `Delete ${gameLabel(items[0].game)} from your account?` : `Delete ${items.length} games from your account?`,
+        detail: `This removes the account copy for ${names(items.map(item => item.game))}. A copy is kept as an automatic save state. Saves on your devices aren't touched.`,
+        action: "Delete from account", danger: true,
+    });
+    if (!ok) return;
+    await runTask("Deleting…", async () => {
+        const deleted = await engine.deleteFromAccount(items.map(item => item.game), model.user);
+        return `Deleted ${plural(deleted.length, "game")} from your account.`;
+    });
+}
+
+async function createState(game, name) {
+    const item = findItem(game);
+    if (!item) return;
+    await runTask("Saving a state…", async () => {
+        await engine.createState({
+            user: model.user, game, name, data: item.data, fromAccount: !item.local && Boolean(item.remote),
+        });
+        return `Saved "${name}".`;
+    });
+}
+
+async function restoreState(game, entry) {
+    const ok = await ask({
+        title: `Restore "${entry.name}"?`,
+        detail: `This replaces the save for ${gameLabel(game)} on this device with the one from ${timeAgo(entry.createdAt)}. The current save is snapshotted first. Close the game if it's open.`,
+        action: "Restore",
+    });
+    if (!ok) return;
+    await runTask("Restoring…", async () => {
+        const full = await engine.getState(model.user, entry.id);
+        if (!full?.data) throw new Error("That save state is gone.");
+        await engine.applyGame(game, full.data, { from: "state", source: full.source, label: `restoring "${entry.name}"` }, model.user);
+        return `Restored "${entry.name}". Reopen the game to see it.`;
+    });
+}
+
+async function renameState(entry) {
+    const name = await ask({ title: "Rename save state", action: "Rename", input: { label: "Name", value: entry.name } });
+    if (!name) return;
+    await runTask("Renaming…", async () => {
+        await engine.renameState(model.user, entry.id, name);
+        return `Renamed to "${name}".`;
+    });
+}
+
+async function deleteState(entry) {
+    const ok = await ask({ title: `Delete "${entry.name}"?`, detail: "This save state will be gone for good.", action: "Delete", danger: true });
+    if (!ok) return;
+    await runTask("Deleting…", async () => {
+        await engine.deleteStates(model.user, [entry.id]);
+        return `Deleted "${entry.name}".`;
+    });
+}
+
+// ---------- Import ----------
+
+let importTarget = null;
+function pickImport(game = null) {
+    importTarget = game;
+    $("import-file").value = "";
+    $("import-file").click();
+}
+
+$("import-button").addEventListener("click", () => pickImport(null));
+$("import-file").addEventListener("change", async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    let entries;
+    try {
+        entries = await engine.readExport(await file.text());
+    } catch (error) {
+        say(error.message, true);
+        return;
+    }
+    if (importTarget !== null) {
+        const target = importTarget;
+        let entry = entries.get(target);
+        if (!entry && entries.size === 1) {
+            const [[other, only]] = entries;
+            const ok = await ask({
+                title: `Use this file for ${gameLabel(target)}?`,
+                detail: `The file has a save for ${gameLabel(other)}, not ${gameLabel(target)}. Load it into ${gameLabel(target)} anyway?`,
+                action: "Load it",
+            });
+            if (!ok) return;
+            entry = only;
+        }
+        if (!entry) return say(`That file has no save for ${gameLabel(target)}.`, true);
+        await importEntries([[target, entry]]);
+        return;
+    }
+    const list = $("import-list");
+    list.replaceChildren(...[...entries].map(([game, entry]) => el("li", {},
+        el("label", {},
+            el("input", { type: "checkbox", value: game, checked: true }),
+            cover(game, "sm-cover sm-cover--tiny"),
+            el("span", {}, el("b", { text: gameLabel(game) }),
+                el("small", { text: [formatSize(engine.dataSize(entry.data)), entry.updatedAt ? `saved ${timeAgo(entry.updatedAt)}` : null, sourceText(entry.source)].filter(Boolean).join(" · ") }))))));
+    $("import-detail").textContent = `${file.name} has saves for ${plural(entries.size, "game")}. Checked games replace their save on this device (the current save is snapshotted first).${model.user ? " They upload to your account afterwards." : ""}`;
+    importDialog.returnValue = "";
+    importDialog.showModal();
+    importDialog.addEventListener("close", async () => {
+        if (importDialog.returnValue !== "confirm") return;
+        const chosen = [...list.querySelectorAll("input:checked")].map(input => input.value);
+        await importEntries(chosen.map(game => [game, entries.get(game)]));
+    }, { once: true });
 });
-restoreButton.addEventListener("click", () => {
-    confirmAction("Restore your account backup?", "Matching saves on this device will be overwritten. Other saves in this browser stay as they are.",
-        "Restore backup", restore);
+
+async function importEntries(list) {
+    if (!list.length) return;
+    await runTask("Loading from file…", async () => {
+        for (const [game, entry] of list) {
+            await engine.applyGame(game, entry.data, { from: "file", source: entry.source, label: "importing a file" }, model.user);
+        }
+        return `Loaded ${plural(list.length, "game")} from the file. Reopen a game to see its save.`;
+    });
+}
+
+// ---------- Wiring ----------
+
+for (const button of document.querySelectorAll("[data-bulk]")) {
+    button.addEventListener("click", () => {
+        const games = [...selected];
+        const action = {
+            upload: uploadGames, download: downloadGames, export: exportGames,
+            "delete-device": deleteDevice, "delete-account": deleteAccount,
+        }[button.dataset.bulk];
+        action?.(games);
+    });
+}
+
+selectAll.addEventListener("change", () => {
+    const visible = model.games.filter(matchesFilter);
+    if (selectAll.checked) visible.forEach(item => selected.add(item.game));
+    else visible.forEach(item => selected.delete(item.game));
+    render();
 });
-dialog.addEventListener("close", () => {
-    const action = pendingAction;
-    pendingAction = undefined;
-    if (dialog.returnValue === "confirm") action?.();
-});
-retryButton.addEventListener("click", loadBackup);
-window.addEventListener("storage", refreshLocalCount);
-window.addEventListener("focus", refreshLocalCount);
-refreshLocalCount();
-loadBackup();
+searchInput.addEventListener("input", render);
+filterSelect.addEventListener("change", render);
+
+let refreshing = null;
+async function refresh() {
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+        try {
+            await load();
+            render();
+        } catch (error) {
+            console.error(error);
+            say(error.message || "Couldn't read saves.", true);
+        } finally {
+            refreshing = null;
+        }
+    })();
+    return refreshing;
+}
+
+let refreshTimer;
+function softRefresh() {
+    if (busy || confirmDialog.open || importDialog.open) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(refresh, 600);
+}
+window.addEventListener("storage", softRefresh);
+window.addEventListener("focus", softRefresh);
+setInterval(softRefresh, 30_000);
+
+(async () => {
+    [catalog, art] = await Promise.all([engine.loadCatalog(), engine.loadArtwork().catch(() => new Map())]);
+    await refresh();
+    // Tracking info is written by the scan that runs on every page. Make sure the first one finished.
+    if (!engine.readState().baselineAt) {
+        await engine.recordChanges(await engine.captureData(), null, true);
+        await refresh();
+    }
+})();
