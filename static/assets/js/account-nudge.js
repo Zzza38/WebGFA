@@ -79,7 +79,11 @@ function buildDialog(emailReady) {
         <section data-step="code" hidden>
             <h2>Check your email</h2>
             <p class="signup-modal__lede">We sent a 6-digit code to <strong class="signup-modal__email"></strong>.
-                It can take a minute, and it might land in spam.</p>
+                It can take a minute.</p>
+            <div class="signup-modal__spam" role="note">
+                <strong>Don't see it? Check your spam folder.</strong>
+                <span>If it's there, open it and choose <b>Report not spam</b> (or "Not junk") so future codes land in your inbox.</span>
+            </div>
             <form class="signup-modal__form" novalidate>
                 <div class="wg-field">
                     <label for="signup-code">Code</label>

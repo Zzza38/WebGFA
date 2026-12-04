@@ -326,7 +326,11 @@ export function player(q: Query) {
   const span = db.prepare(`SELECT min(started_at) AS first, max(last_at) AS last, count(*) AS views,
       count(input_at) AS played, coalesce(sum(active_ms),0) AS active FROM taste_sessions WHERE player = ?`).get(key) as
     { first: Num; last: Num; views: number; played: number; active: number };
-  const firstHour = (db.prepare("SELECT min(bucket) AS t FROM analytics_hours WHERE player = ?").get(key) as { t: Num }).t;
+  // Buckets are whole hours; counted_at holds the exact time a play was counted, so prefer that.
+  const firstRow = db.prepare("SELECT min(counted_at) AS exact, min(bucket) AS hour FROM analytics_hours WHERE player = ?").get(key) as { exact: Num; hour: Num };
+  const firstHour = firstRow.hour;
+  const exactTimes = [span.first, firstRow.exact].filter((t): t is number => t !== null);
+  const firstSeen = exactTimes.length ? Math.min(...exactTimes) : firstHour;
   if (!user && !gameRows.length && !span.views && firstHour === null && label.kind === "guest") return null;
   const ranges = localDays(90, zone);
   const daily = new Map(byDay<{ plays: number; ms: number; games: number }>(ranges,
@@ -346,7 +350,7 @@ export function player(q: Query) {
     totals: {
       plays: gameRows.reduce((a, r) => a + r.plays, 0), ms: gameRows.reduce((a, r) => a + r.ms, 0), games: gameRows.length,
       views: span.views, sessions: span.played, activeMs: span.active,
-      firstSeen: [span.first, firstHour].filter((t): t is number => t !== null).reduce<Num>((a, t) => a === null ? t : Math.min(a, t), null),
+      firstSeen,
       lastSeen: Math.max(span.last ?? 0, ...gameRows.map(r => r.last)) || null,
     },
     games: gameRows.map(r => ({ ...withUrl(r), sessions: sessionStats.get(r.name)?.n ?? 0, activeMs: sessionStats.get(r.name)?.active ?? 0 })),
