@@ -684,7 +684,14 @@ function serveHtmlFile(
       }
     }
 
-    if (!html.includes("<body>")) {
+    // A page whose <base> points at another site would make our root-relative tags load from there.
+    // URLs are resolved when an element is parsed, so put the scripts and stylesheets before <base>
+    // (other markup there would end <head> early and get <base> ignored, so it's left out).
+    const externalBase = /<base\b[^>]*\bhref\s*=\s*["']?(?:https?:)?\/\//i.exec(html);
+    if (externalBase) {
+      const headTags = filteredTags.filter(tag => /^<(?:script|link)\b/i.test(tag));
+      html = html.slice(0, externalBase.index) + headTags.join("") + html.slice(externalBase.index);
+    } else if (!html.includes("<body>")) {
       html += filteredTags.join("");
     } else {
       html = html.replace("<body>", "<body>" + filteredTags.join(""));
