@@ -669,7 +669,8 @@
         "Rooftop Snipers": "/games/99v-games/go.html?id=679",
         "FIFA 07": "/games/99v-games/go.html?id=687",
         "VectorMan 2": "/games/99v-games/go.html?id=688",
-        "Pokemon Kaizo Emerald [HACK]": "/games/99v-games/go.html?id=690"
+        "Pokemon Kaizo Emerald [HACK]": "/games/99v-games/go.html?id=690",
+        "Krillion": "/games/krillion/"
     },
     "tools": {
         "Cloaker": "/settings/#about-blank",
@@ -677,6 +678,6 @@
         "Messaging": "/tools/messages/",
         "Save Data Manager": "/tools/fileSave",
         "Admin Panel": "/admin/",
-        "Web SSH": "/ssh?header=home-server"
+        "Web SSH": "/ssh?header=home-server&host=127.0.0.1"
     }
 }

@@ -31,6 +31,7 @@ import { handleApiRequest } from "./api.js";
 import { registerChat } from "./chat.js";
 import { registerSaves } from "./saves.js";
 import { registerWebSsh } from "./webssh.js";
+import { registerKrillion } from "./krillion.js";
 
 // Dotenv
 import { config } from "dotenv";
@@ -257,6 +258,7 @@ fastify.addHook("onRequest", async request => {
 });
 registerChat(fastify, path.resolve(__dirname, ".."));
 registerSaves(fastify);
+registerKrillion(fastify);
 registerWebSsh(fastify, Number(webgfaConfig.ports.webssh) || 2222);
 
 // Post Requests
