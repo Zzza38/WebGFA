@@ -21,7 +21,7 @@ import { fileURLToPath } from "url";
 import {
   users,
 } from "./database.js";
-import { playerKey, recordGamePlay, recordGameSignal } from "./game-activity.js";
+import { playerKey, recordGameView, recordGameActivity } from "./game-activity.js";
 import { recordTasteSignal } from "./taste-activity.js";
 import { recordTool } from "./recommendations.js";
 import { handleRecommendations } from "./recommendation-api.js";
@@ -399,20 +399,20 @@ function isPrefetch(request: FastifyRequest) {
 }
 
 async function handleGameActivity(request: FastifyRequest, reply: FastifyReply) {
-  const { game, view, signal, visit, seq } = (request.body ?? {}) as Record<string, unknown>;
+  const { game, view, signal, visit, tasteView, seq } = (request.body ?? {}) as Record<string, unknown>;
   const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
   if (typeof game !== "string" || !Object.hasOwn(games.games, game) ||
       typeof view !== "string" || !uuid.test(view) ||
       (signal !== "start" && signal !== "tick" && signal !== "stop" && signal !== "input" && signal !== "open") ||
       (visit !== undefined && (typeof visit !== "string" || !uuid.test(visit))) ||
+      (tasteView !== undefined && (typeof tasteView !== "string" || !uuid.test(tasteView))) ||
       (seq !== undefined && (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1)) ||
       ((signal === "input" || signal === "open") && !visit)) {
     return reply.code(400).send({ error: "Invalid game activity" });
   }
-  const player = requestPlayer(request);
   const now = Date.now();
-  if (signal === "start" || signal === "tick" || signal === "stop") recordGameSignal(player, game, view, signal, now);
-  if (typeof visit === "string") recordTasteSignal(player, game, view, visit, signal, now, seq);
+  const player = recordGameActivity(requestPlayer(request), game, view, signal, now, seq);
+  if (player && typeof visit === "string") recordTasteSignal(player, game, tasteView ?? view, visit, signal, now, seq);
   return reply.code(204).send();
 }
 async function handleGitHubWebhook(
@@ -638,8 +638,8 @@ function serveHtmlFile(
     const game = normalizedPath.startsWith("/games/") && lookupGame(request.url);
     if (game) {
       try {
-        recordGamePlay(player, ...game);
-        filteredTags.push(`<script type="module" src="/assets/js/game-activity.js" data-game="${encodeURIComponent(game[0])}" data-view="${crypto.randomUUID()}"></script>`);
+        const view = recordGameView(player, ...game);
+        filteredTags.push(`<script type="module" src="/assets/js/game-activity.js" data-game="${encodeURIComponent(game[0])}" data-view="${view}"></script>`);
         reply.header("Cache-Control", "private, no-store");
       } catch (error) {
         request.log.warn({ err: error }, "Unable to record game activity");
