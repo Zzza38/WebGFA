@@ -1,4 +1,4 @@
-import { intervalReport } from "./player-analytics.js";
+import { intervalReport, validTimeZone } from "./player-analytics.js";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { coinHistory, db, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
 import { refreshPopularityPeriods } from "./game-activity.js";
@@ -1037,10 +1037,11 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       "admin-player-analytics": async () => {
         if (user === "guest" || !getCurrentUser()?.permissions?.split(",").some(role => role.trim() === "admin"))
           return reply.code(403).send("Admin access required");
-        const {unit = "hour", before} = request.query as Record<string, unknown>;
+        const {unit = "hour", before, tz} = request.query as Record<string, unknown>;
         if (unit !== "hour" && unit !== "day" && unit !== "week") return reply.code(400).send("Invalid interval");
         if (before !== undefined && (typeof before !== "string" || !/^\d{1,15}$/.test(before))) return reply.code(400).send("Invalid date");
-        return reply.header("Cache-Control","private, no-store").send(intervalReport(unit,Date.now(),before === undefined ? undefined : Number(before)));
+        if (tz !== undefined && !validTimeZone(tz)) return reply.code(400).send("Invalid time zone");
+        return reply.header("Cache-Control","private, no-store").send(intervalReport(unit,Date.now(),before === undefined ? undefined : Number(before),tz ?? "UTC"));
       },
       "admin-get-game-stats": async () => {
         // Admin-only
