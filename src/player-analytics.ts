@@ -51,15 +51,21 @@ export function validTimeZone(zone: unknown): zone is string {
 }
 
 // Local wall-clock time minus UTC at instant t, in ms (e.g. -5 h for New York in winter).
-function zoneOffset(t: number, zone: string) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23",
-    year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })
-    .formatToParts(t).map(part => [part.type, Number(part.value)]));
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+export function zoneOffset(t: number, zone: string) {
+  let format = zoneFormats.get(zone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23",
+      year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+    if (zoneFormats.size > 200) zoneFormats.clear();
+    zoneFormats.set(zone, format);
+  }
+  const parts = Object.fromEntries(format.formatToParts(t).map(part => [part.type, Number(part.value)]));
   return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - Math.floor(t / 1000) * 1000;
 }
 
 // UTC instant of local midnight on the local calendar day containing t.
-function localMidnight(t: number, zone: string) {
+export function localMidnight(t: number, zone: string) {
   const local = new Date(t + zoneOffset(t, zone));
   const wall = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
   // Two passes settle the offset when midnight sits next to a daylight-saving change.
