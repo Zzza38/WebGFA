@@ -3,6 +3,7 @@ import { connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { users } from './database.js';
+import { T3_HOST } from './t3proxy.js';
 
 // WebSSH2 runs as its own service bound to 127.0.0.1 (see ~/webssh2 and webgfa-webssh.service on the server).
 // Everything under /ssh, including its Socket.IO websocket, goes through here, and only admin sessions get through.
@@ -23,7 +24,7 @@ function isAdmin(session: string | undefined) {
 
 export function registerWebSsh(app: FastifyInstance, port: number) {
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
-    if (!prefix.test(req.url)) return;
+    if (!prefix.test(req.url) || String(req.headers.host ?? '').split(':')[0] === T3_HOST) return;
     if (!isAdmin(req.cookies.uid)) {
       return reply.code(403).header('Cache-Control', 'private, no-store').type('text/html')
         .send('<!doctype html><title>Admins only</title><p>Web SSH is only available to admins. <a href="/login/">Log in</a></p>');
@@ -57,7 +58,7 @@ export function registerWebSsh(app: FastifyInstance, port: number) {
 
   // Websocket upgrades skip Fastify's hooks, so check the admin session again here.
   app.server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    if (!prefix.test(req.url ?? '')) return;
+    if (!prefix.test(req.url ?? '') || String(req.headers.host ?? '').split(':')[0] === T3_HOST) return;
     if (!isAdmin(sessionFromCookie(req.headers.cookie))) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
