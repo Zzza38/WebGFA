@@ -45,21 +45,60 @@ export function mergeAnalytics(guest: string, account: string) {
   db.prepare("DELETE FROM analytics_hours WHERE player=?").run(guest);
 }
 
-export function intervalReport(unit: Unit, now = Date.now(), before?: number) {
+export function validTimeZone(zone: unknown): zone is string {
+  if (typeof zone !== "string" || zone.length > 64) return false;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: zone }); return true; } catch { return false; }
+}
+
+// Local wall-clock time minus UTC at instant t, in ms (e.g. -5 h for New York in winter).
+function zoneOffset(t: number, zone: string) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23",
+    year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })
+    .formatToParts(t).map(part => [part.type, Number(part.value)]));
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - Math.floor(t / 1000) * 1000;
+}
+
+// UTC instant of local midnight on the local calendar day containing t.
+function localMidnight(t: number, zone: string) {
+  const local = new Date(t + zoneOffset(t, zone));
+  const wall = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
+  // Two passes settle the offset when midnight sits next to a daylight-saving change.
+  let guess = wall - zoneOffset(wall, zone);
+  guess = wall - zoneOffset(guess, zone);
+  return guess;
+}
+
+// Start of the interval holding t: whole hours, local days, or local weeks starting Monday.
+function bucketStart(unit: Unit, t: number, zone: string) {
+  if (unit === "hour") return hourOf(t);
+  const midnight = localMidnight(t, zone);
+  if (unit === "day") return midnight;
+  const weekday = (new Date(midnight + zoneOffset(midnight, zone)).getUTCDay() + 6) % 7; // Monday = 0
+  return localMidnight(midnight - weekday * day + 12 * hour, zone);
+}
+
+export function intervalReport(unit: Unit, now = Date.now(), before?: number, zone = "UTC") {
   const {size,count} = units[unit];
-  const offset = unit === "week" ? 4 * day : 0; // Monday midnight UTC
-  const floor = (t:number) => Math.floor((t-offset)/size)*size+offset;
-  const end = Math.min(floor(now)+size,before === undefined ? Infinity : floor(before));
-  const start = Math.max(floor(since),end-count*size);
-  const buckets = [];
+  const first = bucketStart(unit, since, zone);
+  // End at the close of the interval holding `now`. Local days and weeks can be an hour
+  // short around daylight-saving changes, so land 2 h into the next one and snap back.
+  const current = bucketStart(unit, now, zone);
+  const next = unit === "hour" ? current + hour : bucketStart(unit, current + size + 2 * hour, zone);
+  let end = before === undefined ? next : bucketStart(unit, before, zone);
+  const ranges: [number, number][] = [];
+  while (ranges.length < count && end > first) {
+    const start = bucketStart(unit, end - 1, zone);
+    ranges.unshift([start, end]);
+    end = start;
+  }
   const players = db.prepare("SELECT count(DISTINCT player) AS n FROM analytics_hours WHERE bucket>=? AND bucket<?");
   const games = db.prepare(`SELECT game AS name,count(DISTINCT player) AS players,sum(plays) AS plays,sum(ms) AS playtimeMs
     FROM analytics_hours WHERE bucket>=? AND bucket<? GROUP BY game ORDER BY players DESC,playtimeMs DESC,game`);
   const links = catalog.games;
-  for(let t=start;t<end;t+=size) {
-    const rows = games.all(t,t+size) as {name:string;players:number;plays:number;playtimeMs:number}[];
-    buckets.push({start:t,players:(players.get(t,t+size) as {n:number}).n,
-      games:rows.map(row=>({...row,url:links[row.name] ?? null}))});
-  }
-  return {unit,since,buckets,hasEarlier:start>floor(since)};
+  const buckets = ranges.map(([start, stop]) => {
+    const rows = games.all(start,stop) as {name:string;players:number;plays:number;playtimeMs:number}[];
+    return {start,end:stop,players:(players.get(start,stop) as {n:number}).n,
+      games:rows.map(row=>({...row,url:links[row.name] ?? null}))};
+  });
+  return {unit,since,zone,buckets,hasEarlier:(ranges[0]?.[0] ?? first) > first};
 }

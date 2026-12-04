@@ -7,9 +7,12 @@ let batch = 0;
 let report;
 let selected;
 const covers = new Map();
+// Intervals, labels and day/week edges all follow this browser's time zone.
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const zoneLabel = new Intl.DateTimeFormat(undefined, {timeZoneName: "short"}).formatToParts(new Date()).find(part => part.type === "timeZoneName")?.value ?? zone;
 
 function title(time) {
-    const options = {timeZone: "UTC", month: "short", day: "numeric"};
+    const options = {month: "short", day: "numeric"};
     if (unit.querySelector("input:checked").value === "hour") Object.assign(options, {hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
     return (unit.querySelector("input:checked").value === "week" ? "Week of " : "") + new Date(time).toLocaleString(undefined, options);
 }
@@ -24,7 +27,7 @@ function duration(ms) {
 function select(bucket) {
     selected = bucket;
     for (const button of bars.children) button.setAttribute("aria-pressed", String(Number(button.dataset.time) === bucket.start));
-    el("games").textContent = title(bucket.start) + " UTC";
+    el("games").textContent = title(bucket.start) + " " + zoneLabel;
     el("total").textContent = bucket.players.toLocaleString();
     el("table").hidden = !bucket.games.length;
     el("empty").hidden = Boolean(bucket.games.length);
@@ -61,7 +64,7 @@ async function load() {
     el("period").textContent = "Loading player counts…";
     el("prev").disabled = el("next").disabled = true;
     try {
-        const params = new URLSearchParams({unit:unit.querySelector("input:checked").value});
+        const params = new URLSearchParams({unit:unit.querySelector("input:checked").value, tz:zone});
         if (history.at(-1) !== null) params.set("before", history.at(-1));
         const response = await fetch("/api/admin-player-analytics?" + params);
         if (!response.ok) throw new Error();
@@ -76,7 +79,7 @@ async function load() {
             const b = document.createElement("button");
             b.type = "button";
             b.dataset.time = bucket.start;
-            b.title = title(bucket.start) + " UTC · " + bucket.players + " unique players";
+            b.title = title(bucket.start) + " " + zoneLabel + " · " + bucket.players + " unique players";
             b.setAttribute("aria-label", b.title);
             const bar = document.createElement("i");
             bar.style.setProperty("--height", Math.max(2, 100 * bucket.players / peak) + "%");
@@ -88,14 +91,14 @@ async function load() {
             const shortDate = unit.querySelector("input:checked").value === "hour"
                 ? {hour: "2-digit", minute: "2-digit", hourCycle: "h23"} : {month: "short",day: "numeric"};
             if (index === 0 || index === data.buckets.length - 1 || index % Math.ceil(data.buckets.length / 5) === 0)
-                tick.textContent = new Date(bucket.start).toLocaleString(undefined,{timeZone:"UTC",...shortDate});
+                tick.textContent = new Date(bucket.start).toLocaleString(undefined,shortDate);
             b.append(track,tick);
             b.addEventListener("click", () => select(bucket));
             bars.append(b);
         }
         const latest = data.buckets.at(-1);
-        el("period").textContent = latest ? (data.buckets.length === 1 ? title(latest.start) : title(data.buckets[0].start) + " – " + title(latest.start)) + " UTC" : "No intervals recorded.";
-        el("since").textContent = "Interval tracking began " + new Date(data.since).toLocaleString() + ". Plays count once per player and game per hour.";
+        el("period").textContent = latest ? (data.buckets.length === 1 ? title(latest.start) : title(data.buckets[0].start) + " – " + title(latest.start)) + " " + zoneLabel : "No intervals recorded.";
+        el("since").textContent = "Interval tracking began " + new Date(data.since).toLocaleString() + " " + zoneLabel + ". Plays count once per player and game per hour.";
         el("prev").disabled = !data.hasEarlier;
         if (latest) select(data.buckets.find(b => b.start === previous) ?? latest);
     } catch {
