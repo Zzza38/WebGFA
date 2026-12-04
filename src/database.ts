@@ -105,6 +105,7 @@ const statements = {
     getUserByUsername: db.prepare('SELECT * FROM users WHERE username = ?'),
     getUserBySessionId: db.prepare('SELECT * FROM users WHERE session_id = ?'),
     emailExists: db.prepare('SELECT 1 FROM users WHERE email = ? COLLATE NOCASE LIMIT 1'),
+    getUserByEmail: db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE LIMIT 1'),
     getAllUsers: db.prepare('SELECT * FROM users'),
     insertUser: db.prepare(`
         INSERT INTO users (username, password, permissions, session_id, save_data, email, creation_date, creation_id, reset_id, coins)
@@ -228,6 +229,7 @@ export const users = {
     getAll: (): DbUser[] => statements.getAllUsers.all() as DbUser[],
     exists: (username: string): boolean => !!statements.getUserByUsername.get(username),
     emailExists: (email: string) => Boolean(statements.emailExists.get(email)),
+    getByEmail: (email: string): DbUser | undefined => statements.getUserByEmail.get(email) as DbUser | undefined,
     sessionExists: (sessionId: string): boolean => !!statements.sessionExists.get(sessionId),
     create: (user: Partial<DbUser> & { username: string; password: string }) => {
         const fullUser = {

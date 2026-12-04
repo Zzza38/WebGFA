@@ -3,8 +3,8 @@ import { FastifyReply, FastifyRequest } from "fastify";
 import { coinHistory, db, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
 import { refreshPopularityPeriods } from "./game-activity.js";
 
-import { randomUUID } from "node:crypto";
-import { emailAvailable, sendAccountLink } from "./account-email.js";
+import { createHash, randomInt, randomUUID } from "node:crypto";
+import { emailAvailable, sendAccountLink, sendSignupCode } from "./account-email.js";
 import path from "path";
 import fs from "fs";
 
@@ -39,6 +39,39 @@ interface CreateAccountRequest {
   password: string;
   creationID: string;
   updatedUsername?: string;
+}
+
+// Popup signups wait on a 6-digit email code. The pending state lives in creation_id as
+// "signup:<code>:<expires ms>:<wrong tries>:<session hash>" so only the browser that asked can finish.
+const signupCodeLifetime = 15 * 60 * 1000;
+const signupMaxTries = 5;
+const emailPattern = /^[^\s@,;<>:"()]+@[^\s@,;<>:"()]+\.[^\s@,;<>:"()]+$/;
+
+interface PendingSignup { code: string; expires: number; tries: number; session: string }
+
+function hashSession(sessionId: string) {
+  return createHash("sha256").update(sessionId).digest("hex").slice(0, 24);
+}
+
+function pendingSignup(account: DbUser | undefined): PendingSignup | null {
+  const parts = account?.creation_id?.split(":");
+  if (!parts || parts.length !== 5 || parts[0] !== "signup") return null;
+  return { code: parts[1], expires: Number(parts[2]), tries: Number(parts[3]), session: parts[4] };
+}
+
+function pendingSignupId({ code, expires, tries, session }: PendingSignup) {
+  return ["signup", code, expires, tries, session].join(":");
+}
+
+// Caps how many code emails one IP, email address or browser can trigger per hour.
+const signupSends = new Map<string, number[]>();
+function allowSignupSend(limits: [key: string, max: number][]) {
+  const now = Date.now();
+  if (signupSends.size > 10000) signupSends.clear();
+  const recent = limits.map(([key]) => (signupSends.get(key) ?? []).filter(time => now - time < 60 * 60 * 1000));
+  if (limits.some(([, max], i) => recent[i].length >= max)) return false;
+  limits.forEach(([key], i) => signupSends.set(key, [...recent[i], now]));
+  return true;
 }
 
 interface ResetPasswordRequest {
@@ -133,6 +166,108 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           return reply.code(503).send("Account email could not be sent.");
         }
         return reply.send("Account creation email sent.");
+      },
+      "quick-signup": async () => {
+        const settings = webgfaConfig.features.login;
+        if (!emailAvailable(settings)) return reply.code(503).send("Account email is unavailable.");
+        if (user !== "guest") return reply.code(409).send("You're already logged in.");
+        const { username, email, password } = (request.body ?? {}) as Record<string, unknown>;
+        if (typeof username !== "string" || !/^[a-zA-Z0-9_-]{3,30}$/.test(username)) {
+          return reply.code(400).send("Usernames are 3 to 30 letters, numbers, dashes or underscores.");
+        }
+        if (typeof email !== "string" || email.length > 254 || !emailPattern.test(email)) {
+          return reply.code(400).send("That email doesn't look right.");
+        }
+        if (typeof password !== "string" || password.length < 6 || password.length > 100) {
+          return reply.code(400).send("Passwords need 6 to 100 characters.");
+        }
+
+        const now = Date.now();
+        const session = hashSession(sessionId);
+        // Throw out expired pending signups so they don't hold a name or email forever.
+        for (const account of [users.get(username), users.getByEmail(email)]) {
+          const pending = pendingSignup(account);
+          if (account && pending && pending.expires < now) users.delete(account.username);
+        }
+        const byName = users.get(username);
+        const byEmail = users.getByEmail(email);
+        const ownPending = (account: DbUser | undefined) => pendingSignup(account)?.session === session;
+        if (byName && !ownPending(byName)) {
+          return reply.code(409).send(pendingSignup(byName) ? "Someone is signing up with that username right now. Pick another one." : "That username is taken.");
+        }
+        if (byEmail && byEmail.username !== username) {
+          if (!pendingSignup(byEmail)) return reply.code(409).send("That email already has an account. Log in instead.");
+          if (!ownPending(byEmail)) return reply.code(409).send("That email is already waiting on a code. Check the inbox or try again in 15 minutes.");
+          users.delete(byEmail.username);
+        }
+
+        const ip = String(request.headers["cf-connecting-ip"] ?? request.ip);
+        if (!allowSignupSend([["ip:" + ip, 30], ["email:" + email.toLowerCase(), 5], ["session:" + session, 5]])) {
+          return reply.code(429).send("That's a lot of codes. Wait a few minutes and try again.");
+        }
+
+        const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+        const creationId = pendingSignupId({ code, expires: now + signupCodeLifetime, tries: 0, session });
+        if (byName) {
+          users.update({ ...byName, password, email, creation_id: creationId });
+        } else {
+          users.create({ username, password, email, creation_id: creationId });
+        }
+        try {
+          await sendSignupCode(settings, email, username, code);
+        } catch {
+          if (users.get(username)?.creation_id === creationId) users.delete(username);
+          return reply.code(503).send("The code email couldn't be sent. Try again in a bit.");
+        }
+        return reply.send({ sent: true });
+      },
+      "verify-signup": async () => {
+        if (user !== "guest") return reply.code(409).send("You're already logged in.");
+        const { username, code } = (request.body ?? {}) as Record<string, unknown>;
+        if (typeof username !== "string" || typeof code !== "string") return reply.code(400).send("Enter the 6-digit code.");
+        const account = users.get(username);
+        const pending = pendingSignup(account);
+        if (!account || !pending || pending.session !== hashSession(sessionId)) {
+          return reply.code(404).send("That signup isn't waiting anymore. Start again.");
+        }
+        if (pending.expires < Date.now()) {
+          users.delete(username);
+          return reply.code(410).send("That code expired. Start again.");
+        }
+        if (code.replace(/\s/g, "") !== pending.code) {
+          const tries = pending.tries + 1;
+          if (tries >= signupMaxTries) {
+            users.delete(username);
+            return reply.code(429).send("Too many wrong codes. Start again.");
+          }
+          users.setCreationId(username, pendingSignupId({ ...pending, tries }));
+          const left = signupMaxTries - tries;
+          return reply.code(400).send(`Wrong code. ${left} ${left === 1 ? "try" : "tries"} left.`);
+        }
+
+        const initialCoins = webgfaConfig.features?.openai?.coinAllocation?.initial ?? 100;
+        const newSessionId = randomUUID();
+        db.transaction(() => {
+          users.update({
+            ...account,
+            permissions: "",
+            session_id: newSessionId,
+            save_data: "{}",
+            creation_date: new Date().toISOString(),
+            creation_id: null,
+            coins: initialCoins,
+          });
+          inheritGuestTaste(sessionId, username);
+          coinHistory.add({
+            username,
+            timestamp: new Date().toISOString(),
+            amount: initialCoins,
+            reason: "Initial allocation",
+            balance: initialCoins,
+          });
+        }).immediate();
+        reply.cookie("uid", newSessionId, { path: "/", httpOnly: true, secure: true });
+        return reply.send("Account Created!");
       },
       "create-account": async () => {
         const body = request.body as CreateAccountRequest;

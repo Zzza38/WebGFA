@@ -586,50 +586,130 @@ kbd {
     color: var(--on-accent);
 }
 
-.signup-nudge {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px 20px;
-    margin-bottom: 24px;
-    padding: 14px 16px 14px 18px;
-    border: 1px solid color-mix(in oklab, var(--accent), transparent 60%);
+.signup-modal {
+    width: min(440px, calc(100% - 32px));
+    max-height: calc(100dvh - 32px);
+    padding: 28px 24px 20px;
+    overflow: auto;
+    border: 1px solid color-mix(in oklab, var(--accent), transparent 55%);
     border-radius: var(--radius-lg);
-    background: linear-gradient(100deg, var(--accent-soft), var(--bg-2) 70%);
+    background: linear-gradient(160deg, var(--accent-soft), var(--bg-2) 45%), var(--bg-2);
+    color: var(--ink);
+    box-shadow: 0 24px 80px rgb(0 0 0 / .55);
 }
 
-.signup-nudge__text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: min(100%, 26ch);
-    flex: 1 1 40ch;
+.signup-modal[open] {
+    animation: wg-rise .3s var(--ease) both;
 }
 
-.signup-nudge__text span {
+.signup-modal::backdrop {
+    background: rgb(0 0 0 / .62);
+    backdrop-filter: blur(3px);
+}
+
+.signup-modal h2 {
+    margin: 0 32px 8px 0;
+    font: 700 24px/1.15 var(--font-display);
+}
+
+.signup-modal__lede {
+    margin: 0 0 18px;
     color: var(--ink-2);
 }
 
-.signup-nudge__actions {
+.signup-modal__form {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
 }
 
-.signup-nudge__close {
+.signup-modal__password {
+    position: relative;
+}
+
+.signup-modal__password input {
+    padding-right: 64px;
+}
+
+.signup-modal__reveal {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--ink-2);
+    font: 500 13px/1 var(--font-display);
+    cursor: pointer;
+    transform: translateY(-50%);
+}
+
+.signup-modal__reveal:hover {
+    background: var(--bg-3);
+    color: var(--ink);
+}
+
+.signup-modal__code {
+    font-size: 24px !important;
+    letter-spacing: .4em;
+    text-align: center;
+}
+
+.signup-modal__error {
+    min-height: 1.4em;
+    margin: 10px 0 4px;
+    color: var(--danger);
+    font-size: 14px;
+}
+
+.signup-modal__primary {
+    width: 100%;
+    min-height: 46px;
+    font-size: 15px;
+}
+
+.signup-modal__footer {
+    margin: 16px 0 0;
+    color: var(--ink-3);
+    font-size: 14px;
+    text-align: center;
+}
+
+.signup-modal__footer button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.signup-modal__footer button:hover:not(:disabled) {
+    color: var(--ink);
+}
+
+.signup-modal__footer button:disabled {
+    color: var(--ink-3);
+    text-decoration: none;
+    cursor: default;
+}
+
+.signup-modal__close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
     width: 36px;
     height: 36px;
     border: 0;
     border-radius: var(--radius);
     background: none;
     color: var(--ink-3);
-    font: 400 22px/1 var(--font-display);
+    font: 400 24px/1 var(--font-display);
     cursor: pointer;
 }
 
-.signup-nudge__close:hover {
+.signup-modal__close:hover {
     background: var(--bg-3);
     color: var(--ink);
 }

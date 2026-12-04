@@ -12,16 +12,27 @@ export function emailAvailable(settings: MailSettings) {
 }
 
 let transport: ReturnType<typeof nodemailer.createTransport>;
-export async function sendAccountLink(settings: MailSettings, recipient: string, username: string, purpose: "create" | "reset", token: string) {
+function getTransport() {
   const endpoint = new URL(process.env.SMTP_URL!);
   if (!["smtp:", "smtps:"].includes(endpoint.protocol)) throw new Error("Invalid SMTP protocol");
-  transport ??= nodemailer.createTransport({
+  return transport ??= nodemailer.createTransport({
     host: endpoint.hostname,
     port: Number(endpoint.port || (endpoint.protocol === "smtps:" ? 465 : 587)),
     secure: endpoint.protocol === "smtps:",
     requireTLS: endpoint.protocol === "smtp:" && !["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname),
     auth: endpoint.username ? { user: decodeURIComponent(endpoint.username), pass: decodeURIComponent(endpoint.password) } : undefined,
   });
+}
+
+export async function sendSignupCode(settings: MailSettings, recipient: string, username: string, code: string) {
+  const subject = code + " is your WebGFA code";
+  await getTransport().sendMail({ from: settings.email, to: { name: "", address: recipient }, subject,
+    text: "Enter " + code + " to finish creating the WebGFA account " + username + ".\n\n" +
+      "The code works for 15 minutes. If you didn't sign up, you can ignore this email." });
+}
+
+export async function sendAccountLink(settings: MailSettings, recipient: string, username: string, purpose: "create" | "reset", token: string) {
+  const transport = getTransport();
   const link = new URL("/account/" + purpose + "/", settings.url);
   if (!["http:", "https:"].includes(link.protocol)) throw new Error("Invalid site URL");
   link.searchParams.set("username", username);

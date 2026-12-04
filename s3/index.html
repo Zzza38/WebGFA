@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-src https://webgfa.ziona.dev/toolbar.html; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://kdeaoni3quzqh4oqgqdfh3hsk40ksktv.lambda-url.us-east-2.on.aws; frame-src https://kdeaoni3quzqh4oqgqdfh3hsk40ksktv.lambda-url.us-east-2.on.aws/toolbar.html; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Open WebGFA</title>
+  <title>Open site</title>
   <style>
     :root { color-scheme: dark; font: 1rem/1.5 system-ui, sans-serif; }
     body { min-height: 100dvh; display: grid; place-content: center; gap: .75rem; margin: 0; background: #0b0d11; }
@@ -14,10 +14,25 @@
   </style>
 </head>
 <body>
-  <p id="status" role="status">Opening WebGFA…</p>
-  <button type="button">Open WebGFA</button>
+  <p id="status" role="status">Opening the site…</p>
+  <button type="button">Open site</button>
   <script>
-    const destination = "https://webgfa.ziona.dev/toolbar.html";
+    const destination = "https://kdeaoni3quzqh4oqgqdfh3hsk40ksktv.lambda-url.us-east-2.on.aws/toolbar.html";
+    // Runs inside the new tab, so it keeps working after this page redirects away.
+    // The framed site posts its saved tab title and icon here because it can't reach this tab directly.
+    const tabListener = `
+      const origin = ${JSON.stringify(new URL(destination).origin)};
+      addEventListener("message", event => {
+        const frame = document.getElementById("site-frame");
+        const data = event.data;
+        if (event.origin !== origin || event.source !== frame?.contentWindow || data?.type !== "webgfa-tab") return;
+        if (typeof data.title === "string") document.title = data.title.slice(0, 200);
+        if (typeof data.icon !== "string") return;
+        let icon;
+        try { icon = new URL(data.icon); } catch { return; }
+        if (icon.origin === origin) document.getElementById("site-icon").href = icon.href;
+      });
+    `;
     let popup;
     function launch() {
       if (popup && !popup.closed) {
@@ -27,21 +42,31 @@
       popup = window.open("about:blank", "_blank");
       const status = document.querySelector("#status");
       if (!popup || popup.closed) {
-        status.textContent = "Your browser blocked the new tab. Select Open WebGFA to continue.";
+        status.textContent = "Your browser blocked the new tab. Select Open site to continue.";
         return;
       }
       popup.opener = null;
       const doc = popup.document;
       doc.documentElement.lang = "en";
-      doc.title = "WebGFA";
+      doc.title = "Game Library";
       doc.body.style.cssText = "margin:0;background:#0b0d11";
+      const icon = doc.createElement("link");
+      icon.id = "site-icon";
+      icon.rel = "icon";
+      icon.href = "data:,";
+      doc.head.append(icon);
+      const listener = doc.createElement("script");
+      listener.textContent = tabListener;
+      doc.body.append(listener);
       const frame = doc.createElement("iframe");
-      frame.title = "WebGFA and navigation";
+      frame.id = "site-frame";
+      frame.title = "Game library and navigation";
       frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
       frame.allowFullscreen = true;
       frame.src = destination;
       doc.body.append(frame);
-      status.textContent = "WebGFA opened in a new tab.";
+      status.textContent = "The site opened in a new tab.";
+      location.replace("https://hwps.schoology.com");
     }
     document.querySelector("button").addEventListener("click", launch);
     launch();
