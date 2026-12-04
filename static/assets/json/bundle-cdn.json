@@ -1633,5 +1633,11 @@
    "helltakerweb/Build/webgl.data",
    "helltakerweb/Build/webgl.wasm"
   ]
+ },
+ "858bdeea10f00ab8c5a6": {
+  "source": "web-ports/geometry-dash@e80340c90b18be70cd6e84bc594cd1edfb389c02",
+  "base": "https://cdn.jsdelivr.net/gh/web-ports/geometry-dash@e80340c90b18be70cd6e84bc594cd1edfb389c02/",
+  "pinned": true,
+  "keep": []
  }
 }
