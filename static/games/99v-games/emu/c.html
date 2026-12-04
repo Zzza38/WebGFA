@@ -63,7 +63,15 @@
         let EJS_gameID = id;
         let EJS_gameUrl;
         let EJS_biosUrl;
-        if (sys == "psx") {
+        const mirroredGameBoyArchives = new Map([
+            ["pokemon-yellow", "Pokemon - Yellow Version (UE) [C][!].zip"],
+            ["pokemon-red-version", "Pokemon - Red Version (UE)[!].zip"],
+            ["legend-of-zelda-the-links-awakening", "Legend of Zelda, The - Links Awakening (V1.2) (U) [!].zip"],
+        ]);
+        const gameBoyArchive = sys === "gb" ? mirroredGameBoyArchives.get(game) : undefined;
+        if (gameBoyArchive) {
+            EJS_gameUrl = "/games/bundle-files/a689d415d2a38771d414/" + encodeURIComponent(gameBoyArchive);
+        } else if (sys == "psx") {
             EJS_gameUrl = "https://storage.googleapis.com/imadejptr-v2/old/" + sys + "/" + game + ".zip";
             EJS_biosUrl = "https://cdn.glitch.me/390c93a7-960a-46dc-86c4-e2c242f9dcc8/scph5501.bin"; // this is for arcade games :>
         } else if (sys == "arcade" || sys == "mame" || sys == "mame2003" || sys == "atari2600") {

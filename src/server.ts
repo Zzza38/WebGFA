@@ -185,14 +185,23 @@ function bundleMirrors({ owner, repo, rev }: BundleSource, file: string): string
   ];
 }
 
-async function mirrorAnswers(url: string): Promise<boolean> {
+async function probeMirror(candidate: string): Promise<string | null> {
   try {
-    const response = await fetch(url, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(6000) });
-    await response.body?.cancel();
-    return response.status === 200 || response.status === 206;
+    let url = new URL(candidate);
+    const signal = AbortSignal.timeout(6000);
+    for (let redirects = 0; redirects <= 20; redirects++) {
+      if (url.hostname === "raw.githubusercontent.com") return null;
+      const response = await fetch(url, { headers: { Range: "bytes=0-0" }, redirect: "manual", signal });
+      await response.body?.cancel();
+      if (response.status === 200 || response.status === 206) return url.href;
+      const location = response.headers.get("location");
+      if (!location || ![301, 302, 303, 307, 308].includes(response.status)) return null;
+      url = new URL(location, url);
+    }
   } catch {
-    return false;
+    return null;
   }
+  return null;
 }
 
 const mirrorChoices = new Map<string, { url: string | null; expires: number }>();
@@ -205,10 +214,8 @@ async function pickMirror(key: string, urls: string[]): Promise<string | null> {
     probe = (async () => {
       let url: string | null = null;
       for (const candidate of urls) {
-        if (await mirrorAnswers(candidate)) {
-          url = candidate;
-          break;
-        }
+        url = await probeMirror(candidate);
+        if (url) break;
       }
       if (mirrorChoices.size > 50_000) mirrorChoices.clear();
       mirrorChoices.set(key, { url, expires: Date.now() + (url ? 6 * 3600_000 : 5 * 60_000) });
