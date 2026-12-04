@@ -5,9 +5,12 @@ import { db, users } from "./database.js";
 import { buildFeed, mergePreferences, recordChoice, recordFeedback, recordImpressions, recordTool } from "./recommendations.js";
 import { mergeTasteActivity } from "./taste-activity.js";
 
+// Tools only admins can see. The routes behind them check the admin permission on their own too.
+export const adminOnlyTools = new Set(["Admin Panel", "Web SSH"]);
+
 export function allowedTools(admin: boolean): Record<string, string> {
-  const { "Admin Panel": panel, ...publicTools } = catalog.tools;
-  return admin ? { ...publicTools, "Admin Panel": panel } : publicTools;
+  if (admin) return { ...catalog.tools };
+  return Object.fromEntries(Object.entries(catalog.tools).filter(([name]) => !adminOnlyTools.has(name)));
 }
 
 export const inheritGuestTaste = db.transaction((session: string, username: string) => {
