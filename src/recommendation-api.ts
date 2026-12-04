@@ -6,7 +6,7 @@ import { buildFeed, mergePreferences, recordChoice, recordFeedback, recordImpres
 import { mergeTasteActivity } from "./taste-activity.js";
 
 // Tools only admins can see. The routes behind them check the admin permission on their own too.
-export const adminOnlyTools = new Set(["Admin Panel", "Web SSH"]);
+export const adminOnlyTools = new Set(["Admin Panel", "Web SSH", "T3 Code"]);
 
 export function allowedTools(admin: boolean): Record<string, string> {
   if (admin) return { ...catalog.tools };
