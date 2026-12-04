@@ -49,6 +49,22 @@ function openAboutBlank() {
         panicScript.src = panicSrc;
         doc.head.append(panicScript);
     }
+    // Keep game saves syncing while the framed page changes. Copy this page's stamped script URL and
+    // its import map (which stamps the modules save-sync imports) so the popup never loads a stale copy.
+    const saveSrc = document.querySelector('script[src*="/assets/js/save-sync.js"]')?.src;
+    const saveMap = document.querySelector("script[type=importmap][data-webgfa-saves]");
+    if (saveSrc && saveMap) {
+        const map = doc.createElement("script");
+        map.type = "importmap";
+        // Absolute URLs, so the map doesn't depend on the popup's about:blank base URL.
+        const { imports } = JSON.parse(saveMap.textContent);
+        map.textContent = JSON.stringify({ imports: Object.fromEntries(Object.entries(imports)
+            .map(([from, to]) => [new URL(from, location.href).href, new URL(to, location.href).href])) });
+        const saveSync = doc.createElement("script");
+        saveSync.type = "module";
+        saveSync.src = saveSrc;
+        doc.head.append(map, saveSync);
+    }
     doc.body.append(frame, siteScript);
     let toolbarStarted = false;
     const startToolbar = () => {
