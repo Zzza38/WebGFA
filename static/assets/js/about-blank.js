@@ -39,6 +39,9 @@ function openAboutBlank() {
     const script = doc.createElement("script");
     script.type = "module";
     script.src = new URL("/assets/js/about-blank-navigation.js", location.href).href;
+    // The popup has no server-rendered HTML, so hand it this page's version-stamped Friends script URL.
+    const friendsSrc = document.querySelector('script[src*="/assets/js/friends.js"]')?.src;
+    if (friendsSrc) doc.documentElement.dataset.friendsSrc = friendsSrc;
     doc.body.append(frame, siteScript);
     let toolbarStarted = false;
     const startToolbar = () => {

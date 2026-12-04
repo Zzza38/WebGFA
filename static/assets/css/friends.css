@@ -1,0 +1,618 @@
+/*
+ * Friends button, drawer and request toasts (/assets/js/friends.js).
+ * Loaded on site pages, in the about:blank toolbar and inside Messages, so it reads the shared webgfa.css tokens
+ * when they exist and falls back to the same default values when they don't.
+ */
+.wgf {
+    --wgf-bg: var(--bg, #000000);
+    --wgf-ink: var(--ink, #f1f4f8);
+    --wgf-accent: var(--accent, #007bff);
+    --wgf-on-accent: var(--on-accent, #ffffff);
+    --wgf-danger: #ff4d5e;
+    --wgf-bg-2: color-mix(in oklab, var(--wgf-bg), var(--wgf-ink) 5%);
+    --wgf-bg-3: color-mix(in oklab, var(--wgf-bg), var(--wgf-ink) 9%);
+    --wgf-bg-4: color-mix(in oklab, var(--wgf-bg), var(--wgf-ink) 14%);
+    --wgf-line: color-mix(in oklab, var(--wgf-bg), var(--wgf-ink) 14%);
+    --wgf-line-2: color-mix(in oklab, var(--wgf-bg), var(--wgf-ink) 24%);
+    --wgf-ink-2: color-mix(in oklab, var(--wgf-ink), var(--wgf-bg) 30%);
+    --wgf-ink-3: color-mix(in oklab, var(--wgf-ink), var(--wgf-bg) 52%);
+    --wgf-accent-soft: color-mix(in oklab, var(--wgf-accent), transparent 82%);
+    --wgf-font: "Bricolage Grotesque", "Trebuchet MS", system-ui, sans-serif;
+    --wgf-mono: "Martian Mono", ui-monospace, "Cascadia Mono", monospace;
+    --wgf-ease: cubic-bezier(.2, .7, .2, 1);
+    color-scheme: dark;
+}
+
+.wgf *,
+.wgf *::before,
+.wgf *::after {
+    box-sizing: border-box;
+}
+
+.wgf-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.wgf-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ---------- The Friends button ---------- */
+
+.wgf-trigger {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 11px;
+    border: 1px solid var(--wgf-line-2);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--wgf-ink);
+    font: 600 14px/1 var(--wgf-font);
+    cursor: pointer;
+    transition: background-color .15s, border-color .15s;
+}
+
+.wgf-trigger:hover {
+    border-color: var(--wgf-ink-3);
+    background: var(--wgf-bg-3);
+}
+
+.wgf-trigger:focus-visible,
+.wgf-btn:focus-visible,
+.wgf-close:focus-visible,
+.wgf-input:focus-visible {
+    outline: 2px solid var(--wgf-accent);
+    outline-offset: 2px;
+}
+
+.wgf-badge {
+    display: inline-grid;
+    place-items: center;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--wgf-danger);
+    color: #1a0306;
+    font: 600 11px/1 var(--wgf-mono);
+}
+
+/* In the cloak toolbar it's an icon button with the badge on its corner. */
+.toolbar:has(> .wgf-trigger--toolbar:not([hidden])) {
+    grid-template-columns: auto auto auto auto minmax(0, 1fr) auto;
+}
+
+.toolbar > .wgf-trigger--toolbar {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    color: var(--wgf-ink-2);
+}
+
+.toolbar > .wgf-trigger--toolbar[hidden] {
+    display: none;
+}
+
+.toolbar > .wgf-trigger--toolbar:hover {
+    background: var(--hover, var(--wgf-bg-4));
+    color: var(--wgf-ink);
+}
+
+.wgf-trigger--toolbar .wgf-badge {
+    position: absolute;
+    top: 1px;
+    right: 0;
+    min-width: 17px;
+    height: 17px;
+    font-size: 10px;
+    box-shadow: 0 0 0 2px var(--bar, var(--wgf-bg));
+}
+
+@media (max-width: 560px) {
+    .wgf-trigger:not(.wgf-trigger--toolbar) {
+        padding: 7px 9px;
+    }
+
+    .wgf-trigger__label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+}
+
+/* ---------- The drawer ---------- */
+
+.wgf-drawer {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(420px, 100vw);
+    max-width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--wgf-line);
+    background: var(--wgf-bg-2);
+    color: var(--wgf-ink);
+    font: 400 15px/1.5 var(--wgf-font);
+    box-shadow: -24px 0 60px -24px rgb(0 0 0 / .8);
+    overflow: hidden;
+}
+
+.wgf-drawer[open] {
+    animation: wgf-slide-in .24s var(--wgf-ease);
+}
+
+.wgf-drawer::backdrop {
+    background: rgb(0 0 0 / .55);
+    backdrop-filter: blur(2px);
+}
+
+@keyframes wgf-slide-in {
+    from {
+        transform: translateX(100%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wgf-drawer[open],
+    .wgf-toast {
+        animation: none;
+    }
+}
+
+.wgf-drawer__inner {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.wgf-drawer__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px 12px 20px;
+    border-bottom: 1px solid var(--wgf-line);
+}
+
+.wgf-drawer__head h2 {
+    margin: 0;
+    font: 750 22px/1.1 var(--wgf-font);
+    letter-spacing: -.02em;
+}
+
+.wgf-close {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--wgf-ink-2);
+    cursor: pointer;
+}
+
+.wgf-close:hover {
+    background: var(--wgf-bg-4);
+    color: var(--wgf-ink);
+}
+
+.wgf-close--small {
+    width: 30px;
+    height: 30px;
+}
+
+.wgf-close--small .wgf-icon {
+    width: 15px;
+    height: 15px;
+}
+
+.wgf-status {
+    margin: 0;
+    padding: 0 20px;
+    font-size: 14px;
+}
+
+.wgf-status:not(:empty) {
+    padding-block: 10px;
+    border-bottom: 1px solid var(--wgf-line);
+    background: color-mix(in oklab, var(--wgf-accent), transparent 88%);
+}
+
+.wgf-status[data-tone="error"]:not(:empty) {
+    background: color-mix(in oklab, var(--wgf-danger), transparent 85%);
+    color: color-mix(in oklab, var(--wgf-danger), var(--wgf-ink) 45%);
+}
+
+.wgf-drawer__body {
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px 20px max(28px, env(safe-area-inset-bottom));
+}
+
+.wgf-section {
+    padding-block: 16px;
+}
+
+.wgf-section:not([hidden]) ~ .wgf-section:not([hidden]) {
+    border-top: 1px solid var(--wgf-line);
+}
+
+.wgf-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 10px;
+    color: var(--wgf-ink-2);
+    font: 500 11px/1.4 var(--wgf-mono);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.wgf-count {
+    padding: 1px 6px;
+    border: 1px solid var(--wgf-line-2);
+    border-radius: 4px;
+    color: var(--wgf-ink-3);
+    font-size: 10px;
+}
+
+.wgf-hint,
+.wgf-empty {
+    margin: 8px 0 0;
+    color: var(--wgf-ink-3);
+    font-size: 13.5px;
+}
+
+.wgf-empty {
+    padding: 14px;
+    border: 1px dashed var(--wgf-line-2);
+    border-radius: 10px;
+    color: var(--wgf-ink-2);
+}
+
+.wgf-hint--error {
+    color: color-mix(in oklab, var(--wgf-danger), var(--wgf-ink) 45%);
+}
+
+.wgf-search {
+    position: relative;
+}
+
+.wgf-search__icon {
+    position: absolute;
+    top: 50%;
+    left: 12px;
+    color: var(--wgf-ink-3);
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.wgf-input {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 13px 10px 38px;
+    border: 1px solid var(--wgf-line-2);
+    border-radius: 6px;
+    background: var(--wgf-bg);
+    color: var(--wgf-ink);
+    font: 400 15px/1.4 var(--wgf-font);
+}
+
+.wgf-input:focus {
+    border-color: var(--wgf-accent);
+    box-shadow: 0 0 0 3px var(--wgf-accent-soft);
+}
+
+.wgf-results .wgf-list {
+    margin-top: 10px;
+}
+
+.wgf-list {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.wgf-row {
+    border: 1px solid var(--wgf-line);
+    border-radius: 10px;
+    background: var(--wgf-bg);
+}
+
+.wgf-row__main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    min-height: 56px;
+    padding: 8px 8px 8px 10px;
+}
+
+/* On narrow screens the buttons drop under the name instead of squeezing it. */
+.wgf-row__main > .wgf-row__actions {
+    margin-left: auto;
+}
+
+.wgf-row__text {
+    display: grid;
+    flex: 1 1 80px;
+    min-width: 0;
+}
+
+.wgf-row__text strong,
+.wgf-row__text small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wgf-row__text strong {
+    font-weight: 650;
+}
+
+.wgf-row__text small {
+    color: var(--wgf-ink-3);
+    font-size: 12.5px;
+}
+
+.wgf-row__actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.wgf-menu,
+.wgf-confirm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px 10px 56px;
+}
+
+.wgf-confirm {
+    display: grid;
+    padding-left: 10px;
+}
+
+.wgf-confirm p {
+    margin: 0;
+    color: var(--wgf-ink-2);
+    font-size: 13.5px;
+}
+
+.wgf-confirm .wgf-row__actions {
+    justify-content: flex-start;
+}
+
+.wgf-avatar {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--wgf-accent-soft);
+    color: var(--wgf-ink);
+    font: 700 15px/1 var(--wgf-font);
+}
+
+.wgf-avatar img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.wgf-avatar--icon {
+    color: var(--wgf-accent);
+}
+
+.wgf-blocked summary {
+    margin: 0;
+    cursor: pointer;
+    list-style: none;
+}
+
+.wgf-blocked summary::-webkit-details-marker {
+    display: none;
+}
+
+.wgf-blocked summary::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    margin-left: 2px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg) translateY(-2px);
+    transition: transform .15s;
+}
+
+.wgf-blocked[open] summary::after {
+    transform: rotate(-135deg) translateY(-1px);
+}
+
+/* ---------- Buttons (same shapes as .wg-btn in webgfa.css) ---------- */
+
+.wgf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 6px 12px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--wgf-ink);
+    font: 650 13px/1.1 var(--wgf-font);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform .15s var(--wgf-ease), background-color .15s, border-color .15s, color .15s;
+}
+
+.wgf-btn:active {
+    transform: translateY(1px);
+}
+
+.wgf-btn:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.wgf-btn--primary {
+    background: var(--wgf-accent);
+    color: var(--wgf-on-accent);
+}
+
+.wgf-btn--primary:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--wgf-accent), white 12%);
+}
+
+.wgf-btn--soft {
+    background: var(--wgf-accent-soft);
+    color: color-mix(in oklab, var(--wgf-accent), var(--wgf-ink) 55%);
+}
+
+.wgf-btn--soft:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--wgf-accent), transparent 70%);
+}
+
+.wgf-btn--ghost {
+    border-color: var(--wgf-line-2);
+}
+
+.wgf-btn--ghost:hover:not(:disabled) {
+    border-color: var(--wgf-ink-3);
+    background: var(--wgf-bg-3);
+}
+
+.wgf-btn--danger {
+    background: var(--wgf-danger);
+    color: #1a0306;
+}
+
+.wgf-btn--danger:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--wgf-danger), white 12%);
+}
+
+.wgf-btn--icon {
+    width: 34px;
+    padding: 0;
+    color: var(--wgf-ink-3);
+}
+
+.wgf-btn--icon:hover:not(:disabled),
+.wgf-btn--icon[aria-expanded="true"] {
+    background: var(--wgf-bg-3);
+    color: var(--wgf-ink);
+}
+
+/* ---------- Toasts ---------- */
+
+.wgf-toasts {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 2147483000;
+    display: grid;
+    gap: 10px;
+    width: min(360px, calc(100vw - 32px));
+    pointer-events: none;
+}
+
+.wgf-toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 8px 12px 14px;
+    border: 1px solid var(--wgf-line-2);
+    border-left: 3px solid var(--wgf-accent);
+    border-radius: 10px;
+    background: var(--wgf-bg-2);
+    color: var(--wgf-ink);
+    font: 400 14px/1.45 var(--wgf-font);
+    box-shadow: 0 18px 40px -18px rgb(0 0 0 / .85);
+    pointer-events: auto;
+    animation: wgf-toast-in .26s var(--wgf-ease);
+    transition: opacity .2s, transform .2s;
+}
+
+.wgf-toast--leaving {
+    opacity: 0;
+    transform: translateX(16px);
+}
+
+@keyframes wgf-toast-in {
+    from {
+        opacity: 0;
+        transform: translateX(24px);
+    }
+}
+
+.wgf-toast__body {
+    display: grid;
+    flex: 1;
+    gap: 9px;
+    min-width: 0;
+}
+
+.wgf-toast__text {
+    margin: 0;
+    padding-top: 2px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.wgf-toast__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+@media (max-width: 560px) {
+    .wgf-toasts {
+        right: 12px;
+        bottom: 12px;
+        width: calc(100vw - 24px);
+    }
+}

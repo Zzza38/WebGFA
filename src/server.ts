@@ -95,6 +95,10 @@ const extraTags = [
   // guest sign-up popup; runs after the config above and skips pages without the site nav
   "<script src='/assets/js/account-nudge.js' defer></script>",
 
+  // Friends button, drawer and request toasts; skips pages without the site nav or game toolbar
+  "<link rel='stylesheet' href='/assets/css/friends.css'>",
+  "<script src='/assets/js/friends.js' defer></script>",
+
   // particles div
   "<div id='particles-js' style='position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;'></div>",
 ];
