@@ -30,6 +30,7 @@ import { handleRecommendations } from "./recommendation-api.js";
 import { handleApiRequest } from "./api.js";
 import { registerChat } from "./chat.js";
 import { registerSaves } from "./saves.js";
+import { registerWebSsh } from "./webssh.js";
 
 // Dotenv
 import { config } from "dotenv";
@@ -256,6 +257,7 @@ fastify.addHook("onRequest", async request => {
 });
 registerChat(fastify, path.resolve(__dirname, ".."));
 registerSaves(fastify);
+registerWebSsh(fastify, Number(webgfaConfig.ports.webssh) || 2222);
 
 // Post Requests
 fastify.post("/webhook/github", handleGitHubWebhook);
