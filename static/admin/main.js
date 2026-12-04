@@ -2,6 +2,7 @@
 let currentUser = null;
 let allUsers = [];
 let filteredUsers = [];
+let userSort = { key: 'username', dir: 'asc' };
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', async () => {
@@ -65,9 +66,7 @@ function switchTab(tabName) {
 
     // Activate selected button
     document.querySelector(`[data-tab="${tabName}"]`).classList.add('active');
-
-    // Load data for the tab
-    if (tabName === 'stats') loadGameStats();
+    // Dashboard and Game Stats load themselves from insights.js.
 }
 
 // Modal management
@@ -120,6 +119,18 @@ function setupUserManagement() {
         renderUsersTable(filteredUsers);
     });
 
+    // Sortable columns
+    document.querySelectorAll('#users-table th[data-sort] button').forEach(button => {
+        button.addEventListener('click', () => {
+            const key = button.parentElement.dataset.sort;
+            const numeric = ['plays', 'playtimeMs', 'lastPlayed', 'coins'].includes(key);
+            userSort = userSort.key === key
+                ? { key, dir: userSort.dir === 'asc' ? 'desc' : 'asc' }
+                : { key, dir: numeric ? 'desc' : 'asc' };
+            renderUsersTable(filteredUsers);
+        });
+    });
+
     // Create user button
     document.getElementById('create-user-btn').addEventListener('click', () => {
         document.getElementById('create-user-form').reset();
@@ -160,17 +171,30 @@ async function loadUsers() {
     }
 }
 
+function sortUsers(users) {
+    const { key, dir } = userSort;
+    const value = user => key === 'creationDate' ? Date.parse(user.creationDate) || 0 : user[key] ?? 0;
+    return [...users].sort((a, b) => {
+        const x = value(a), y = value(b);
+        const order = typeof x === 'string' ? x.localeCompare(y, undefined, { sensitivity: 'base' }) : x - y;
+        return dir === 'asc' ? order : -order;
+    });
+}
+
 function renderUsersTable(users) {
     const tbody = document.getElementById('users-tbody');
+    document.querySelectorAll('#users-table th[data-sort]').forEach(th => {
+        th.setAttribute('aria-sort', th.dataset.sort === userSort.key ? (userSort.dir === 'asc' ? 'ascending' : 'descending') : 'none');
+    });
 
     if (users.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 20px;">No users found</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; padding: 20px;">No users found</td></tr>';
         return;
     }
 
-    tbody.innerHTML = users.map(user => `
+    tbody.innerHTML = sortUsers(users).map(user => `
         <tr>
-            <td><strong>${escapeHtml(user.username)}</strong></td>
+            <td><button type="button" class="in-link in-user" data-player="account:${escapeHtml(user.username)}" title="Open player analytics"><strong>${escapeHtml(user.username)}</strong></button></td>
             <td>
                 <div class="password-container">
                     <span class="password-text" data-password="${escapeHtml(user.password)}">••••••••</span>
@@ -183,7 +207,10 @@ function renderUsersTable(users) {
                 </div>
             </td>
             <td>${renderPermissionBadge(user.permissions)}</td>
-            <td>${user.coins}</td>
+            <td class="num">${Number(user.plays || 0).toLocaleString()}</td>
+            <td class="num">${user.playtimeMs ? window.WebGFA.formatPlaytime(user.playtimeMs) : '—'}</td>
+            <td class="num">${user.lastPlayed ? formatDate(user.lastPlayed) : '—'}</td>
+            <td class="num">${user.coins}</td>
             <td>${escapeHtml(user.email) || '<span style="color: #666;">N/A</span>'}</td>
             <td>${user.creationDate ? formatDate(user.creationDate) : 'N/A'}</td>
             <td>
@@ -402,44 +429,6 @@ async function deleteUser(username) {
         console.error('Error deleting user:', error);
         showError(error.message);
     }
-}
-
-// ===== GAME STATS =====
-
-async function loadGameStats() {
-    try {
-        const response = await fetch('/api/admin-get-game-stats');
-        if (!response.ok) throw new Error('Failed to load stats');
-
-        const data = await response.json();
-        renderGameStats(data.stats, data.lastUpdated);
-    } catch (error) {
-        console.error('Error loading stats:', error);
-        showError('Failed to load game statistics');
-    }
-}
-
-function renderGameStats(stats, lastUpdated) {
-    const tbody = document.getElementById('stats-tbody');
-
-    const statsList = Object.entries(stats)
-        .map(([name, data]) => ({ name, ...data }))
-        .sort((a, b) => b.allTime - a.allTime);
-
-    if (statsList.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 20px;">No statistics available</td></tr>';
-        return;
-    }
-
-    tbody.innerHTML = statsList.map(game => `
-        <tr>
-            <td><strong>${escapeHtml(game.name)}</strong></td>
-            <td>${game.allTime || 0}</td>
-            <td>${game.monthly || 0}</td>
-            <td>${game.weekly || 0}</td>
-            <td>${window.WebGFA.formatPlaytime(game.playtimeMs)}</td>
-        </tr>
-    `).join('');
 }
 
 // ===== SYSTEM TOOLS =====

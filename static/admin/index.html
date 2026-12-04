@@ -7,6 +7,7 @@
     <link rel="icon" href="/favicon.ico">
     <link rel="stylesheet" href="/assets/css/webgfa.css">
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="insights.css">
 </head>
 <body>
     <script src="/assets/js/site.js"></script>
@@ -24,17 +25,27 @@
 
         <!-- Tab Navigation -->
         <nav class="tab-nav">
-            <button class="tab-btn active" data-tab="users">Users</button>
-            <button class="tab-btn" data-tab="messages">Messages</button>
-            <button class="tab-btn" data-tab="analytics">Player counts</button>
+            <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
+            <button class="tab-btn" data-tab="users">Users</button>
             <button class="tab-btn" data-tab="stats">Game Stats</button>
+            <button class="tab-btn" data-tab="analytics">Player counts</button>
+            <button class="tab-btn" data-tab="messages">Messages</button>
             <button class="tab-btn" data-tab="system">System</button>
         </nav>
 
         <!-- Tab Content Areas -->
         <div class="tab-content">
+            <!-- Dashboard Tab -->
+            <section id="dashboard-tab" class="tab-panel active" aria-labelledby="dashboard-heading">
+                <div class="panel-header">
+                    <h2 id="dashboard-heading">Dashboard</h2>
+                    <div class="in-filters"><div id="dashboard-range"></div><button type="button" id="dashboard-refresh" class="small-btn">Refresh</button></div>
+                </div>
+                <div id="dashboard-body"><p class="in-empty">Loading…</p></div>
+            </section>
+
             <!-- Users Tab -->
-            <div id="users-tab" class="tab-panel active">
+            <div id="users-tab" class="tab-panel">
                 <div class="panel-header">
                     <h2>User Management</h2>
                     <button id="create-user-btn" class="primary-btn">+ Create User</button>
@@ -48,17 +59,20 @@
                     <table id="users-table">
                         <thead>
                             <tr>
-                                <th>Username</th>
+                                <th data-sort="username" aria-sort="none"><button type="button" class="in-sort">Username<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th>Password</th>
-                                <th>Permissions</th>
-                                <th>Coins</th>
-                                <th>Email</th>
-                                <th>Created</th>
+                                <th data-sort="permissions" aria-sort="none"><button type="button" class="in-sort">Permissions<span class="in-sort-mark" aria-hidden="true"></span></button></th>
+                                <th class="num" data-sort="plays" aria-sort="none"><button type="button" class="in-sort">Plays<span class="in-sort-mark" aria-hidden="true"></span></button></th>
+                                <th class="num" data-sort="playtimeMs" aria-sort="none"><button type="button" class="in-sort">Playtime<span class="in-sort-mark" aria-hidden="true"></span></button></th>
+                                <th class="num" data-sort="lastPlayed" aria-sort="none"><button type="button" class="in-sort">Last played<span class="in-sort-mark" aria-hidden="true"></span></button></th>
+                                <th class="num" data-sort="coins" aria-sort="none"><button type="button" class="in-sort">Coins<span class="in-sort-mark" aria-hidden="true"></span></button></th>
+                                <th data-sort="email" aria-sort="none"><button type="button" class="in-sort">Email<span class="in-sort-mark" aria-hidden="true"></span></button></th>
+                                <th data-sort="creationDate" aria-sort="none"><button type="button" class="in-sort">Created<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody id="users-tbody">
-                            <tr><td colspan="7" style="text-align: center; padding: 20px;">Loading...</td></tr>
+                            <tr><td colspan="10" style="text-align: center; padding: 20px;">Loading...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -85,28 +99,13 @@
 <p id="analytics-since"></p>
 </section>
             <!-- Stats Tab -->
-            <div id="stats-tab" class="tab-panel">
+            <section id="stats-tab" class="tab-panel" aria-labelledby="stats-heading">
                 <div class="panel-header">
-                    <h2>Game Popularity Statistics</h2>
+                    <h2 id="stats-heading">Game stats</h2>
+                    <div class="in-filters"><div id="games-range"></div><button type="button" id="games-refresh" class="small-btn">Refresh</button></div>
                 </div>
-
-                <div class="stats-table-container">
-                    <table id="stats-table">
-                        <thead>
-                            <tr>
-                                <th>Game Name</th>
-                                <th>All-Time</th>
-                                <th>Monthly</th>
-                                <th>Weekly</th>
-                                <th>Total playtime</th>
-                            </tr>
-                        </thead>
-                        <tbody id="stats-tbody">
-                            <tr><td colspan="5" style="text-align: center; padding: 20px;">Loading...</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+                <div id="games-body"><p class="in-empty">Loading…</p></div>
+            </section>
 
             <!-- System Tab -->
             <div id="system-tab" class="tab-panel">
@@ -129,6 +128,15 @@
                 </div>
             </div>
         </div>
+    </div>
+
+    <!-- Player and game details. Opened by #player=… or #game=… in the address. -->
+    <div id="insight-sheet" class="sheet" hidden>
+        <div class="sheet-backdrop"></div>
+        <section class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+            <div class="sheet-bar"><button type="button" class="sheet-close small-btn">← Back</button></div>
+            <div id="sheet-body"></div>
+        </section>
     </div>
 
     <!-- Modals -->
@@ -204,5 +212,6 @@
 
     <script src="main.js"></script>
     <script type="module" src="./player-analytics.js"></script>
+    <script type="module" src="./insights.js"></script>
 </body>
 </html>
