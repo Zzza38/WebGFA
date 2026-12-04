@@ -268,11 +268,6 @@ async function loadTools() {
         if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
         const toolsJSON = await response.json();
         const tools = toolsJSON.base;
-        if (tools.Interstellar) {
-            const link = document.querySelector(".proxyLink");
-            link.href = tools.Interstellar.replace(/\/$/, "") + "/a/" + encodeUV(link.href);
-            link.hidden = false;
-        }
         let names = Object.keys(tools);
         let links = Object.values(tools);
         allTools = names.map((name, index) => ({
@@ -418,19 +413,7 @@ function reloadCustomization() {
     window.WebGFA?.applyCustomization?.();
 }
 
-function encodeUV(url) {
-    return encodeURIComponent(
-        url.split("")
-            .map((char, index) => index % 2 === 1 ? String.fromCharCode(2 ^ char.charCodeAt()) : char)
-            .join("")
-    );
-}
 
-document.querySelectorAll('.popup').forEach(popup => {
-    popup.addEventListener('click', () => {
-        popup.style.display = 'none';
-    });
-});
 
 
 document.addEventListener("mousemove", (event) => {
