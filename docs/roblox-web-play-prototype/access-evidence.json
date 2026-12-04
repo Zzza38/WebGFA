@@ -1,0 +1,37 @@
+{
+  "http": [
+    {
+      "path": "/games/roblox/play/www.roblox.com/",
+      "check": "proxied page",
+      "admin": 200,
+      "nonAdmin": 403,
+      "guest": 403
+    },
+    {
+      "path": "/games/roblox/play/__webgfa-sw.js",
+      "check": "service worker",
+      "admin": 200,
+      "nonAdmin": 403,
+      "guest": 403
+    },
+    {
+      "path": "/games/roblox/play/__webgfa-bootstrap.js",
+      "check": "runtime script",
+      "admin": 200,
+      "nonAdmin": 403,
+      "guest": 403
+    },
+    {
+      "path": "/games/roblox/play/evil.example/",
+      "check": "blocked arbitrary host",
+      "admin": 400,
+      "nonAdmin": 403,
+      "guest": 403
+    }
+  ],
+  "websocket": {
+    "admin": "HTTP/1.1 404 Not Found",
+    "nonAdmin": "HTTP/1.1 403 Forbidden",
+    "note": "Admin handshake reached realtime.roblox.com; non-admin was denied locally."
+  }
+}
