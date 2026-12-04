@@ -155,18 +155,7 @@
         applyCustomization, filterSafe, filterDisplayText, displayWords: { site: "WеbGFА", game: "Gаmе", games: "Gаmеs" },
         formatPlaytime, inFrame: root.classList.contains("in-frame")
     });
-
-    // Pages with the site nav get the guest sign-up nudge. The About Blank shell has no nav, so it skips this.
-    // It reuses this script's ?v= stamp so a deploy refreshes both together.
-    const version = document.currentScript?.src ? new URL(document.currentScript.src).searchParams.get("v") : null;
-    const loadAccountNudge = () => {
-        if (!document.querySelector(".wg-nav")) return;
-        const nudge = document.createElement("script");
-        nudge.src = "/assets/js/account-nudge.js" + (version ? "?v=" + version : "");
-        document.body.append(nudge);
-    };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadAccountNudge, { once: true });
-    else loadAccountNudge();
+    // The guest sign-up nudge is injected by the server (src/server.ts extraTags) so it gets its own ?v= stamp.
 })();
 
 
