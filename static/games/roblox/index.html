@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Roblox</title>
+  <link rel="icon" href="/games/roblox/cover.jpg">
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <style>
+    .roblox-launch {
+      display: grid;
+      place-items: center;
+      min-height: 100dvh;
+      padding: 24px 16px;
+    }
+    .roblox-card {
+      width: min(560px, 100%);
+      padding: 0 0 22px;
+      overflow: hidden;
+    }
+    .roblox-card img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1200 / 630;
+      object-fit: cover;
+    }
+    .roblox-card .body { padding: 20px 22px 0; }
+    .roblox-card h1 { margin: 0 0 8px; font-size: 28px; }
+    .roblox-card ol { margin: 14px 0 18px; padding-left: 20px; color: var(--ink-2); }
+    .roblox-card li + li { margin-top: 6px; }
+    .roblox-card .note { margin: 14px 0 0; color: var(--ink-3); font-size: 13px; }
+    .roblox-card .wg-btn { width: 100%; min-height: 46px; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <script src="/assets/js/site.js"></script>
+  <main class="roblox-launch">
+    <section class="roblox-card wg-panel">
+      <img src="/games/roblox/cover.jpg" alt="">
+      <div class="body">
+        <h1>Roblox</h1>
+        <p>Roblox now runs right in your browser with its official <strong>Web Play</strong> beta. No download needed.</p>
+        <ol>
+          <li>Open Roblox below (it opens in a new tab).</li>
+          <li>Log in to your Roblox account.</li>
+          <li>Pick a game and press <strong>Play in browser</strong>.</li>
+        </ol>
+        <a class="wg-btn" id="open-roblox" href="https://www.roblox.com/home" target="_blank" rel="noopener">Open Roblox</a>
+        <p class="note">Web Play is a beta that works in Google Chrome on Windows, Mac and Android, and is rolling out to accounts gradually. If you don't see "Play in browser" yet, it hasn't reached your account. Roblox doesn't allow being shown inside other sites, so it opens in its own tab, outside the about:blank cloak.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
