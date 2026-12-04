@@ -351,6 +351,7 @@ async function handleLogin(request: FastifyRequest, reply: FastifyReply) {
 
   const dbUser = users.get(username);
   if (!dbUser) return reply.code(403).send("User doesn't exist");
+  if (dbUser.creation_id?.startsWith("signup:")) return reply.code(403).send("Finish verifying your email first.");
   if (dbUser.password === password) {
     // Set login cookies
     const uid =

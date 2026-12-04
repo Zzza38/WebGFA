@@ -1,5 +1,6 @@
-// Nudges guests toward making an account: a "Sign up" nav link on every page
-// and a dismissible banner on the home page.
+// Pushes guests toward making an account: the nav Account link becomes "Sign up" and opens
+// a signup popup, and the home page opens that popup on every visit. Signing up takes one
+// form plus a 6-digit code from email, all inside the popup.
 (async () => {
     const nav = document.querySelector(".wg-nav");
     if (!nav) return;
@@ -14,44 +15,234 @@
     }
     if (user !== "guest") return;
 
+    // Without account email the popup can't verify anyone, so it points at the regular pages instead.
+    const emailReady = typeof config !== "undefined" && Boolean(config?.email?.enabled);
+    const dialog = buildDialog(emailReady);
+    document.body.append(dialog);
+
     for (const link of nav.querySelectorAll('a[href="/account/"], a[href="account/"], a[href="/account"]')) {
         link.textContent = "Sign up";
         link.classList.add("wg-nav__signup");
+        link.addEventListener("click", event => {
+            event.preventDefault();
+            openDialog();
+        });
     }
 
-    const home = document.querySelector("main.home");
-    if (!home) return;
+    if (document.querySelector("main.home")) openDialog();
 
-    const dismissKey = "signupNudgeDismissedAt";
-    const quietFor = 24 * 60 * 60 * 1000;
-    try {
-        const dismissedAt = Number(localStorage.getItem(dismissKey));
-        if (dismissedAt && Date.now() - dismissedAt < quietFor) return;
-    } catch {
-        // Without storage the banner shows on every visit, which is fine.
+    function openDialog() {
+        if (dialog.open) return;
+        dialog.showModal();
+        dialog.querySelector("[data-autofocus]:not([hidden] *)")?.focus();
     }
-
-    const banner = document.createElement("aside");
-    banner.className = "signup-nudge wg-rise";
-    banner.setAttribute("aria-label", "Make an account");
-    banner.innerHTML = `
-        <div class="signup-nudge__text">
-            <strong>You're playing as a guest.</strong>
-            <span>Make a free account to save your game progress, chat in Messages and keep your For you picks on any device.</span>
-        </div>
-        <div class="signup-nudge__actions">
-            <a class="wg-btn" href="/account/">Make an account</a>
-            <a class="wg-btn wg-btn--ghost" href="/login/">Log in</a>
-            <button class="signup-nudge__close" type="button" aria-label="Hide for a day" title="Hide for a day">×</button>
-        </div>
-    `;
-    banner.querySelector(".signup-nudge__close").addEventListener("click", () => {
-        banner.remove();
-        try {
-            localStorage.setItem(dismissKey, String(Date.now()));
-        } catch {
-            // Nothing to remember it in, so it comes back next visit.
-        }
-    });
-    home.prepend(banner);
 })();
+
+function buildDialog(emailReady) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "signup-modal";
+    dialog.setAttribute("aria-labelledby", "signup-modal-title");
+    dialog.innerHTML = `
+        <button class="signup-modal__close" type="button" aria-label="Close" title="Close">×</button>
+        <section data-step="form">
+            <h2 id="signup-modal-title">Don't lose your progress</h2>
+            <p class="signup-modal__lede">You're playing as a guest, so your saves only live in this browser.
+                A free account keeps your game saves, coins and For you picks on every device.</p>
+            ${emailReady ? `
+            <form class="signup-modal__form" novalidate>
+                <div class="wg-field">
+                    <label for="signup-username">Username</label>
+                    <input id="signup-username" name="username" autocomplete="username" required minlength="3" maxlength="30"
+                        pattern="[A-Za-z0-9_\\-]{3,30}" spellcheck="false" autocapitalize="off" data-autofocus>
+                </div>
+                <div class="wg-field">
+                    <label for="signup-email">Email</label>
+                    <input id="signup-email" name="email" type="email" autocomplete="email" required maxlength="254" spellcheck="false">
+                </div>
+                <div class="wg-field">
+                    <label for="signup-password">Password</label>
+                    <div class="signup-modal__password">
+                        <input id="signup-password" name="password" type="password" autocomplete="new-password" required minlength="6" maxlength="100">
+                        <button class="signup-modal__reveal" type="button" aria-pressed="false">Show</button>
+                    </div>
+                </div>
+                <p class="signup-modal__error" role="alert"></p>
+                <button class="wg-btn signup-modal__primary" type="submit">Create free account</button>
+            </form>` : `
+            <div class="signup-modal__actions">
+                <a class="wg-btn signup-modal__primary" href="/account/" data-autofocus>Make a free account</a>
+            </div>`}
+            <p class="signup-modal__footer">Already have an account? <a href="/login/">Log in</a>
+                <span aria-hidden="true">·</span> <button class="signup-modal__later" type="button">Maybe later</button></p>
+        </section>
+        <section data-step="code" hidden>
+            <h2>Check your email</h2>
+            <p class="signup-modal__lede">We sent a 6-digit code to <strong class="signup-modal__email"></strong>.
+                It can take a minute, and it might land in spam.</p>
+            <form class="signup-modal__form" novalidate>
+                <div class="wg-field">
+                    <label for="signup-code">Code</label>
+                    <input id="signup-code" class="signup-modal__code" name="code" inputmode="numeric" autocomplete="one-time-code"
+                        maxlength="6" pattern="[0-9]{6}" required data-autofocus>
+                </div>
+                <p class="signup-modal__error" role="alert"></p>
+                <button class="wg-btn signup-modal__primary" type="submit">Verify and finish</button>
+            </form>
+            <p class="signup-modal__footer">
+                <button class="signup-modal__resend" type="button">Send a new code</button>
+                <span aria-hidden="true">·</span>
+                <button class="signup-modal__back" type="button">Change email</button>
+            </p>
+        </section>
+        <section data-step="done" hidden>
+            <h2>You're in!</h2>
+            <p class="signup-modal__lede" role="status">Your account is ready. Reloading so everything saves to it…</p>
+        </section>
+    `;
+
+    const close = () => dialog.close();
+    dialog.querySelector(".signup-modal__close").addEventListener("click", close);
+    dialog.querySelector(".signup-modal__later").addEventListener("click", close);
+    // Clicking the dimmed backdrop closes it too.
+    dialog.addEventListener("click", event => {
+        if (event.target === dialog) close();
+    });
+    if (!emailReady) return dialog;
+
+    const steps = Object.fromEntries([...dialog.querySelectorAll("[data-step]")].map(step => [step.dataset.step, step]));
+    const signupForm = steps.form.querySelector("form");
+    const codeForm = steps.code.querySelector("form");
+    const codeInput = codeForm.querySelector("input");
+    const resend = steps.code.querySelector(".signup-modal__resend");
+    let details;
+    let resendTimer;
+
+    function show(name) {
+        for (const [key, step] of Object.entries(steps)) step.hidden = key !== name;
+        steps[name].querySelector("[data-autofocus]")?.focus();
+    }
+
+    function setError(form, message) {
+        form.querySelector(".signup-modal__error").textContent = message;
+    }
+
+    async function post(path, body) {
+        try {
+            const response = await fetch(path, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body),
+            });
+            return { ok: response.ok, message: response.ok ? "" : (await response.text()) || "Something went wrong. Try again." };
+        } catch {
+            return { ok: false, message: "Couldn't reach the server. Check your connection and try again." };
+        }
+    }
+
+    async function busy(form, task) {
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+        try {
+            return await task();
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    function startResendCooldown() {
+        clearInterval(resendTimer);
+        let left = 30;
+        resend.disabled = true;
+        resend.textContent = `Send a new code (${left}s)`;
+        resendTimer = setInterval(() => {
+            left -= 1;
+            if (left > 0) {
+                resend.textContent = `Send a new code (${left}s)`;
+                return;
+            }
+            clearInterval(resendTimer);
+            resend.disabled = false;
+            resend.textContent = "Send a new code";
+        }, 1000);
+    }
+
+    async function sendCode() {
+        return post("/api/quick-signup", details);
+    }
+
+    steps.form.querySelector(".signup-modal__reveal").addEventListener("click", event => {
+        const input = signupForm.elements.password;
+        const showing = input.type === "text";
+        input.type = showing ? "password" : "text";
+        event.currentTarget.textContent = showing ? "Show" : "Hide";
+        event.currentTarget.setAttribute("aria-pressed", String(!showing));
+    });
+
+    signupForm.addEventListener("submit", event => {
+        event.preventDefault();
+        const { username, email, password } = signupForm.elements;
+        const invalid = [username, email, password].find(input => !input.checkValidity());
+        if (invalid) {
+            setError(signupForm, invalid === username
+                ? "Usernames are 3 to 30 letters, numbers, dashes or underscores."
+                : invalid === email ? "That email doesn't look right." : "Passwords need at least 6 characters.");
+            invalid.focus();
+            return;
+        }
+        setError(signupForm, "");
+        details = { username: username.value, email: email.value.trim(), password: password.value };
+        busy(signupForm, async () => {
+            const result = await sendCode();
+            if (!result.ok) return setError(signupForm, result.message);
+            steps.code.querySelector(".signup-modal__email").textContent = details.email;
+            codeInput.value = "";
+            setError(codeForm, "");
+            show("code");
+            startResendCooldown();
+        });
+    });
+
+    codeInput.addEventListener("input", () => {
+        codeInput.value = codeInput.value.replace(/\D/g, "").slice(0, 6);
+        if (codeInput.value.length === 6) codeForm.requestSubmit();
+    });
+
+    codeForm.addEventListener("submit", event => {
+        event.preventDefault();
+        if (!/^\d{6}$/.test(codeInput.value)) {
+            setError(codeForm, "Enter the 6-digit code from the email.");
+            return;
+        }
+        busy(codeForm, async () => {
+            const result = await post("/api/verify-signup", { username: details.username, code: codeInput.value });
+            if (result.ok) {
+                show("done");
+                setTimeout(() => location.reload(), 900);
+                return;
+            }
+            setError(codeForm, result.message);
+            codeInput.select();
+            if (/start again/i.test(result.message)) setTimeout(() => {
+                show("form");
+                setError(signupForm, result.message);
+            }, 1500);
+        });
+    });
+
+    resend.addEventListener("click", async () => {
+        resend.disabled = true;
+        const result = await sendCode();
+        setError(codeForm, result.ok ? "" : result.message);
+        if (result.ok) codeInput.focus();
+        startResendCooldown();
+    });
+
+    steps.code.querySelector(".signup-modal__back").addEventListener("click", () => {
+        clearInterval(resendTimer);
+        show("form");
+        signupForm.elements.email.select();
+    });
+
+    return dialog;
+}

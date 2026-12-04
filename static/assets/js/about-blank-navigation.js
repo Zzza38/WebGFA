@@ -302,9 +302,13 @@ watchPage();
 function updateTabAppearance() {
     const name = localStorage.getItem("nameAB");
     const icon = localStorage.getItem("icoAB") ?? "/favicon.ico";
-    document.title = filterSafe(name === "The Site" && icon === "/favicon.ico" ? "WеbGFА" : name ?? "WеbGFА");
+    const title = filterSafe(name === "The Site" && icon === "/favicon.ico" ? "WеbGFА" : name ?? "WеbGFА");
+    const iconUrl = new URL(icon, home).href;
+    document.title = title;
     const favicon = document.querySelector('link[rel="icon"]');
-    favicon.href = new URL(icon, home).href;
+    favicon.href = iconUrl;
+    // A launcher on another origin (such as the S3 page) owns the visible tab, so tell it what to show.
+    if (window !== window.top) window.parent.postMessage({ type: "webgfa-tab", title, icon: iconUrl }, "*");
 }
 
 window.addEventListener("storage", event => {
