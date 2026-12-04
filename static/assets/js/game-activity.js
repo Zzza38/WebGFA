@@ -21,28 +21,38 @@ function trackGame() {
     }
 
     const game = decodeURIComponent(tracker.dataset.game);
-    let visit = getTasteVisit();
-    let view = tracker.dataset.view;
+    const visit = getTasteVisit();
+    const view = tracker.dataset.view;
+    let tasteView;
+    const endpoint = new URL("/api/game-activity", location.href);
+    const heartbeatMs = 5_000;
+    const recentInputMs = 2_000;
     let seq = 0;
     let active = false;
     let interacted = false;
     let inputDelivered = false;
     let watching = true;
     let opened = false;
+    let lastInput = -Infinity;
+    let lastHeartbeat = 0;
 
     function send(signal) {
-        return fetch("/api/game-activity", {
+        const body = JSON.stringify({ game, view, visit, tasteView, seq: ++seq, signal });
+        if (signal === "stop" && navigator.sendBeacon?.(endpoint, new Blob([body], { type: "application/json" }))) {
+            return Promise.resolve(true);
+        }
+        return fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ game, view, visit, seq: ++seq, signal }),
+            body,
             keepalive: true,
         }).then(response => response.ok, () => false);
     }
 
     function sendInput() {
-        const sentView = view;
+        const sentView = tasteView;
         send("input").then(ok => {
-            if (ok && view === sentView) inputDelivered = true;
+            if (ok && tasteView === sentView) inputDelivered = true;
         });
     }
 
@@ -52,31 +62,43 @@ function trackGame() {
         send("stop");
     }
 
-    function sync() {
+    function hasGameFocus() {
+        if (document.hasFocus()) return true;
+        // During frame-to-frame focus changes the shell can already point to
+        // the game before the game document reports focus.
+        return shell?.document.hasFocus() && shell.document.activeElement === window.frameElement;
+    }
+
+    function sync(now = performance.now()) {
         const visible = watching && document.visibilityState === "visible";
         if (visible && !opened) {
             opened = true;
             send("open");
         }
-        const focused = visible && document.hasFocus();
-        if (focused && !active) {
-            active = true;
-            send("start");
-        } else if (!focused) {
+        if (!visible || (!hasGameFocus() && now - lastInput >= recentInputMs)) {
             stop();
+        } else if (!active) {
+            active = true;
+            lastHeartbeat = now;
+            send("start");
+        } else if (now - lastHeartbeat >= heartbeatMs) {
+            lastHeartbeat = now;
+            if (interacted && !inputDelivered) sendInput();
+            send("tick");
         }
     }
 
-    function firstInput(event) {
-        if (interacted || !watching || document.visibilityState !== "visible") return;
+    function onInput(event) {
+        if (!watching || document.visibilityState !== "visible") return;
         if (event) {
-            if (!event.isTrusted || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+            if (!event.isTrusted || event.metaKey || event.ctrlKey || event.altKey) return;
             if (event.type === "keydown" && /^(?:Tab|Shift|Control|Alt|Meta|CapsLock|F\d+)$/.test(event.key)) return;
             if (event.type === "pointerdown" && event.button !== 0) return;
             if (event.target?.closest?.("a[href]")) return;
         }
-        sync();
-        if (!active) return;
+        lastInput = performance.now();
+        sync(lastInput);
+        if (interacted) return;
         interacted = true;
         sendInput();
     }
@@ -87,8 +109,8 @@ function trackGame() {
     function watchDocument(doc) {
         if (!doc || observed.has(doc)) return;
         observed.add(doc);
-        doc.addEventListener("keydown", firstInput, { capture: true, passive: true });
-        doc.addEventListener("pointerdown", firstInput, { capture: true, passive: true });
+        doc.addEventListener("keydown", onInput, { capture: true, passive: true });
+        doc.addEventListener("pointerdown", onInput, { capture: true, passive: true });
         function watchFrame(frame) {
             if (frame?.localName !== "iframe") return;
             try {
@@ -109,10 +131,10 @@ function trackGame() {
                 gamepadTimer = undefined;
                 return;
             }
-            if (!document.hasFocus()) return;
+            if (document.visibilityState !== "visible" || !hasGameFocus()) return;
             try {
                 if (Array.from(navigator.getGamepads()).some(pad => pad?.buttons.some(button => button.pressed)
-                    || pad?.axes.some(axis => Math.abs(axis) > 0.35))) firstInput();
+                    || pad?.axes.some(axis => Math.abs(axis) > 0.35))) onInput();
             } catch {
                 clearInterval(gamepadTimer);
                 gamepadTimer = undefined;
@@ -127,39 +149,42 @@ function trackGame() {
     }
     checkConnectedGamepads();
 
-    document.addEventListener("visibilitychange", sync);
-    window.addEventListener("focus", sync);
-    window.addEventListener("blur", sync);
-    shell?.addEventListener("focus", sync);
-    shell?.addEventListener("blur", stop);
+    // A blur may just move focus between frames. Recheck after the browser
+    // settles, and sample periodically in case a frame never emits focus.
+    let focusCheck;
+    function onFocusChange() {
+        clearTimeout(focusCheck);
+        focusCheck = setTimeout(() => sync(), 100);
+    }
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState !== "visible") lastInput = -Infinity;
+        sync();
+    });
+    window.addEventListener("focus", onFocusChange);
+    window.addEventListener("blur", onFocusChange);
+    shell?.addEventListener("focus", onFocusChange);
+    shell?.addEventListener("blur", onFocusChange);
     window.addEventListener("pagehide", () => {
         watching = false;
+        lastInput = -Infinity;
         stop();
-        shell?.removeEventListener("focus", sync);
-        shell?.removeEventListener("blur", stop);
+        shell?.removeEventListener("focus", onFocusChange);
+        shell?.removeEventListener("blur", onFocusChange);
     });
     window.addEventListener("pageshow", event => {
         if (event.persisted) {
-            view = newVisitId();
-            seq = 0;
+            tasteView = newVisitId();
             opened = false;
             interacted = false;
             inputDelivered = false;
-            visit = getTasteVisit();
         }
         watching = true;
         checkConnectedGamepads();
-        shell?.addEventListener("focus", sync);
-        shell?.addEventListener("blur", stop);
+        shell?.addEventListener("focus", onFocusChange);
+        shell?.addEventListener("blur", onFocusChange);
         sync();
     });
-    setInterval(() => {
-        const wasActive = active;
-        sync();
-        if (!wasActive || !active) return;
-        if (interacted && !inputDelivered) sendInput();
-        send("tick");
-    }, 15_000);
+    setInterval(() => sync(), 1_000);
     sync();
 }
 
