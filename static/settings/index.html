@@ -86,6 +86,32 @@
         </div>
         <p class="cloak-status" id="cloak-status" role="status"></p>
       </section>
+
+      <section class="setting wg-panel wg-rise" id="panic" style="--i: 3">
+        <span class="wg-panel__tag">Panic key</span>
+        <h2>Panic Key</h2>
+        <p>Press one key or combo to instantly send this tab to another site. It works on every page, including while you play.</p>
+        <div class="panic-key-row">
+          <kbd class="panic-combo" id="panic-combo">Off</kbd>
+          <button class="game-link" id="panic-set" type="button">Set key</button>
+          <button class="game-link wg-btn--ghost" id="panic-off" type="button" hidden>Turn off</button>
+        </div>
+        <form class="panic-url" id="panic-url-form">
+          <div class="wg-field">
+            <label for="panic-url">Send me to</label>
+            <input id="panic-url" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://classroom.google.com">
+          </div>
+          <div class="panic-presets" aria-label="Quick picks">
+            <button type="button" class="panic-preset" data-url="https://classroom.google.com">Google Classroom</button>
+            <button type="button" class="panic-preset" data-url="https://docs.google.com">Google Docs</button>
+            <button type="button" class="panic-preset" data-url="https://drive.google.com">Google Drive</button>
+            <button type="button" class="panic-preset" data-url="https://hwps.schoology.com">Schoology</button>
+            <button type="button" class="panic-preset" data-url="https://www.khanacademy.org">Khan Academy</button>
+          </div>
+          <button class="game-link wg-btn--ghost" type="submit">Save site</button>
+        </form>
+        <p class="cloak-status" id="panic-status" role="status"></p>
+      </section>
     </div>
   </main>
 </body>
