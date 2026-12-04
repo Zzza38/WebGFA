@@ -1634,6 +1634,12 @@
    "helltakerweb/Build/webgl.wasm"
   ]
  },
+ "a689d415d2a38771d414": {
+  "source": "alvarclicker/game-archive@85bf6d0a9d54263d0d200e97e82cb1232433e720",
+  "base": "https://cdn.jsdelivr.net/gh/alvarclicker/game-archive@85bf6d0a9d54263d0d200e97e82cb1232433e720/",
+  "pinned": true,
+  "keep": []
+ },
  "858bdeea10f00ab8c5a6": {
   "source": "web-ports/geometry-dash@e80340c90b18be70cd6e84bc594cd1edfb389c02",
   "base": "https://cdn.jsdelivr.net/gh/web-ports/geometry-dash@e80340c90b18be70cd6e84bc594cd1edfb389c02/",
