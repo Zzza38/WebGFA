@@ -35,8 +35,11 @@ function select(bucket) {
     for (const game of bucket.games) {
         const row = rows.insertRow();
         const cell = row.insertCell();
-        const name = document.createElement(game.url ? "a" : "span");
-        if (game.url) name.href = game.url;
+        // Opens the game panel from insights.js.
+        const name = document.createElement("button");
+        name.type = "button";
+        name.className = "in-link";
+        name.dataset.game = game.name;
         name.textContent = game.name.replaceAll("**", "");
         if (covers.has(game.name)) {
             const image = document.createElement("img");
