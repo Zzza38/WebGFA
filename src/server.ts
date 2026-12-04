@@ -578,6 +578,15 @@ interface ResetPasswordRequest {
 // modification time to each local script and stylesheet URL makes a changed
 // file load under a new URL, so no cache can serve an old copy.
 const assetRef = /(<(?:script|link)\b[^>]*?\s(?:src|href)=["'])([^"'?#]+\.(?:js|css))(["'])/gi;
+// For tags added to imported game pages, which skip versionAssets.
+function stampedAsset(urlPath: string) {
+  try {
+    return `${urlPath}?v=${Math.floor(fs.statSync(path.resolve(__dirname, "../static", urlPath.slice(1))).mtimeMs).toString(36)}`;
+  } catch {
+    return urlPath;
+  }
+}
+
 function versionAssets(html: string, pagePath: string, staticDir: string): string {
   return html.replace(assetRef, (match, before: string, ref: string, after: string) => {
     if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(ref)) return match;
@@ -639,11 +648,14 @@ function serveHtmlFile(
       });
     });
 
+    // The panic key has to work on every page, imported games included.
+    filteredTags.unshift(`<script src="${stampedAsset("/assets/js/panic-key.js")}"></script>`);
+
     const game = normalizedPath.startsWith("/games/") && lookupGame(request.url);
     if (game) {
       try {
         const view = recordGameView(player, ...game);
-        filteredTags.push(`<script type="module" src="/assets/js/game-activity.js" data-game="${encodeURIComponent(game[0])}" data-view="${view}"></script>`);
+        filteredTags.push(`<script type="module" src="${stampedAsset("/assets/js/game-activity.js")}" data-game="${encodeURIComponent(game[0])}" data-view="${view}"></script>`);
         reply.header("Cache-Control", "private, no-store");
       } catch (error) {
         request.log.warn({ err: error }, "Unable to record game activity");

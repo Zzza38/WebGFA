@@ -409,3 +409,109 @@ if (typeof window.Pickr?.create === 'function') {
 }
 
 
+
+// Panic key: record a key or combo and the site it sends you to. /assets/js/panic-key.js does the redirecting.
+(() => {
+    const panic = window.WebGFA?.panic;
+    const section = document.getElementById('panic');
+    if (!section) return;
+    const comboLabel = document.getElementById('panic-combo');
+    const setButton = document.getElementById('panic-set');
+    const offButton = document.getElementById('panic-off');
+    const form = document.getElementById('panic-url-form');
+    const urlInput = document.getElementById('panic-url');
+    const presets = [...section.querySelectorAll('.panic-preset')];
+    const status = document.getElementById('panic-status');
+    if (!panic) {
+        setButton.disabled = true;
+        status.textContent = 'The panic key script did not load. Reload the page to try again.';
+        status.classList.add('is-error');
+        return;
+    }
+
+    function say(message, isError = false) {
+        status.textContent = message;
+        status.classList.toggle('is-error', isError);
+    }
+
+    function render() {
+        const settings = panic.read();
+        comboLabel.textContent = settings ? panic.describe(settings.combo) : 'Off';
+        offButton.hidden = !settings;
+        setButton.textContent = settings ? 'Change key' : 'Set key';
+        const url = panic.normalizeUrl(localStorage.getItem('panicUrl')) ?? panic.defaultUrl;
+        if (document.activeElement !== urlInput) urlInput.value = url;
+        for (const preset of presets) preset.setAttribute('aria-pressed', String(preset.dataset.url + '/' === url || preset.dataset.url === url));
+    }
+
+    function stopListening() {
+        panic.capturing = false;
+        comboLabel.classList.remove('is-listening');
+        window.removeEventListener('keydown', capture, true);
+        render();
+    }
+
+    function capture(event) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (panic.modifierCodes.test(event.code)) return; // Wait for the real key.
+        if (event.code === 'Escape' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+            stopListening();
+            say('No changes made.');
+            return;
+        }
+        const combo = { code: event.code, key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey };
+        try {
+            localStorage.setItem('panicKey', JSON.stringify(combo));
+            if (!localStorage.getItem('panicUrl')) localStorage.setItem('panicUrl', panic.defaultUrl);
+        } catch {
+            stopListening();
+            say("Couldn't save the key. This browser is blocking storage.", true);
+            return;
+        }
+        stopListening();
+        const plain = !combo.ctrl && !combo.alt && !combo.meta;
+        say(`Saved. Press ${panic.describe(combo)} anywhere to leave.` + (plain ? ' It stays quiet while you type in a text box.' : ''));
+    }
+
+    setButton.addEventListener('click', () => {
+        panic.capturing = true;
+        comboLabel.textContent = 'Press a key…';
+        comboLabel.classList.add('is-listening');
+        say('Press the key or combo you want. Esc cancels.');
+        window.addEventListener('keydown', capture, true);
+    });
+
+    offButton.addEventListener('click', () => {
+        try { localStorage.removeItem('panicKey'); } catch { /* nothing saved to remove */ }
+        render();
+        say('Panic key turned off.');
+    });
+
+    function saveUrl(value) {
+        const url = panic.normalizeUrl(value);
+        if (!url) {
+            say('Enter a full web address, like https://classroom.google.com.', true);
+            return;
+        }
+        try {
+            localStorage.setItem('panicUrl', url);
+        } catch {
+            say("Couldn't save the site. This browser is blocking storage.", true);
+            return;
+        }
+        urlInput.value = url;
+        render();
+        say(`Panic key sends you to ${new URL(url).hostname}.`);
+    }
+
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        saveUrl(urlInput.value);
+    });
+    for (const preset of presets) preset.addEventListener('click', () => saveUrl(preset.dataset.url));
+    window.addEventListener('storage', event => {
+        if ([null, 'panicKey', 'panicUrl'].includes(event.key)) render();
+    });
+    render();
+})();

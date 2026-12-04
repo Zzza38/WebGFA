@@ -42,6 +42,13 @@ function openAboutBlank() {
     // The popup has no server-rendered HTML, so hand it this page's version-stamped Friends script URL.
     const friendsSrc = document.querySelector('script[src*="/assets/js/friends.js"]')?.src;
     if (friendsSrc) doc.documentElement.dataset.friendsSrc = friendsSrc;
+    // The panic key must also work while focus is on the popup's toolbar.
+    const panicSrc = document.querySelector('script[src*="/assets/js/panic-key.js"]')?.src;
+    if (panicSrc) {
+        const panicScript = doc.createElement("script");
+        panicScript.src = panicSrc;
+        doc.head.append(panicScript);
+    }
     doc.body.append(frame, siteScript);
     let toolbarStarted = false;
     const startToolbar = () => {
