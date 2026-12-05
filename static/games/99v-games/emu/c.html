@@ -83,7 +83,10 @@
             ["game-watch-gallery-2", ["f01811dae48cbfbe84cf", "Game_&_Watch_Gallery_2_(USA_Europe)_(SGB_Enhanced)_(GB_Compatible).7z"]],
         ]);
         const cartridge = sys === "gb" ? mirroredGameBoyCartridges.get(game) : undefined;
-        if (cartridge) {
+        if (sys === "gb" && game === "tetrisrosy") {
+            // Patched locally from the romhacking.net UPS patch onto Tetris (World) (Rev 1); lives on the server only.
+            EJS_gameUrl = "roms/tetris-rosy-retrospection.gb";
+        } else if (cartridge) {
             EJS_gameUrl = "/games/bundle-files/" + cartridge[0] + "/" + cartridge[1].split("/").map(encodeURIComponent).join("/");
         } else if (sys == "psx") {
             EJS_gameUrl = "https://storage.googleapis.com/imadejptr-v2/old/" + sys + "/" + game + ".zip";
