@@ -139,7 +139,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         // Clear session cookie
         reply.clearCookie("uid");
         if (user !== "guest") {
-          users.setSessionId(user, "");
+          users.endSession(user, sessionId);
         }
         reply.redirect("/login");
       },

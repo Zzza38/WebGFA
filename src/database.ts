@@ -77,6 +77,22 @@ db.exec(`
 
     CREATE INDEX IF NOT EXISTS idx_coin_history_username ON coin_history(username);
     CREATE INDEX IF NOT EXISTS idx_users_session_id ON users(session_id);
+
+    -- One row per signed-in device, so logging in somewhere new keeps the others signed in.
+    CREATE TABLE IF NOT EXISTS user_sessions (
+        session_id TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_sessions_username ON user_sessions(username);
+`);
+
+// Carry over the single session each account had before devices were tracked separately.
+db.exec(`
+    INSERT OR IGNORE INTO user_sessions (session_id, username, created_at)
+    SELECT session_id, username, CAST(strftime('%s', 'now') AS INTEGER) * 1000 FROM users
+    WHERE session_id IS NOT NULL AND session_id != ''
 `);
 
 function removeRetiredPermission(permissions: string): string {
@@ -103,7 +119,10 @@ if (hasRetiredGameColumn.get()) {
 const statements = {
     // Users
     getUserByUsername: db.prepare('SELECT * FROM users WHERE username = ?'),
-    getUserBySessionId: db.prepare('SELECT * FROM users WHERE session_id = ?'),
+    getUserBySessionId: db.prepare(`
+        SELECT users.* FROM user_sessions JOIN users ON users.username = user_sessions.username
+        WHERE user_sessions.session_id = ?
+    `),
     emailExists: db.prepare('SELECT 1 FROM users WHERE email = ? COLLATE NOCASE LIMIT 1'),
     getUserByEmail: db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE LIMIT 1'),
     getAllUsers: db.prepare('SELECT * FROM users'),
@@ -133,7 +152,11 @@ const statements = {
     updateCreationId: db.prepare('UPDATE users SET creation_id = ? WHERE username = ?'),
     updateResetId: db.prepare('UPDATE users SET reset_id = ? WHERE username = ?'),
     updateEmail: db.prepare('UPDATE users SET email = ? WHERE username = ?'),
-    sessionExists: db.prepare('SELECT 1 FROM users WHERE session_id = ?'),
+    sessionExists: db.prepare('SELECT 1 FROM user_sessions WHERE session_id = ?'),
+    addSession: db.prepare('INSERT OR IGNORE INTO user_sessions (session_id, username, created_at) VALUES (?, ?, ?)'),
+    deleteSession: db.prepare('DELETE FROM user_sessions WHERE session_id = ? AND username = ?'),
+    deleteUserSessions: db.prepare('DELETE FROM user_sessions WHERE username = ?'),
+    latestSession: db.prepare('SELECT session_id FROM user_sessions WHERE username = ? ORDER BY created_at DESC LIMIT 1'),
 
     // Coin History
     getCoinHistory: db.prepare('SELECT * FROM coin_history WHERE username = ? ORDER BY id DESC'),
@@ -245,14 +268,36 @@ export const users = {
             reset_id: user.reset_id ?? null,
             coins: user.coins ?? 0,
         };
-        return statements.insertUser.run(fullUser);
+        return db.transaction(() => {
+            const result = statements.insertUser.run(fullUser);
+            if (fullUser.session_id) statements.addSession.run(fullUser.session_id, fullUser.username, Date.now());
+            return result;
+        })();
     },
-    update: (user: DbUser) => statements.updateUser.run({
-        ...user,
-        permissions: removeRetiredPermission(user.permissions ?? ''),
-    }),
-    delete: (username: string) => statements.deleteUser.run(username),
-    setSessionId: (username: string, sessionId: string) => statements.updateSessionId.run(sessionId, username),
+    update: (user: DbUser) => db.transaction(() => {
+        const result = statements.updateUser.run({
+            ...user,
+            permissions: removeRetiredPermission(user.permissions ?? ''),
+        });
+        if (user.session_id) statements.addSession.run(user.session_id, user.username, Date.now());
+        return result;
+    })(),
+    delete: (username: string) => db.transaction(() => {
+        statements.deleteUserSessions.run(username);
+        return statements.deleteUser.run(username);
+    })(),
+    /** Signs in one more device. An empty id signs the account out everywhere. */
+    setSessionId: (username: string, sessionId: string) => db.transaction(() => {
+        if (sessionId) statements.addSession.run(sessionId, username, Date.now());
+        else statements.deleteUserSessions.run(username);
+        return statements.updateSessionId.run(sessionId, username);
+    })(),
+    /** Signs out just the device holding this session. */
+    endSession: (username: string, sessionId: string) => db.transaction(() => {
+        statements.deleteSession.run(sessionId, username);
+        const latest = statements.latestSession.get(username) as { session_id: string } | undefined;
+        statements.updateSessionId.run(latest?.session_id ?? '', username);
+    })(),
     setPassword: (username: string, password: string) => statements.updatePassword.run(password, username),
     setPermissions: (username: string, permissions: string) =>
         statements.updatePermissions.run(removeRetiredPermission(permissions), username),
