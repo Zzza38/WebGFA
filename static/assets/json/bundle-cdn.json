@@ -1645,5 +1645,11 @@
   "base": "https://cdn.jsdelivr.net/gh/web-ports/geometry-dash@e80340c90b18be70cd6e84bc594cd1edfb389c02/",
   "pinned": true,
   "keep": []
+ },
+ "94f4606ed2bde48d01f3": {
+  "source": "bubbls/UGS-file-encryption@c39521ba7e7523bc039606d7befe445d2929c916",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-file-encryption@c39521ba7e7523bc039606d7befe445d2929c916/",
+  "pinned": true,
+  "keep": []
  }
 }
