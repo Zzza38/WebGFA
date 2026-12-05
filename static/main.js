@@ -113,6 +113,8 @@ const ARTWORK_MANIFESTS = [
     { path: "/assets/json/game-artwork-sources.json", type: "game", sourceRecords: true },
     { path: "/assets/json/game-artwork.json", type: "game" },
     { path: "/assets/json/tool-artwork.json", type: "tool" },
+    // Copies of the art above, shrunk to WebP and hosted on our own CDN. Last, so they win.
+    { path: "/assets/json/game-artwork-cdn.json", type: "game", sourceRecords: true },
 ];
 const artwork = { game: new Map(), tool: new Map() };
 
