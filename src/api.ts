@@ -2,7 +2,8 @@ import { intervalReport, validTimeZone } from "./player-analytics.js";
 import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { coinHistory, db, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
-import { refreshPopularityPeriods } from "./game-activity.js";
+import { playerKey, refreshPopularityPeriods } from "./game-activity.js";
+import { addGameReport, gameReports, reportReasons, resolveGameReport } from "./game-reports.js";
 
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { emailAvailable, sendAccountLink, sendEmailChangeCode, sendEmailChangedNotice, sendSignupCode } from "./account-email.js";
@@ -471,6 +472,22 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         }
         return reply.send({ email: pending.email });
       },
+      "report-game": async () => {
+        const body = (request.body ?? {}) as Record<string, unknown>;
+        const reporter = user === "guest" ? playerKey(undefined, sessionId) : user;
+        const result = addGameReport({ url: body.url, title: body.title, reason: body.reason, note: body.note }, reporter);
+        if (!result.ok) return reply.code(result.status).send({ error: result.error });
+        return reply.send({ success: true });
+      },
+      "resolve-game-report": async () => {
+        if (!getCurrentUser()?.permissions?.split(",").some(role => role.trim() === "admin")) {
+          return reply.code(403).send({ error: "Admin access required" });
+        }
+        const { id, resolved } = (request.body ?? {}) as Record<string, unknown>;
+        if (typeof id !== "number" || !Number.isInteger(id)) return reply.code(400).send({ error: "Missing report." });
+        if (!resolveGameReport(id, resolved !== false)) return reply.code(404).send({ error: "Report not found." });
+        return reply.send({ success: true });
+      },
       "admin-update-email": async () => {
         const currentUser = getCurrentUser();
         if (!currentUser?.permissions?.includes("admin")) {
@@ -910,6 +927,16 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       },
       "get-user": async () => {
         reply.send({ user });
+      },
+      "game-report-reasons": async () => {
+        reply.send({ reasons: reportReasons });
+      },
+      "game-reports": async () => {
+        if (!getCurrentUser()?.permissions?.split(",").some(role => role.trim() === "admin")) {
+          return reply.code(403).send({ error: "Admin access required" });
+        }
+        const showResolved = (request.query as Record<string, string> | undefined)?.resolved === "1";
+        reply.header("Cache-Control", "private, no-store").send({ reports: gameReports(showResolved) });
       },
       "get-email": async () => {
         const account = getCurrentUser();

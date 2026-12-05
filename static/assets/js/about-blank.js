@@ -22,7 +22,9 @@ function openAboutBlank() {
 
     const styles = doc.createElement("link");
     styles.rel = "stylesheet";
-    styles.href = new URL("/assets/css/about-blank.css", location.href).href;
+    // Stamped by the server so a cached copy never outlives a change.
+    const cloakAssets = document.querySelector('meta[name="webgfa-cloak-assets"]')?.dataset ?? {};
+    styles.href = new URL(cloakAssets.css || "/assets/css/about-blank.css", location.href).href;
     doc.head.append(viewport, favicon, styles);
 
     const frame = doc.createElement("iframe");
@@ -38,7 +40,7 @@ function openAboutBlank() {
     // Run the navigation listener in the popup so it survives the opener's redirect.
     const script = doc.createElement("script");
     script.type = "module";
-    script.src = new URL("/assets/js/about-blank-navigation.js", location.href).href;
+    script.src = new URL(cloakAssets.nav || "/assets/js/about-blank-navigation.js", location.href).href;
     // The popup has no server-rendered HTML, so hand it this page's version-stamped Friends script URL.
     const friendsSrc = document.querySelector('script[src*="/assets/js/friends.js"]')?.src;
     if (friendsSrc) doc.documentElement.dataset.friendsSrc = friendsSrc;
