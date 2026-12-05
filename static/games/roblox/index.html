@@ -85,7 +85,7 @@
         const details = await fetch('/api/admin-get-user-details?username=' + encodeURIComponent(user), { credentials: 'same-origin' });
         if (!details.ok) return;
         const account = await details.json();
-        if (!String(account.permissions || '').split(',').some(role => role.trim() === 'admin')) return;
+        if (!String(account.permissions || '').split(',').some(role => role.trim().toLowerCase() === 'admin')) return;
         button.hidden = false;
       };
       button.addEventListener('click', () => {

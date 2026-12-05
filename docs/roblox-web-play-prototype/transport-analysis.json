@@ -1,0 +1,24 @@
+{
+  "observedAt": "2026-12-04",
+  "engineWrapperBundle": "WebClient.js",
+  "webTransportProbe": [
+    "js_web_client_start_webtransport_probe",
+    "js_web_client_take_webtransport_probe_result"
+  ],
+  "webTransportConstructor": "new WebTransport(url, { allowPooling: false, requireUnreliable: true })",
+  "webSocketBridge": [
+    "emscripten_websocket_close",
+    "emscripten_websocket_delete",
+    "emscripten_websocket_new",
+    "emscripten_websocket_send_binary",
+    "emscripten_websocket_send_utf8_text",
+    "emscripten_websocket_set_onclose_callback_on_thread",
+    "emscripten_websocket_set_onerror_callback_on_thread",
+    "emscripten_websocket_set_onmessage_callback_on_thread",
+    "emscripten_websocket_set_onopen_callback_on_thread"
+  ],
+  "rtcDataChannelIdentifiers": [],
+  "rakNetIdentifiers": [],
+  "signedOutEndpointEvidence": "No live game-server URL is available until a signed-in account receives a join assignment. The only observed WebSocket was a separate realtime.roblox.com SignalR root, which upstream returned 404.",
+  "proxyConclusion": "The engine wrapper can pipe WebSocket binary and text traffic through the WebGFA upgrade handler. A WebTransport capability probe exists, but the live HTTP/1.1 proxy cannot terminate HTTP/3 or carry QUIC datagrams. The exact signed-in transport choice still needs one authenticated join test."
+}
