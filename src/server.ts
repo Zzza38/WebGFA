@@ -32,6 +32,7 @@ import { registerChat } from "./chat.js";
 import { registerSaves } from "./saves.js";
 import { registerWebSsh } from "./webssh.js";
 import { registerKrillion } from "./krillion.js";
+import { registerRobloxWebPlay } from "./roblox.js";
 import { registerT3Proxy } from "./t3proxy.js";
 
 // Dotenv
@@ -269,6 +270,7 @@ registerT3Proxy(fastify);
 registerChat(fastify, path.resolve(__dirname, ".."));
 registerSaves(fastify);
 registerKrillion(fastify);
+registerRobloxWebPlay(fastify);
 registerWebSsh(fastify, Number(webgfaConfig.ports.webssh) || 2222);
 
 // Post Requests

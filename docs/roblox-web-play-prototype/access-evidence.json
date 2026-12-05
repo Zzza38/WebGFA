@@ -1,0 +1,50 @@
+{
+  "generatedAt": "2026-12-05T03:17:46.652Z",
+  "http": [
+    {
+      "path": "/games/roblox/play/www.roblox.com/",
+      "check": "proxied page",
+      "admin": 200,
+      "nonAdmin": 403,
+      "guest": 403
+    },
+    {
+      "path": "/games/roblox/play/__webgfa-sw.js",
+      "check": "service worker",
+      "admin": 200,
+      "nonAdmin": 403,
+      "guest": 403
+    },
+    {
+      "path": "/games/roblox/play/__webgfa-bootstrap.js",
+      "check": "runtime script",
+      "admin": 200,
+      "nonAdmin": 403,
+      "guest": 403
+    },
+    {
+      "path": "/games/roblox/play/roblox-poc.global.ssl.fastly.net/",
+      "check": "exact Roblox Fastly host",
+      "admin": 403,
+      "nonAdmin": 403,
+      "guest": 403,
+      "adminGatePassed": true,
+      "upstream": "AmazonS3 returned 403 for the root path; response headers proved it reached the allowlisted upstream."
+    },
+    {
+      "path": "/games/roblox/play/evil.example/",
+      "check": "blocked arbitrary host",
+      "admin": 400,
+      "nonAdmin": 403,
+      "guest": 403
+    }
+  ],
+  "websocket": {
+    "adminAllowlisted": "HTTP/1.1 404 Not Found",
+    "adminDeniedHost": "HTTP/1.1 400 Bad Request",
+    "nonAdminAllowlisted": "HTTP/1.1 403 Forbidden",
+    "nonAdminDeniedHost": "HTTP/1.1 403 Forbidden",
+    "guestAllowlisted": "HTTP/1.1 403 Forbidden",
+    "note": "Admin allowlisted handshake reached realtime.roblox.com and returned its upstream 404. Invalid WebSocket hosts return 400 for admins and 403 for non-admins."
+  }
+}

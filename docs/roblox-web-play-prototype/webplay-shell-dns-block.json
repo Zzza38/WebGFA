@@ -1,0 +1,56 @@
+{
+  "pageUrl": "http://127.0.0.1:8330/games/roblox/play/www.roblox.com/login?returnUrl=%2Fgames%2Fstart%3FplaceId%3D189707%26__webgfa_roblox_ready%3D1%26wasmRedirect%3D1&__webgfa_roblox_ready=1",
+  "gotoError": "",
+  "title": "Log in to Roblox",
+  "text": "Skip to Main Content\nCharts\nMarketplace\nCreate\nRobux\nSign Up\nLog In\nSign in\nUsername, email, or phone\nPassword\nSign in\nForgot password or username?\nOR\nEmail a code\nQR code\nOther sign-in options\nDon't have an account?\nCreate one\nAbout Us\nJobs\nNewsroom\nParents\nBuy Gift Cards\nHelp\nTerms\nAccessibility\nPrivacy\nYour Privacy Choices\nSitemap\nEnglish (United States)\n▼\n\n©2026 Roblox Corporation. Roblox, the Roblox logo and Powering Imagination are among our registered and unregistered trademarks in the U.S. and other countries.",
+  "url": "http://127.0.0.1:8330/games/roblox/play/www.roblox.com/login?returnUrl=%2Fgames%2Fstart%3FplaceId%3D189707%26__webgfa_roblox_ready%3D1%26wasmRedirect%3D1&__webgfa_roblox_ready=1",
+  "secure": true,
+  "swSupport": true,
+  "controller": true,
+  "controllerScript": "http://127.0.0.1:8330/games/roblox/play/__webgfa-sw.js",
+  "registrations": [
+    "http://127.0.0.1:8330/games/roblox/play/"
+  ],
+  "resources": [],
+  "hosts": [
+    "127.0.0.1",
+    "o293668.ingest.us.sentry.io"
+  ],
+  "directRoblox": [],
+  "swResponses": [],
+  "workers": [],
+  "failed": [
+    {
+      "url": "http://127.0.0.1:8330/games/roblox/play/apis.roblox.com/experience-signals-ingest/public/v1/events/single",
+      "error": "net::ERR_ABORTED"
+    },
+    {
+      "url": "http://127.0.0.1:8330/games/roblox/play/users.roblox.com/v1/users/authenticated",
+      "error": "net::ERR_ABORTED"
+    },
+    {
+      "url": "http://127.0.0.1:8330/games/roblox/play/apis.roblox.com/experience-signals-ingest/public/v1/events/single",
+      "error": "net::ERR_ABORTED"
+    },
+    {
+      "url": "http://127.0.0.1:8330/games/roblox/play/apis.roblox.com/experience-signals-ingest/public/v1/events/single",
+      "error": "net::ERR_ABORTED"
+    }
+  ],
+  "errors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 403 ()",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+    "Permissions policy violation: unload is not allowed in this document.",
+    "Failed to load resource: the server responded with a status of 403 ()",
+    "WebSocket connection to 'ws://127.0.0.1:8330/games/roblox/play/realtime.roblox.com/' failed: Error during WebSocket handshake: Unexpected response code: 404",
+    "[2026-12-04T23:53:30.694Z] Error: Failed to start the connection: Error: WebSocket failed to connect. The connection could not be found on the server, either the endpoint may not be a SignalR endpoint, the connection ID is not present on the server, or there is a proxy blocking WebSockets. If you have multiple servers check that sticky sessions are enabled.",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+    "SecurityError: This is an invalid domain.",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+  ],
+  "requestCount": 220
+}
