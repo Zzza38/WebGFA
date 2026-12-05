@@ -35,5 +35,14 @@ function readGames() {
   return links;
 }
 
+// Games only admins can see or open for now. handleMainRequest also 404s their pages for everyone else.
+export const adminOnlyGames = new Map([["Roblox", "/games/roblox/"]]);
+
+export function gamesFor(admin: boolean): Record<string, string> {
+  const all = readGames();
+  if (admin) return all;
+  return Object.fromEntries(Object.entries(all).filter(([name]) => !adminOnlyGames.has(name)));
+}
+
 export default { get games() { return readGames(); }, tools: base.tools };
 

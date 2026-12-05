@@ -56,7 +56,7 @@ if (!fs.existsSync("../config.json")) {
 const webgfaConfig = (
   await import(`../config.json`, { with: { type: "json" } })
 ).default;
-import games from "./catalog.js";
+import games, { adminOnlyGames, gamesFor } from "./catalog.js";
 import { emailAvailable } from "./account-email.js";
 webgfaConfig["client-config"].email.enabled = emailAvailable(webgfaConfig.features.login);
 
@@ -361,14 +361,20 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
     }
 
     const sessionId = request.cookies.uid!;
-    const user = users.getBySessionId(sessionId)?.username;
+    const account = users.getBySessionId(sessionId);
+    const user = account?.username;
     const player = playerKey(user, sessionId);
+    const admin = Boolean(account?.permissions?.split(",").some(role => role.trim() === "admin"));
+    if (!admin && [...adminOnlyGames.values()].some(prefix => reqPath.startsWith(prefix))) {
+      return reply.code(404).header("Cache-Control", "private, no-store").sendFile("404.html");
+    }
     if (reqPath === "/games/catalog/open/index.html" || reqPath === "/games/catalog/index.html") {
       const title = new URL(request.url, "http://localhost").searchParams.get("title") ?? "";
-      if (!Object.hasOwn(games.games, title) || !games.games[title].startsWith("/games/")) {
+      const visible = gamesFor(admin);
+      if (!Object.hasOwn(visible, title) || !visible[title].startsWith("/games/")) {
         return reply.code(404).sendFile("404.html");
       }
-      return reply.header("Cache-Control", "private, no-store").redirect(games.games[title]);
+      return reply.header("Cache-Control", "private, no-store").redirect(visible[title]);
     }
     serveHtmlFile(reqPath, request, reply, player);
     await handleStatistics(request, user ?? "guest", sessionId);

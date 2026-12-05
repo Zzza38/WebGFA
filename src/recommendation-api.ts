@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import catalog from "./catalog.js";
+import catalog, { gamesFor } from "./catalog.js";
 import { playerKey } from "./game-activity.js";
 import { db, users } from "./database.js";
 import { buildFeed, mergePreferences, recordChoice, recordFeedback, recordImpressions, recordTool } from "./recommendations.js";
@@ -26,7 +26,7 @@ export function handleRecommendations(req: FastifyRequest, reply: FastifyReply) 
   const user = session.startsWith("GUEST-ACCOUNT-") ? undefined : users.getBySessionId(session);
   const player = playerKey(user?.username, session);
   const tools = allowedTools(Boolean(user?.permissions?.includes("admin")));
-  const games = catalog.games;
+  const games = gamesFor(Boolean(user?.permissions?.includes("admin")));
   reply.header("Cache-Control", "private, no-store");
   if (req.method === "GET") {
     const params = new URL(req.url, "http://localhost").searchParams;
