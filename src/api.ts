@@ -13,9 +13,13 @@ import fs from "fs";
 const webgfaConfig = (
   await import(`../config.json`, { with: { type: "json" } })
 ).default;
-import games from "./catalog.js";
+import games, { gamesFor } from "./catalog.js";
 import { allowedTools, inheritGuestTaste } from "./recommendation-api.js";
 import { importLegacyBackup, legacyAccountBackup } from "./saves.js";
+
+function isAdmin(user: DbUser | undefined) {
+  return Boolean(user?.permissions?.split(",").some(role => role.trim() === "admin"));
+}
 
 
 const retiredMessageRoutes = new Set([
@@ -951,17 +955,17 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       },
 
       getGames: async () => {
-        reply.header("Cache-Control", "no-store").send({ base: games.games });
+        reply.header("Cache-Control", "no-store").send({ base: gamesFor(isAdmin(getCurrentUser())) });
       },
       getTools: async () => {
-        const base = allowedTools(Boolean(getCurrentUser()?.permissions?.includes("admin")));
+        const base = allowedTools(isAdmin(getCurrentUser()));
         reply.send({ base });
       },
       getPopGames: async () => {
         // Convert SQLite format to old JSON format for API compatibility
         refreshPopularityPeriods();
         const allGames = gamePopularity.getAll();
-        const availableGames = games.games;
+        const availableGames = gamesFor(isAdmin(getCurrentUser()));
         const popObj: Record<string, any> = {};
         for (const game of allGames) {
           if (!Object.hasOwn(availableGames, game.game_name)) continue;

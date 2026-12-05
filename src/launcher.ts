@@ -37,12 +37,16 @@ function rewriteForLauncher(res: ServerResponse, status: number) {
   return 200;
 }
 
+function setCors(res: ServerResponse) {
+  res.setHeader('Access-Control-Allow-Origin', LAUNCHER_ORIGIN);
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('Access-Control-Expose-Headers', EXPOSED_HEADERS);
+}
+
 export function registerLauncher(fastify: FastifyInstance) {
   fastify.addHook('onRequest', async (request, reply) => {
     const res = reply.raw;
-    res.setHeader('Access-Control-Allow-Origin', LAUNCHER_ORIGIN);
-    res.setHeader('Access-Control-Allow-Credentials', 'true');
-    res.setHeader('Access-Control-Expose-Headers', EXPOSED_HEADERS);
+    setCors(res);
     if (request.headers.origin !== LAUNCHER_ORIGIN) return;
 
     if (request.method === 'OPTIONS' && request.headers['access-control-request-method']) {
@@ -65,6 +69,8 @@ export function registerLauncher(fastify: FastifyInstance) {
         for (const [key, value] of Object.entries(headers)) if (value !== undefined) this.setHeader(key, value);
         headers = undefined;
       }
+      // Proxied upstreams (Roblox, for one) send their own CORS headers, which would lock the worker out.
+      setCors(this);
       const status = headers ? statusCode : rewriteForLauncher(this, statusCode);
       if (status !== statusCode) statusMessage = undefined;
       res.writeHead = writeHead;
