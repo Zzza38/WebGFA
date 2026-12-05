@@ -160,14 +160,17 @@ for (const [image, fallback] of run3ImageFallbacks) {
   }
 }
 
-// Most downloaded game bundles are copies of public GitHub repos. Heavy files
-// (data, wasm, media) redirect to a public mirror of the pinned commit, which
-// saves the home connection's upload bandwidth. No single mirror is reliable: cdn.jsdelivr.net
-// refuses uncached files from repos over 50 MB, for example. So each file is
-// probed across mirrors in order and the first one that answers is remembered.
-// Raw GitHub is left out on purpose; it isn't meant to be used as a CDN.
-// Pages and scripts always stay local because jsDelivr serves HTML as plain
-// text and browsers won't start workers from another origin.
+// Heavy bundle files (data, wasm, media) redirect away from the home connection.
+// First choice is our own R2 bucket behind cdn.ziona.dev, which holds a copy of every
+// bundle file except pages and scripts. Bundles that are copies of public GitHub repos
+// fall back to public mirrors of the pinned commit. No single mirror is reliable:
+// cdn.jsdelivr.net refuses uncached files from repos over 50 MB, for example. So each
+// file is probed across the candidates in order and the first one that answers is
+// remembered. Raw GitHub is left out on purpose; it isn't meant to be used as a CDN.
+// Pages and scripts always stay local because jsDelivr serves HTML as plain text,
+// browsers won't start workers from another origin, and the S3 launcher's service
+// worker only proxies this site's own paths.
+const GAME_CDN = (process.env.WEBGFA_GAME_CDN || "https://cdn.ziona.dev").replace(/\/+$/, "");
 interface BundleCdnEntry { base: string; keep: string[] }
 interface BundleSource { owner: string; repo: string; rev: string; keep: Set<string> }
 const bundleCdnFile = path.join(staticRoot, "assets/json/bundle-cdn.json");
@@ -234,20 +237,23 @@ async function pickMirror(key: string, urls: string[]): Promise<string | null> {
 const localBundleFile = /\.(?:html?|m?js|css)$/i;
 fastify.addHook("onRequest", async (request, reply) => {
   if (request.method !== "GET" && request.method !== "HEAD") return;
-  const match = /^\/games\/bundle-files\/([0-9a-f]{20})\/([^?#]+)/.exec(request.url);
+  const match = /^\/games\/bundle-files\/((?:libraries\/)?[0-9a-f]{20})\/([^?#]+)/.exec(request.url);
   if (!match) return;
-  const source = bundleSources.get(match[1]);
-  if (!source) return;
   let file: string;
   try {
     file = decodeURIComponent(match[2]);
   } catch {
     return;
   }
-  if (localBundleFile.test(file) || source.keep.has(file) || file.split("/").includes("..")) return;
-  // Mirrors come first even when the file is on disk, so game data uses free CDN
+  if (localBundleFile.test(file) || file.split("/").includes("..")) return;
+  const encoded = file.split("/").map(encodeURIComponent).join("/");
+  const candidates = [`${GAME_CDN}/games/bundle-files/${match[1]}/${encoded}`];
+  // Locally patched ("keep") files differ from the repo, so only our own copy will do.
+  const source = bundleSources.get(match[1]);
+  if (source && !source.keep.has(file)) candidates.push(...bundleMirrors(source, file));
+  // Remote copies come first even when the file is on disk, so game data uses CDN
   // bandwidth and not the home connection. The local copy is the last resort.
-  const target = await pickMirror(match[1] + "/" + file, bundleMirrors(source, file));
+  const target = await pickMirror(match[1] + "/" + file, candidates);
   if (!target) return;
   return reply.header("Cache-Control", "public, max-age=3600").redirect(target, 302);
 });
