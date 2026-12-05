@@ -14,8 +14,9 @@ const READY_PARAM = '__webgfa_roblox_ready';
 const COOKIE_PREFIX = 'rblx1_';
 const ALLOWED_SUFFIXES = [
   'roblox.com', 'rbxcdn.com', 'robloxlabs.com', 'rblx.org', 'rblx.co', 'rbx.com', 'roblox.cn',
-  'roblox.net', 'rbxinfra.com', 'robloxapp.vnggames.com', 'arkoselabs.com', 'funcaptcha.com', 'kaptcha.com',
-  'px-cloud.net', 'px-cdn.net', 'px-client.net', 'perimeterx.net',
+  'roblox.net', 'rbxinfra.com', 'robloxapp.vnggames.com', 'roblox-poc.global.ssl.fastly.net',
+  'arkoselabs.com', 'funcaptcha.com', 'kaptcha.com', 'px-cloud.net', 'px-cdn.net', 'px-client.net',
+  'perimeterx.net',
 ] as const;
 const HOP_BY_HOP = new Set([
   'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer',
@@ -25,12 +26,12 @@ const DROPPED_RESPONSE_HEADERS = new Set([
   'x-frame-options', 'content-length', 'content-encoding', 'transfer-encoding', 'connection',
   'keep-alive', 'set-cookie', 'location', 'alt-svc', 'report-to', 'nel',
 ]);
-const FORWARDED_HEADERS = [
-  'accept', 'accept-language', 'authorization', 'cache-control', 'content-type', 'if-none-match',
-  'if-modified-since', 'range', 'x-csrf-token', 'x-roblox-id', 'roblox-id', 'roblox-place-id',
-  'x-roblox-place-id', 'x-roblox-game-id', 'x-roblox-universe-id', 'x-requested-with',
-  'traceparent', 'tracestate',
-];
+const DROPPED_REQUEST_HEADERS = new Set([
+  ...HOP_BY_HOP, 'accept-encoding', 'host', 'cookie', 'content-length', 'forwarded',
+  'true-client-ip', 'x-client-ip', 'x-cluster-client-ip', 'x-forwarded-for', 'x-forwarded-host',
+  'x-forwarded-proto', 'x-real-ip', 'x-webgfa-roblox-host', 'uid',
+  'cf-connecting-ip', 'cf-pseudo-ipv4',
+]);
 
 interface UpstreamRoute {
   host: string;
@@ -190,6 +191,33 @@ function proxyUrl(host: string, path: string): string {
   return `${ROBLOX_PREFIX}/${host}${path.startsWith('/') ? path : '/' + path}`;
 }
 
+function siteSuffix(host: string): string | undefined {
+  const lower = host.toLowerCase().replace(/\.$/, '');
+  return ALLOWED_SUFFIXES.find(suffix => lower === suffix || lower.endsWith(`.${suffix}`));
+}
+
+function secFetchSite(referer: string | undefined, route: UpstreamRoute): string | undefined {
+  if (!referer) return undefined;
+  try {
+    const sourceHost = new URL(referer).hostname.toLowerCase();
+    if (sourceHost === route.host) return 'same-origin';
+    const sourceSite = siteSuffix(sourceHost);
+    return sourceSite && sourceSite === siteSuffix(route.host) ? 'same-site' : 'cross-site';
+  } catch {
+    return undefined;
+  }
+}
+
+function upstreamOrigin(origin: string | undefined, referer: string | undefined, route: UpstreamRoute): string | undefined {
+  if (!origin) return undefined;
+  if (origin === 'null') return origin;
+  try {
+    return referer ? new URL(referer).origin : `https://${route.host}`;
+  } catch {
+    return `https://${route.host}`;
+  }
+}
+
 function rewriteLocation(value: string, route: UpstreamRoute): string {
   try {
     if (value.startsWith('//')) {
@@ -266,20 +294,22 @@ function loaderPage(target: string): string {
 }
 
 function requestHeaders(req: FastifyRequest, route: UpstreamRoute): OutgoingHttpHeaders {
-  const headers: OutgoingHttpHeaders = {
-    host: route.host,
-    'accept-encoding': 'identity',
-    'user-agent': req.headers['user-agent'] ?? 'Mozilla/5.0',
-  };
-  for (const name of FORWARDED_HEADERS) {
-    const value = req.headers[name];
-    if (value !== undefined) headers[name] = value;
+  const headers: OutgoingHttpHeaders = {};
+  for (const [name, value] of Object.entries(req.headers)) {
+    const lower = name.toLowerCase();
+    if (value !== undefined && !DROPPED_REQUEST_HEADERS.has(lower)) headers[lower] = value;
   }
+  headers.host = route.host;
+  headers['accept-encoding'] = 'identity';
+  headers['user-agent'] ??= 'Mozilla/5.0';
   const cookie = upstreamCookies(req.headers.cookie, route);
   if (cookie) headers.cookie = cookie;
-  if (req.headers.origin) headers.origin = `https://${route.host}`;
   const referer = upstreamReferer(req.headers.referer, route);
   if (referer) headers.referer = referer;
+  const origin = upstreamOrigin(req.headers.origin, referer, route);
+  if (origin) headers.origin = origin;
+  const fetchSite = secFetchSite(referer, route);
+  if (fetchSite) headers['sec-fetch-site'] = fetchSite;
   traceHeaderNames(headers);
   return headers;
 }
@@ -329,6 +359,19 @@ function browserRuntime(): string {
     const value = String(host || '').toLowerCase().replace(/\\.$/, '');
     return SUFFIXES.some(suffix => value === suffix || value.endsWith('.' + suffix));
   };
+  const upstreamPathname = value => {
+    try {
+      const pathname = new URL(value, location.href).pathname;
+      const parts = pathname.split('/').filter(Boolean);
+      if (parts[0] === 'games' && parts[1] === 'roblox' && parts[2] === 'play' && allowed(parts[3])) {
+        return '/' + parts.slice(4).join('/');
+      }
+      return pathname;
+    } catch { return String(value); }
+  };
+  if (!Object.prototype.hasOwnProperty.call(window, '__webgfaRobloxPathname')) {
+    Object.defineProperty(window, '__webgfaRobloxPathname', { value: upstreamPathname, configurable: false, enumerable: false });
+  }
   const current = () => {
     const parts = location.pathname.split('/').filter(Boolean);
     return parts[0] === 'games' && parts[1] === 'roblox' && parts[2] === 'play' && allowed(parts[3]) ? parts[3] : '${DEFAULT_HOST}';
@@ -372,7 +415,7 @@ function browserRuntime(): string {
           const equals = part.indexOf('=');
           if (equals < 1) return [];
           const tagged = decodeCookieTag(part.slice(0, equals));
-          if (!tagged || !cookieDomainMatches(tagged.domain, HOST) || !cookiePathMatches(tagged.path, location.pathname)) return [];
+          if (!tagged || !cookieDomainMatches(tagged.domain, HOST) || !cookiePathMatches(tagged.path, upstreamPathname(location.pathname))) return [];
           return [tagged.name + '=' + part.slice(equals + 1)];
         }).join('; ');
       },
@@ -518,6 +561,13 @@ function resourceUrl(value: string, route: UpstreamRoute): string {
   return value;
 }
 
+function rewriteRobloxJavaScript(source: string, route: UpstreamRoute): string {
+  if (!/-SduiLandingPage\.js(?:$|\?)/.test(route.path)) return source;
+  return source
+    .replace(/window\.location\.pathname/g, 'window.__webgfaRobloxPathname(window.location.pathname)')
+    .replace(/n4\.location\.pathname/g, 'window.__webgfaRobloxPathname(n4.location.pathname)');
+}
+
 function rewriteCssUrls(css: string, route: UpstreamRoute): string {
   return css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (whole, quote: string, target: string) =>
     `url(${quote}${resourceUrl(target, route)}${quote})`);
@@ -604,7 +654,9 @@ export function registerRobloxWebPlay(app: FastifyInstance) {
       const contentType = String(res.headers['content-type'] ?? '').toLowerCase();
       const isHtml = contentType.includes('text/html');
       const isCss = contentType.includes('text/css');
-      if ((!isHtml && !isCss) || req.method === 'HEAD') {
+      const isJavaScript = /(?:javascript|ecmascript)/i.test(contentType);
+      const rewriteDocumentBundle = isJavaScript && /-SduiLandingPage\.js(?:$|\?)/.test(route.path);
+      if ((!isHtml && !isCss && !rewriteDocumentBundle) || req.method === 'HEAD') {
         reply.raw.writeHead(res.statusCode ?? 502, out);
         res.pipe(reply.raw);
         res.on('error', () => reply.raw.destroy());
@@ -615,7 +667,11 @@ export function registerRobloxWebPlay(app: FastifyInstance) {
       res.on('error', () => reply.raw.destroy());
       res.on('end', () => {
         const source = Buffer.concat(chunks).toString('utf8');
-        const body = Buffer.from(isHtml ? rewriteHtml(source, route) : rewriteCssUrls(source, route));
+        let rewritten = source;
+        if (isHtml) rewritten = rewriteHtml(source, route);
+        else if (isCss) rewritten = rewriteCssUrls(source, route);
+        else rewritten = rewriteRobloxJavaScript(source, route);
+        const body = Buffer.from(rewritten);
         out['content-length'] = String(body.length);
         out['cache-control'] = 'private, no-store';
         reply.raw.writeHead(res.statusCode ?? 502, out);
@@ -636,10 +692,15 @@ export function registerRobloxWebPlay(app: FastifyInstance) {
   });
 
   app.server.on('upgrade', (req, socket: Duplex, head: Buffer) => {
-    const route = routeFromUrl(req.url ?? '');
-    if (!route) return;
+    const url = req.url ?? '';
+    if (url !== ROBLOX_PREFIX && !url.startsWith(`${ROBLOX_PREFIX}/`)) return;
     if (!isAdminSession(cookieSession(req.headers.cookie))) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    const route = routeFromUrl(url);
+    if (!route) {
+      socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
       return;
     }
     const target = tlsConnect({ host: route.host, port: 443, servername: route.host, ALPNProtocols: ['http/1.1'] }, () => {
@@ -648,14 +709,22 @@ export function registerRobloxWebPlay(app: FastifyInstance) {
         const name = req.rawHeaders[index];
         const lower = name.toLowerCase();
         const value = req.rawHeaders[index + 1];
-        if (HOP_BY_HOP.has(lower) || /^(?:x-)?forwarded(?:-for|-host|-proto)?$/i.test(name)) continue;
+        if (DROPPED_REQUEST_HEADERS.has(lower)) continue;
         if (lower === 'origin') {
-          lines.push(`Origin: https://${route.host}`);
+          const referer = upstreamReferer(req.headers.referer, route);
+          const origin = upstreamOrigin(value, referer, route);
+          if (origin) lines.push(`Origin: ${origin}`);
           continue;
         }
         if (lower === 'referer') {
           const referer = upstreamReferer(value, route);
           if (referer) lines.push(`Referer: ${referer}`);
+          continue;
+        }
+        if (lower === 'sec-fetch-site') {
+          const referer = upstreamReferer(req.headers.referer, route);
+          const fetchSite = secFetchSite(referer, route);
+          if (fetchSite) lines.push(`Sec-Fetch-Site: ${fetchSite}`);
           continue;
         }
         lines.push(`${name}: ${value}`);
