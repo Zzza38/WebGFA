@@ -72,7 +72,7 @@ async function api(route, params = {}) {
 
 let coverMap;
 function covers() {
-    coverMap ??= Promise.allSettled(["catalog-imports", "game-artwork-sources", "game-artwork"].map(async name => {
+    coverMap ??= Promise.allSettled(["catalog-imports", "game-artwork-sources", "game-artwork", "game-artwork-cdn"].map(async name => {
         const response = await fetch("/assets/json/" + name + ".json");
         if (!response.ok) throw new Error();
         return response.json();

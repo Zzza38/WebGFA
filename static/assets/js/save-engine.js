@@ -238,6 +238,7 @@ export function loadArtwork() {
             ["/assets/json/catalog-imports.json", true],
             ["/assets/json/game-artwork-sources.json", true],
             ["/assets/json/game-artwork.json", false],
+            ["/assets/json/game-artwork-cdn.json", true],
         ];
         const art = new Map();
         const results = await Promise.allSettled(manifests.map(async ([path, records]) => {
@@ -246,7 +247,7 @@ export function loadArtwork() {
             const data = await response.json();
             return Object.entries(data ?? {}).map(([name, value]) => [name, records ? value?.image : value]);
         }));
-        // The local screenshots come last so they win, same as the homepage.
+        // The CDN copies come last so they win, then the local screenshots, same as the homepage.
         for (const result of results) {
             if (result.status !== "fulfilled") continue;
             for (const [name, value] of result.value) {

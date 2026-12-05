@@ -113,7 +113,7 @@ async function load() {
 
 let artwork;
 async function loadCovers() {
-    const paths = ["catalog-imports","game-artwork-sources","game-artwork"];
+    const paths = ["catalog-imports","game-artwork-sources","game-artwork","game-artwork-cdn"];
     const results = await Promise.allSettled(paths.map(async path => {
         const response = await fetch("/assets/json/" + path + ".json");
         if (!response.ok) throw new Error();
