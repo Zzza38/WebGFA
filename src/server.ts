@@ -34,6 +34,7 @@ import { registerWebSsh } from "./webssh.js";
 import { registerKrillion } from "./krillion.js";
 import { registerRobloxWebPlay } from "./roblox.js";
 import { registerT3Proxy } from "./t3proxy.js";
+import { registerLauncher } from "./launcher.js";
 
 // Dotenv
 import { config } from "dotenv";
@@ -128,6 +129,9 @@ function lookupGame(url: string) {
 /////////////////////////////////////////////////////////////
 //                  Fastify Server Setup                   //
 /////////////////////////////////////////////////////////////
+
+// First, so CORS and the redirect rewrite cover every response, including the bundle mirror redirects.
+registerLauncher(fastify);
 
 // Static file serving for non html files
 const staticRoot = path.join(__dirname, "../static");

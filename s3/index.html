@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://kdeaoni3quzqh4oqgqdfh3hsk40ksktv.lambda-url.us-east-2.on.aws; frame-src https://kdeaoni3quzqh4oqgqdfh3hsk40ksktv.lambda-url.us-east-2.on.aws/toolbar.html; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; frame-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Open site</title>
@@ -17,7 +17,13 @@
   <p id="status" role="status">Opening the site…</p>
   <button type="button">Open site</button>
   <script>
-    const destination = "https://kdeaoni3quzqh4oqgqdfh3hsk40ksktv.lambda-url.us-east-2.on.aws/toolbar.html";
+    // sw.js (next to this page, at the bucket root) serves the site on this origin.
+    const destination = new URL("/toolbar.html", location.origin).href;
+    const worker = "serviceWorker" in navigator
+      ? navigator.serviceWorker.register("/sw.js?launcher=" + encodeURIComponent(location.pathname), { scope: "/" })
+          .then(() => navigator.serviceWorker.ready)
+      : Promise.reject(new Error("This browser can't run the launcher (service workers are off)."));
+    worker.catch(() => {});
     // Runs inside the new tab, so it keeps working after this page redirects away.
     // The framed site posts its saved tab title and icon here because it can't reach this tab directly.
     const tabListener = `
@@ -63,10 +69,16 @@
       frame.title = "Game library and navigation";
       frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
       frame.allowFullscreen = true;
-      frame.src = destination;
       doc.body.append(frame);
-      status.textContent = "The site opened in a new tab.";
-      location.replace("https://hwps.schoology.com");
+      status.textContent = "Starting the site…";
+      worker.then(() => {
+        frame.src = destination;
+        status.textContent = "The site opened in a new tab.";
+        location.replace("https://hwps.schoology.com");
+      }, error => {
+        popup.close();
+        status.textContent = `The site couldn't start: ${error.message}`;
+      });
     }
     document.querySelector("button").addEventListener("click", launch);
     launch();

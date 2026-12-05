@@ -4,6 +4,7 @@ import { connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { metadata, users } from './database.js';
+import { LAUNCHER_ORIGIN } from './launcher.js';
 
 // T3 Code (127.0.0.1:3002 on the server) builds every URL from its own origin and routes on the real path,
 // so it gets its own hostname instead of a sub-path. The Cloudflare tunnel sends T3_HOST to this server,
@@ -14,8 +15,8 @@ const T3_PORT = Number(process.env.WEBGFA_T3_PORT) || 3002;
 const GATE_COOKIE = 'webgfa_t3_gate';
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const TOKEN_MS = 60 * 1000;
-// Pages allowed to frame T3 Code: the site, the Lambda link and the S3 launcher (and the cloak, which is the site).
-const FRAME_ANCESTORS = "https://webgfa.ziona.dev https://kdeaoni3quzqh4oqgqdfh3hsk40ksktv.lambda-url.us-east-2.on.aws https://education-6f3b91.s3.us-east-2.amazonaws.com";
+// Pages allowed to frame T3 Code: the site and the S3 launcher (and the cloak, which is the site).
+const FRAME_ANCESTORS = `https://${MAIN_HOST} ${LAUNCHER_ORIGIN}`;
 
 function secret() {
   let value = metadata.get('t3_gate_secret');
