@@ -1,0 +1,83 @@
+import { db } from "./database.js";
+
+// Players flag broken games from the toolbar; admins work through them in the admin panel.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS game_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    page_url TEXT NOT NULL,
+    page_title TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    reporter TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    resolved_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_game_reports_open ON game_reports(resolved_at, created_at);
+`);
+
+export const reportReasons = ["Won't load", "Crashes or freezes", "Controls don't work", "No sound", "Wrong language", "Something else"] as const;
+
+export interface GameReport {
+  id: number;
+  page_url: string;
+  page_title: string;
+  reason: string;
+  note: string;
+  reporter: string;
+  created_at: number;
+  resolved_at: number | null;
+}
+
+const insert = db.prepare(`
+  INSERT INTO game_reports (page_url, page_title, reason, note, reporter, created_at)
+  VALUES (@page_url, @page_title, @reason, @note, @reporter, @created_at)
+`);
+const recentByReporter = db.prepare("SELECT COUNT(*) AS count FROM game_reports WHERE reporter = ? AND created_at > ?");
+const duplicate = db.prepare(`
+  SELECT 1 FROM game_reports
+  WHERE reporter = ? AND page_url = ? AND reason = ? AND resolved_at IS NULL AND created_at > ?
+`);
+const listReports = db.prepare(`
+  SELECT * FROM game_reports
+  WHERE (@showResolved = 1 OR resolved_at IS NULL)
+  ORDER BY resolved_at IS NOT NULL, created_at DESC
+  LIMIT 300
+`);
+const setResolved = db.prepare("UPDATE game_reports SET resolved_at = ? WHERE id = ?");
+
+const windowMs = 10 * 60 * 1000;
+const maxPerWindow = 8;
+
+export type ReportResult = { ok: true } | { ok: false; status: number; error: string };
+
+export function addGameReport(input: { url: unknown; title: unknown; reason: unknown; note: unknown }, reporter: string, now = Date.now()): ReportResult {
+  if (typeof input.url !== "string" || input.url.length > 2000) return { ok: false, status: 400, error: "Missing page." };
+  let path: string;
+  try {
+    const url = new URL(input.url, "https://webgfa.invalid");
+    path = url.pathname + url.search;
+  } catch {
+    return { ok: false, status: 400, error: "Missing page." };
+  }
+  if (typeof input.reason !== "string" || !(reportReasons as readonly string[]).includes(input.reason)) {
+    return { ok: false, status: 400, error: "Pick what's wrong." };
+  }
+  const title = typeof input.title === "string" ? input.title.trim().slice(0, 200) : "";
+  const note = typeof input.note === "string" ? input.note.trim().slice(0, 1000) : "";
+  const since = now - windowMs;
+  if ((recentByReporter.get(reporter, since) as { count: number }).count >= maxPerWindow) {
+    return { ok: false, status: 429, error: "That's a lot of reports. Try again in a few minutes." };
+  }
+  // A repeat of the same open report just counts as sent.
+  if (duplicate.get(reporter, path, input.reason, since)) return { ok: true };
+  insert.run({ page_url: path, page_title: title || path, reason: input.reason, note, reporter, created_at: now });
+  return { ok: true };
+}
+
+export function gameReports(showResolved: boolean): GameReport[] {
+  return listReports.all({ showResolved: showResolved ? 1 : 0 }) as GameReport[];
+}
+
+export function resolveGameReport(id: number, resolved: boolean) {
+  return setResolved.run(resolved ? Date.now() : null, id).changes > 0;
+}

@@ -29,6 +29,7 @@
             <button class="tab-btn" data-tab="users">Users</button>
             <button class="tab-btn" data-tab="stats">Game Stats</button>
             <button class="tab-btn" data-tab="analytics">Player counts</button>
+            <button class="tab-btn" data-tab="reports">Reports <span id="reports-count" class="tab-count" hidden></span></button>
             <button class="tab-btn" data-tab="messages">Messages</button>
             <button class="tab-btn" data-tab="system">System</button>
         </nav>
@@ -77,6 +78,18 @@
                     </table>
                 </div>
             </div>
+
+            <!-- Reports Tab -->
+            <section id="reports-tab" class="tab-panel" aria-labelledby="reports-heading">
+                <div class="panel-header">
+                    <h2 id="reports-heading">Broken game reports</h2>
+                    <div class="in-filters">
+                        <label class="reports-toggle"><input type="checkbox" id="reports-resolved"> Show fixed</label>
+                        <button type="button" id="reports-refresh" class="small-btn">Refresh</button>
+                    </div>
+                </div>
+                <div id="reports-body"><p class="in-empty">Loading…</p></div>
+            </section>
 
             <!-- Messages Tab -->
             <div id="messages-tab" class="tab-panel">
@@ -213,5 +226,6 @@
     <script src="main.js"></script>
     <script type="module" src="./player-analytics.js"></script>
     <script type="module" src="./insights.js"></script>
+    <script type="module" src="./reports.js"></script>
 </body>
 </html>

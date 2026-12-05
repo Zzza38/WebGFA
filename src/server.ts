@@ -674,6 +674,8 @@ function serveHtmlFile(
 
     // The panic key has to work on every page, imported games included.
     filteredTags.unshift(`<script src="${stampedAsset("/assets/js/panic-key.js")}"></script>`);
+    // The about:blank cloak builds its popup in script, so hand it stamped URLs for the toolbar files.
+    if (!imported) filteredTags.unshift(`<meta name="webgfa-cloak-assets" data-nav="${stampedAsset("/assets/js/about-blank-navigation.js")}" data-css="${stampedAsset("/assets/css/about-blank.css")}">`);
 
     const game = normalizedPath.startsWith("/games/") && lookupGame(request.url);
     // The save modules import each other; this map gives those imports stamped URLs too.

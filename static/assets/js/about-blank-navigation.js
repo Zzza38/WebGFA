@@ -27,6 +27,27 @@ nav.innerHTML = `
             <p class="search-status" role="status"></p>
         </div>
     </div>
+    <div class="report">
+        <button id="page-report" type="button" aria-label="Report a broken game" title="Report a broken game"
+            aria-haspopup="dialog" aria-expanded="false" aria-controls="report-panel">
+            <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>
+        </button>
+        <form id="report-panel" class="report-panel" role="dialog" aria-labelledby="report-heading" hidden>
+            <h2 id="report-heading">Report a problem</h2>
+            <p class="report-page"></p>
+            <fieldset>
+                <legend>What's wrong?</legend>
+                <div class="report-reasons"></div>
+            </fieldset>
+            <label class="report-note-label" for="report-note">Anything else? <span>(optional)</span></label>
+            <textarea id="report-note" maxlength="1000" rows="3" placeholder="What happened, or what you clicked"></textarea>
+            <p class="report-status" role="status"></p>
+            <div class="report-actions">
+                <button type="button" class="report-cancel">Cancel</button>
+                <button type="submit" class="report-send">Send report</button>
+            </div>
+        </form>
+    </div>
 `;
 frame.before(nav);
 
@@ -318,6 +339,81 @@ window.addEventListener("storage", event => {
 });
 updateTabAppearance();
 window.onbeforeunload = () => "";
+
+// Report button: players flag whatever page is open in the frame, and admins see it in the admin panel.
+const reportButton = nav.querySelector("#page-report");
+const reportPanel = nav.querySelector("#report-panel");
+const reportPage = reportPanel.querySelector(".report-page");
+const reportNote = reportPanel.querySelector("#report-note");
+const reportStatus = reportPanel.querySelector(".report-status");
+const reportSend = reportPanel.querySelector(".report-send");
+const reportReasons = ["Won't load", "Crashes or freezes", "Controls don't work", "No sound", "Wrong language", "Something else"];
+reportPanel.querySelector(".report-reasons").replaceChildren(...reportReasons.map((reason, index) => {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    Object.assign(input, { type: "radio", name: "report-reason", value: reason, required: true, checked: index === 0 });
+    label.append(input, document.createTextNode(reason));
+    return label;
+}));
+let reportTarget;
+
+function currentReportTarget() {
+    const location = frame.contentDocument?.location;
+    if (!location || location.href === "about:blank") return undefined;
+    const url = new URL(location.href);
+    const label = pageLabels.get(pageKey(url) + url.hash) ?? pageLabels.get(pageKey(url));
+    const title = (label ?? frame.contentDocument.title.trim()) || url.pathname;
+    return { url: url.pathname + url.search, title: title.replace(/^.*?→s*/, "") };
+}
+
+function closeReport() {
+    reportPanel.hidden = true;
+    reportButton.setAttribute("aria-expanded", "false");
+}
+
+function openReport() {
+    reportTarget = currentReportTarget();
+    reportPage.textContent = reportTarget ? reportTarget.title : "Open a game first, then report it here.";
+    reportSend.disabled = !reportTarget;
+    reportStatus.textContent = "";
+    reportStatus.className = "report-status";
+    reportNote.value = "";
+    reportPanel.hidden = false;
+    reportButton.setAttribute("aria-expanded", "true");
+    reportPanel.querySelector("input:checked")?.focus();
+}
+
+reportButton.addEventListener("click", () => reportPanel.hidden ? openReport() : closeReport());
+reportPanel.querySelector(".report-cancel").addEventListener("click", closeReport);
+reportPanel.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); closeReport(); reportButton.focus(); }
+});
+document.addEventListener("pointerdown", event => {
+    if (!reportPanel.hidden && !nav.querySelector(".report").contains(event.target)) closeReport();
+});
+frame.addEventListener("load", closeReport);
+reportPanel.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!reportTarget) return;
+    reportSend.disabled = true;
+    reportStatus.className = "report-status";
+    reportStatus.textContent = "Sending…";
+    try {
+        const response = await fetch(new URL("/api/report-game", home), {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...reportTarget, reason: new FormData(reportPanel).get("report-reason"), note: reportNote.value }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Couldn't send that. Try again.");
+        reportStatus.className = "report-status is-done";
+        reportStatus.textContent = "Thanks! We'll take a look.";
+        setTimeout(closeReport, 1600);
+    } catch (error) {
+        reportStatus.className = "report-status is-error";
+        reportStatus.textContent = error.message === "Failed to fetch" ? "Couldn't send that. Try again." : error.message;
+        reportSend.disabled = false;
+    }
+});
 
 // Friends button, drawer and friend request toasts, so they stay reachable while playing.
 const friendsScript = document.createElement("script");
