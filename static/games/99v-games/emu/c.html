@@ -63,22 +63,28 @@
         let EJS_gameID = id;
         let EJS_gameUrl;
         let EJS_biosUrl;
-        const mirroredGameBoyArchives = new Map([
-            ["pokemon-yellow", "Pokemon - Yellow Version (UE) [C][!].zip"],
-            ["pokemon-red-version", "Pokemon - Red Version (UE)[!].zip"],
-            ["legend-of-zelda-the-links-awakening", "Legend of Zelda, The - Links Awakening (V1.2) (U) [!].zip"],
+        // The Glitch host these cartridges used is gone, so each one loads from a pinned GitHub copy through the bundle mirrors.
+        const mirroredGameBoyCartridges = new Map([
+            ["pokemon-yellow", ["a689d415d2a38771d414", "Pokemon - Yellow Version (UE) [C][!].zip"]],
+            ["pokemon-red-version", ["a689d415d2a38771d414", "Pokemon - Red Version (UE)[!].zip"]],
+            ["legend-of-zelda-the-links-awakening", ["a689d415d2a38771d414", "Legend of Zelda, The - Links Awakening (V1.2) (U) [!].zip"]],
+            ["tetris", ["94f4606ed2bde48d01f3", "Tetris (World) (Rev 1).zip"]],
+            ["super-mario-land", ["94f4606ed2bde48d01f3", "Super Mario Land (World).zip"]],
+            ["pokemon-blue-version", ["94f4606ed2bde48d01f3", "Pokemon - Blue Version (USA, Europe) (SGB Enhanced).zip"]],
+            ["metroid-ii---return-of-samus", ["b50f2dfd55f9a1d79165", "Metroid II - Return of Samus (World).zip"]],
+            ["kirbys-block-ball", ["9367c0b40937b7f7e631", "Kirby's Block Ball (USA, Europe) (SGB Enhanced).zip"]],
+            ["pokemon-green", ["f61fc28f838b29b1b61f", "pokemon-green/pokemon-green.gb"]],
+            ["mega-man-v", ["f01811dae48cbfbe84cf", "Mega_Man_V_(USA)_(SGB_Enhanced).7z"]],
+            ["mighty-morphin-power-rangers", ["f01811dae48cbfbe84cf", "Mighty_Morphin_Power_Rangers_(USA_Europe)_(SGB_Enhanced).7z"]],
+            ["mighty-morphin-power-rangers-the-movie", ["f01811dae48cbfbe84cf", "Mighty_Morphin_Power_Rangers_-_The_Movie_(USA_Europe)_(SGB_Enhanced).7z"]],
+            ["donkey-kong", ["f01811dae48cbfbe84cf", "Donkey_Kong_(Japan_USA)_(En)_(SGB_Enhanced).7z"]],
+            ["toy-story", ["f01811dae48cbfbe84cf", "Toy_Story_(USA)_(SGB_Enhanced).7z"]],
+            ["final-fantasy-adventure", ["f01811dae48cbfbe84cf", "Final_Fantasy_Adventure_(USA).7z"]],
+            ["game-watch-gallery-2", ["f01811dae48cbfbe84cf", "Game_&_Watch_Gallery_2_(USA_Europe)_(SGB_Enhanced)_(GB_Compatible).7z"]],
         ]);
-        const ugsGameBoyArchives = new Map([
-            ["tetris", "Tetris (World) (Rev 1).zip"],
-            ["super-mario-land", "Super Mario Land (World).zip"],
-            ["pokemon-blue-version", "Pokemon - Blue Version (USA, Europe) (SGB Enhanced).zip"],
-        ]);
-        const gameBoyArchive = sys === "gb" ? mirroredGameBoyArchives.get(game) : undefined;
-        const ugsGameBoyArchive = sys === "gb" ? ugsGameBoyArchives.get(game) : undefined;
-        if (gameBoyArchive) {
-            EJS_gameUrl = "/games/bundle-files/a689d415d2a38771d414/" + encodeURIComponent(gameBoyArchive);
-        } else if (ugsGameBoyArchive) {
-            EJS_gameUrl = "/games/bundle-files/94f4606ed2bde48d01f3/" + encodeURIComponent(ugsGameBoyArchive);
+        const cartridge = sys === "gb" ? mirroredGameBoyCartridges.get(game) : undefined;
+        if (cartridge) {
+            EJS_gameUrl = "/games/bundle-files/" + cartridge[0] + "/" + cartridge[1].split("/").map(encodeURIComponent).join("/");
         } else if (sys == "psx") {
             EJS_gameUrl = "https://storage.googleapis.com/imadejptr-v2/old/" + sys + "/" + game + ".zip";
             EJS_biosUrl = "https://cdn.glitch.me/390c93a7-960a-46dc-86c4-e2c242f9dcc8/scph5501.bin"; // this is for arcade games :>

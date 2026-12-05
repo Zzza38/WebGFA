@@ -1651,5 +1651,29 @@
   "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-file-encryption@c39521ba7e7523bc039606d7befe445d2929c916/",
   "pinned": true,
   "keep": []
+ },
+ "f01811dae48cbfbe84cf": {
+  "source": "VyperGroup/astroid-assets@6f9cc1000de900653754bf1868cbe114c2b70887",
+  "base": "https://cdn.jsdelivr.net/gh/VyperGroup/astroid-assets@6f9cc1000de900653754bf1868cbe114c2b70887/",
+  "pinned": true,
+  "keep": []
+ },
+ "b50f2dfd55f9a1d79165": {
+  "source": "bubbls/UGS-file-encryption@301e6f189a9e191cca4b222b3544d1968d97a9c2",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-file-encryption@301e6f189a9e191cca4b222b3544d1968d97a9c2/",
+  "pinned": true,
+  "keep": []
+ },
+ "9367c0b40937b7f7e631": {
+  "source": "samtheskeleton/kirby-roms@939b78f1099d80e99bb44f7bf75355c67076c939",
+  "base": "https://cdn.jsdelivr.net/gh/samtheskeleton/kirby-roms@939b78f1099d80e99bb44f7bf75355c67076c939/",
+  "pinned": true,
+  "keep": []
+ },
+ "f61fc28f838b29b1b61f": {
+  "source": "Stnjulio/Jogos@55924cd1701ee3be8ae4ee3ea1cc88a1e23ece62",
+  "base": "https://cdn.jsdelivr.net/gh/Stnjulio/Jogos@55924cd1701ee3be8ae4ee3ea1cc88a1e23ece62/",
+  "pinned": true,
+  "keep": []
  }
 }
