@@ -2,9 +2,9 @@
 // game, and cloak/launcher wrapper) and by the Save Data Manager.
 //
 // Everything this file remembers lives in localStorage under "webgfa.saves", inside the
-// storage area of the current site address. The main site, the Lambda address and the
-// Lambda inside the S3 launcher each have their own storage area, so each one is a
-// separate "device" here.
+// storage area of the current site address. The main site and the S3 launcher (which
+// serves the site on the bucket's own address) each have their own storage area, so each
+// one is a separate "device" here.
 import { captureGameDatabases, deleteGameRecords, restoreGameDatabases } from "./game-idb.js";
 import {
     buildMatcher, cleanData, dataSize, describeUnit, emptyData, groupData, guessGame, hashData,
@@ -55,7 +55,7 @@ function siteName() {
         try { return `launcher on ${new URL(topOrigin).host}`; } catch { return "a launcher page"; }
     }
     const host = location.hostname;
-    const name = /\.lambda-url\.[\w-]+\.on\.aws$/i.test(host) ? "Lambda address" : location.host || "this site";
+    const name = /\.s3[.-][\w.-]*amazonaws\.com$/i.test(host) ? "S3 launcher" : location.host || "this site";
     return cloaked ? `${name} (about:blank tab)` : name;
 }
 
