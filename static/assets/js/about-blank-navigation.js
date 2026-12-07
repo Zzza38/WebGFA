@@ -320,6 +320,26 @@ Promise.allSettled(sources.map(async ([endpoint, category]) => {
 frame.addEventListener("load", watchPage);
 watchPage();
 
+// Tab icons are handed over as data: URLs. Chrome loads favicons outside the service worker, so on the
+// S3 launcher a plain path would hit the bare bucket (403) and the tab would show a blank globe.
+const iconData = new Map();
+function iconDataUrl(url) {
+    if (url.startsWith("data:")) return Promise.resolve(url);
+    if (!iconData.has(url)) {
+        iconData.set(url, fetch(url)
+            .then(res => res.ok ? res.blob() : Promise.reject(new Error(`icon ${res.status}`)))
+            .then(blob => new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(blob);
+            }))
+            .catch(() => { iconData.delete(url); return url; }));
+    }
+    return iconData.get(url);
+}
+
+let tabUpdate = 0;
 function updateTabAppearance() {
     const name = localStorage.getItem("nameAB");
     const icon = localStorage.getItem("icoAB") ?? "/favicon.ico";
@@ -327,9 +347,22 @@ function updateTabAppearance() {
     const iconUrl = new URL(icon, home).href;
     document.title = title;
     const favicon = document.querySelector('link[rel="icon"]');
-    favicon.href = iconUrl;
-    // A launcher on another origin (such as the S3 page) owns the visible tab, so tell it what to show.
-    if (window !== window.top) window.parent.postMessage({ type: "webgfa-tab", title, icon: iconUrl }, "*");
+    const framed = window !== window.top;
+    // A launcher (such as the S3 page) owns the visible tab, so tell it the title right away.
+    if (framed) window.parent.postMessage({ type: "webgfa-tab", title }, "*");
+    const update = ++tabUpdate;
+    iconDataUrl(iconUrl).then(src => {
+        if (update !== tabUpdate) return;
+        favicon.href = src;
+        if (!framed) return;
+        // The S3 launcher's tab shares this frame's origin, so set its icon directly.
+        // Elsewhere the parent is cross-origin, so fall back to asking it.
+        try {
+            const tabIcon = window.parent.document.getElementById("site-icon") ?? window.parent.document.querySelector('link[rel="icon"]');
+            if (tabIcon) { tabIcon.href = src; return; }
+        } catch { /* cross-origin parent */ }
+        window.parent.postMessage({ type: "webgfa-tab", title, icon: iconUrl }, "*");
+    });
 }
 
 window.addEventListener("storage", event => {
