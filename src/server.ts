@@ -654,11 +654,18 @@ function serveHtmlFile(
 ) {
   const staticDir = path.resolve(__dirname, "../static");
   try {
-    const normalizedPath = normalizePath(reqPath);
+    // Decode once, before any check, so folders with spaces ("level%20devil") resolve and an
+    // encoded path like "/%61dmin/" can't read a page while skipping the admin check below.
+    let normalizedPath: string;
+    try {
+      normalizedPath = decodeURIComponent(normalizePath(reqPath));
+    } catch {
+      return reply.code(400).send();
+    }
     const fullPath = path.resolve(staticDir, normalizedPath.slice(1));
 
     // Security check
-    if (!fullPath.startsWith(staticDir)) {
+    if (!fullPath.startsWith(staticDir + path.sep)) {
       console.log(fullPath);
       console.log(normalizedPath);
       throw new Error("Invalid path");

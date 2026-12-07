@@ -1681,5 +1681,11 @@
   "base": "https://cdn.jsdelivr.net/gh/EmeraldGreenR/EmeraldGreenR.github.io@40a2e9027a8af01198a267323c635ecbbb4874e0/",
   "pinned": true,
   "keep": []
+ },
+ "a802e5bfa51ffaff5a01": {
+  "source": "gamesfreez/gamesfreez.github.io@ff824868047c6af33eb88f0a4e2f494e676331fe",
+  "base": "https://cdn.jsdelivr.net/gh/gamesfreez/gamesfreez.github.io@ff824868047c6af33eb88f0a4e2f494e676331fe/",
+  "pinned": true,
+  "keep": []
  }
 }
