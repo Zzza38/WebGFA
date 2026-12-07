@@ -679,7 +679,6 @@
         "Messaging": "/tools/messages/",
         "Save Data Manager": "/tools/fileSave",
         "Admin Panel": "/admin/",
-        "Web SSH": "/ssh?header=home-server&host=127.0.0.1",
-        "T3 Code": "/t3/"
+        "Web SSH": "/ssh?header=home-server&host=127.0.0.1"
     }
 }

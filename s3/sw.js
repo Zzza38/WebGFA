@@ -23,6 +23,51 @@ function local(url) {
   return url.origin === UPSTREAM ? new URL(url.pathname + url.search + url.hash, location.origin) : url;
 }
 
+// The school filter blocks any *.ziona.dev page from loading in a tab or frame, but not fetches.
+// So a frame (or embed/object) must never be sent to one of those hosts. Files from the CDN are
+// fetched here and served as this origin's answer; anything else gets an explanation instead.
+const FETCHABLE_HOSTS = new Set(["cdn.ziona.dev"]);
+function isFrameLoad(request) {
+  return request.mode === "navigate" || ["document", "iframe", "frame", "object", "embed"].includes(request.destination);
+}
+function isBlockedHost(url) {
+  return url.origin !== location.origin && /(^|\.)ziona\.dev$/i.test(url.hostname);
+}
+
+async function inline(request, url) {
+  if (!FETCHABLE_HOSTS.has(url.hostname)) return unavailable(url);
+  const headers = new Headers();
+  const range = request.headers.get("range");
+  if (range) headers.set("range", range);
+  let response;
+  try {
+    response = await fetch(url.href, { mode: "cors", credentials: "omit", headers, signal: request.signal });
+  } catch (error) {
+    return failure(request, error);
+  }
+  return passThrough(request, response);
+}
+
+function unavailable(url) {
+  const host = url.hostname.replace(/[<&>"]/g, "");
+  return new Response(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not available here</title>` +
+    `<body style="font:1rem/1.5 system-ui,sans-serif;background:#0b0d11;color:#e6e6e6;display:grid;place-content:center;min-height:100dvh;margin:0;padding:0 16px;gap:.75rem">` +
+    `<p style="margin:0">This page lives on ${host}, which can't be opened inside the launcher.</p>` +
+    `<button onclick="history.back()" style="justify-self:start;padding:.55rem 1rem;font:inherit">Go back</button>`,
+    { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
+  );
+}
+
+function passThrough(request, response) {
+  const out = new Headers(response.headers);
+  // fetch() already decoded the body, so the encoded length would be wrong.
+  if (out.has("content-encoding")) out.delete("content-length");
+  out.delete("content-encoding");
+  const empty = NULL_BODY.has(response.status) || request.method === "HEAD";
+  return new Response(empty ? null : response.body, { status: response.status, statusText: response.statusText, headers: out });
+}
+
 async function proxy(request, url) {
   const target = UPSTREAM + url.pathname + url.search;
   const headers = new Headers();
@@ -58,19 +103,19 @@ async function proxy(request, url) {
 
   const location = response.headers.get("x-webgfa-location");
   if (location) {
+    const next = local(new URL(location, target));
+    if (isFrameLoad(request) && isBlockedHost(next)) return inline(request, next);
     const status = Number(response.headers.get("x-webgfa-status"));
-    return Response.redirect(local(new URL(location, target)).href, REDIRECTS.has(status) ? status : 302);
+    return Response.redirect(next.href, REDIRECTS.has(status) ? status : 302);
   }
-  if (response.redirected && request.mode === "navigate") {
-    return Response.redirect(local(new URL(response.url)).href, 302);
+  if (response.redirected && isFrameLoad(request)) {
+    const next = local(new URL(response.url));
+    // Already followed to a CDN file: serve what came back instead of moving the frame.
+    if (isBlockedHost(next)) return FETCHABLE_HOSTS.has(next.hostname) ? passThrough(request, response) : unavailable(next);
+    return Response.redirect(next.href, 302);
   }
 
-  const out = new Headers(response.headers);
-  // fetch() already decoded the body, so the encoded length would be wrong.
-  if (out.has("content-encoding")) out.delete("content-length");
-  out.delete("content-encoding");
-  const empty = NULL_BODY.has(response.status) || request.method === "HEAD";
-  return new Response(empty ? null : response.body, { status: response.status, statusText: response.statusText, headers: out });
+  return passThrough(request, response);
 }
 
 function failure(request, error) {

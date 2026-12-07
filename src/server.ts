@@ -33,7 +33,6 @@ import { registerSaves } from "./saves.js";
 import { registerWebSsh } from "./webssh.js";
 import { registerKrillion } from "./krillion.js";
 import { registerRobloxWebPlay } from "./roblox.js";
-import { registerT3Proxy } from "./t3proxy.js";
 import { registerLauncher } from "./launcher.js";
 
 // Dotenv
@@ -275,8 +274,6 @@ fastify.addHook("onRequest", async request => {
     recordTool(requestPlayer(request), "Messaging");
   }
 });
-// Before the site's own routes: requests for the T3 Code hostname are proxied (admins only) and never reach them.
-registerT3Proxy(fastify);
 registerChat(fastify, path.resolve(__dirname, ".."));
 registerSaves(fastify);
 registerKrillion(fastify);
