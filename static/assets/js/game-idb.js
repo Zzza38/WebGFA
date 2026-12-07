@@ -70,7 +70,9 @@ async function encodeValue(value) {
         } else if (Object.prototype.toString.call(entry) === "[object Object]") {
             nodes[index] = ["object", Object.entries(entry).map(([key, item]) => [key, encode(item)])];
         } else {
-            throw new Error("This game stores values that WebGFA cannot back up.");
+            const error = new Error("This game stores values that WebGFA cannot back up.");
+            error.valueType = Object.prototype.toString.call(entry).slice(8, -1);
+            throw error;
         }
 
         return ["ref", index];
@@ -262,11 +264,24 @@ async function captureDatabase(name) {
             for (const storeName of storeNames) stores.push(readStore(transaction.objectStore(storeName)));
             await done;
         }
+        // A record WebGFA can't encode (often a library's CryptoKey or similar, not a game save) is left
+        // out on its own. Failing the whole capture would drop every game's database saves on the site.
+        const skipped = new Map();
         for (const store of stores) {
-            store.records = await Promise.all(store.records.map(async ({ key, value }) => ({
-                key: await encodeValue(key),
-                value: await encodeValue(value),
-            })));
+            const encoded = await Promise.all(store.records.map(async ({ key, value }) => {
+                try {
+                    return { key: await encodeValue(key), value: await encodeValue(value) };
+                } catch (error) {
+                    const type = error?.valueType ?? "unknown";
+                    skipped.set(`${store.name}: ${type}`, (skipped.get(`${store.name}: ${type}`) ?? 0) + 1);
+                    return null;
+                }
+            }));
+            store.records = encoded.filter(Boolean);
+        }
+        if (skipped.size) {
+            console.debug(`WebGFA saves: skipped records it can't back up in "${name}"`,
+                Object.fromEntries(skipped));
         }
         return { name, version: database.version, stores };
     } finally {
@@ -280,7 +295,13 @@ export async function captureGameDatabases() {
     }
     const databases = [];
     for (const { name } of await indexedDB.databases()) {
-        if (typeof name === "string" && isGameDatabase(name)) databases.push(await captureDatabase(name));
+        if (typeof name !== "string" || !isGameDatabase(name)) continue;
+        // One database that won't open or read shouldn't cost every other game its backup.
+        try {
+            databases.push(await captureDatabase(name));
+        } catch (error) {
+            console.debug(`WebGFA saves: couldn't read database "${name}"`, error);
+        }
     }
     return databases;
 }
