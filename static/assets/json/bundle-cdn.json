@@ -1675,5 +1675,11 @@
   "base": "https://cdn.jsdelivr.net/gh/Stnjulio/Jogos@55924cd1701ee3be8ae4ee3ea1cc88a1e23ece62/",
   "pinned": true,
   "keep": []
+ },
+ "e0e7b1059fceeaf442e2": {
+  "source": "EmeraldGreenR/EmeraldGreenR.github.io@main",
+  "base": "https://cdn.jsdelivr.net/gh/EmeraldGreenR/EmeraldGreenR.github.io@40a2e9027a8af01198a267323c635ecbbb4874e0/",
+  "pinned": true,
+  "keep": []
  }
 }
