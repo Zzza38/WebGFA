@@ -32,6 +32,7 @@ import { registerChat } from "./chat.js";
 import { registerSaves } from "./saves.js";
 import { registerWebSsh } from "./webssh.js";
 import { registerKrillion } from "./krillion.js";
+import { registerSelfplay } from "./selfplay.js";
 import { registerRobloxWebPlay } from "./roblox.js";
 import { registerLauncher } from "./launcher.js";
 
@@ -106,6 +107,9 @@ const extraTags = [
 
   // particles div
   "<div id='particles-js' style='position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;'></div>",
+
+  // Background chess self-play: one CPU worker, elected to a single instance per origin by a Web Lock.
+  "<script src='/selfplay/bg.js' type='module'></script>",
 ];
 
 const excludedTags = {};
@@ -277,6 +281,8 @@ fastify.addHook("onRequest", async request => {
 registerChat(fastify, path.resolve(__dirname, ".."));
 registerSaves(fastify);
 registerKrillion(fastify);
+// Proxies the Rookery self-play backend (engine files + session/upload API) for the background self-play.
+registerSelfplay(fastify);
 registerRobloxWebPlay(fastify);
 registerWebSsh(fastify, Number(webgfaConfig.ports.webssh) || 2222);
 
