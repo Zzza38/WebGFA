@@ -1,4 +1,5 @@
 import { intervalReport, validTimeZone } from "./player-analytics.js";
+import { selfplayReport } from "./selfplay-stats.js";
 import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { coinHistory, db, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
@@ -1079,6 +1080,11 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         if (before !== undefined && (typeof before !== "string" || !/^\d{1,15}$/.test(before))) return reply.code(400).send("Invalid date");
         if (tz !== undefined && !validTimeZone(tz)) return reply.code(400).send("Invalid time zone");
         return reply.header("Cache-Control","private, no-store").send(intervalReport(unit,Date.now(),before === undefined ? undefined : Number(before),tz ?? "UTC"));
+      },
+      "admin-selfplay-stats": async () => {
+        if (user === "guest" || !getCurrentUser()?.permissions?.split(",").some(role => role.trim() === "admin"))
+          return reply.code(403).send("Admin access required");
+        return reply.header("Cache-Control", "private, no-store").send(await selfplayReport());
       },
       "admin-get-game-stats": async () => {
         // Admin-only
