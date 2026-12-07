@@ -29,6 +29,7 @@
             <button class="tab-btn" data-tab="users">Users</button>
             <button class="tab-btn" data-tab="stats">Game Stats</button>
             <button class="tab-btn" data-tab="analytics">Player counts</button>
+            <button class="tab-btn" data-tab="selfplay">Self-play</button>
             <button class="tab-btn" data-tab="reports">Reports <span id="reports-count" class="tab-count" hidden></span></button>
             <button class="tab-btn" data-tab="messages">Messages</button>
             <button class="tab-btn" data-tab="system">System</button>
@@ -111,6 +112,39 @@
 <div id="analytics-table" class="stats-table-container" hidden><table><thead><tr><th>Game</th><th>Players</th><th>Plays</th><th>Playtime</th></tr></thead><tbody id="analytics-rows"></tbody></table></div>
 <p id="analytics-since"></p>
 </section>
+            <!-- Self-play Tab: Rookery chess self-play run by visitors -->
+            <section id="selfplay-tab" class="tab-panel" aria-labelledby="selfplay-heading">
+                <div class="analytics-head">
+                    <h2 id="selfplay-heading">Self-play</h2>
+                    <div class="analytics-controls">
+                        <span id="sp-updated" class="sp-muted" aria-live="polite"></span>
+                        <button type="button" id="sp-refresh" class="analytics-icon" aria-label="Refresh self-play stats" title="Refresh"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5 M19.5 12a7.5 7.5 0 1 0-2.2 5.3"/></svg></button>
+                    </div>
+                </div>
+                <p id="sp-error" class="sp-error" role="alert" hidden></p>
+
+                <h3 class="sp-section">Right now <span class="sp-muted">last 5 minutes</span></h3>
+                <div class="sp-tiles" id="sp-now"></div>
+
+                <div class="analytics-card sp-chart">
+                    <div class="analytics-gamehead sp-charthead"><h3>Positions per hour</h3><span id="sp-chart-note">last 48 hours</span></div>
+                    <div class="analytics-plot"><div id="sp-axis" aria-hidden="true"><span></span><span>0</span></div><div id="sp-bars" role="img" aria-label="Positions per hour"></div></div>
+                    <p id="sp-tip" class="sp-muted" aria-live="polite">Hover a bar for its hour.</p>
+                </div>
+
+                <h3 class="sp-section">WebGFA visitors</h3>
+                <div class="sp-tiles" id="sp-webgfa"></div>
+
+                <h3 class="sp-section">Rookery server <span class="sp-muted">every site, lifetime</span></h3>
+                <div class="sp-tiles" id="sp-rookery"></div>
+
+                <div class="analytics-gamehead"><h3>Top contributors</h3>
+                    <fieldset id="sp-range" class="sp-toggle"><legend class="analytics-sr">Time range</legend><label><input type="radio" name="sp-range" value="day" checked><span>24 hours</span></label><label><input type="radio" name="sp-range" value="allTime"><span>All time</span></label></fieldset>
+                </div>
+                <div class="stats-table-container"><table id="sp-table"><thead><tr><th>Account</th><th>Positions</th><th>Games</th><th>Rejected</th></tr></thead><tbody id="sp-rows"></tbody></table></div>
+                <p id="sp-since" class="sp-muted"></p>
+            </section>
+
             <!-- Stats Tab -->
             <section id="stats-tab" class="tab-panel" aria-labelledby="stats-heading">
                 <div class="panel-header">
@@ -225,6 +259,7 @@
 
     <script src="main.js"></script>
     <script type="module" src="./player-analytics.js"></script>
+    <script type="module" src="./selfplay.js"></script>
     <script type="module" src="./insights.js"></script>
     <script type="module" src="./reports.js"></script>
 </body>

@@ -495,3 +495,36 @@ tbody tr:hover {
 .analytics-plot { display: flex; margin-top: 18px; gap: 6px; }
 .analytics-plot #analytics-bars { flex: 1; min-width: 0; margin: 0; }
 #analytics-axis:not([hidden]) { display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0 21px; color: var(--ink-2); font: 10px var(--font-mono); }
+
+/* Self-play tab (selfplay.js). Reuses the Player counts card, track and tick styles. */
+#selfplay-tab { min-height: 0; }
+.sp-muted { color: var(--ink-2); font-size: 12px; font-weight: 400; letter-spacing: 0; }
+.sp-error { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--bg-2); color: var(--ink); }
+.sp-section { margin: 26px 0 12px; font-size: 21px; letter-spacing: -.03em; }
+.sp-section:first-of-type { margin-top: 0; }
+.sp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.sp-tile { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--bg); display: grid; gap: 4px; align-content: start; }
+.sp-tile strong { font: 700 clamp(24px, 2.6vw, 32px)/1.1 var(--font-display); letter-spacing: -.04em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sp-chart { margin-top: 14px; }
+.sp-charthead { margin: 0 0 4px; }
+#sp-axis { display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0 21px; color: var(--ink-2); font: 10px var(--font-mono); text-align: right; min-width: 3ch; }
+#sp-bars { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; padding: 2px; scrollbar-width: thin; }
+#sp-bars .sp-col { flex: 1 0 9px; display: grid; grid-template-rows: 140px 20px; color: var(--ink-2); outline: none; position: relative; }
+#sp-bars .sp-col .analytics-track i { width: 100%; max-width: 22px; }
+#sp-bars .sp-col:hover i, #sp-bars .sp-col:focus-visible i { opacity: 1; }
+#sp-bars .sp-col:focus-visible .analytics-track { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+#sp-bars .analytics-tick { overflow: visible; width: 0; }
+#sp-bars.quiet .analytics-track { background: transparent; }
+#sp-tip { margin: 10px 0 0; min-height: 1.4em; }
+.sp-toggle { display: flex; padding: 3px; margin: 0; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); }
+.sp-toggle input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.sp-toggle span { display: block; padding: 7px 11px; color: var(--ink-2); cursor: pointer; font: 600 13px/1 var(--font-display); border-radius: 6px; }
+.sp-toggle input:checked + span { background: var(--bg-4); color: var(--ink); }
+.sp-toggle input:focus-visible + span { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+#sp-table :is(td,th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+#sp-since { margin: 14px 0 0; }
+@media (max-width: 560px) {
+    #selfplay-tab { padding: 14px; }
+    .sp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #sp-bars .sp-col { grid-template-rows: 110px 20px; }
+}

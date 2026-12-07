@@ -1,5 +1,7 @@
-import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http';
+import { request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { users } from './database.js';
+import { recordBatch, runnerId } from './selfplay-stats.js';
 
 // Background chess self-play (static/selfplay/bg.js) runs the Rookery SDK, which talks to the Rookery
 // self-play server living next to WebGFA on 127.0.0.1:3015. The SDK always uses root paths on its server,
@@ -21,6 +23,28 @@ const PATHS = new Set([
 // Only these request headers are forwarded upstream; nothing identifying WebGFA or its cookies goes along.
 const FORWARD = new Set(['authorization', 'content-type', 'content-length', 'accept', 'accept-encoding', 'range']);
 
+// Reads the small JSON result of an accepted upload as it streams past, for the admin panel's stats.
+// The WebGFA account comes from this site's own session cookie, which is never sent upstream.
+function tapUpload(req: FastifyRequest, res: IncomingMessage) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  res.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size <= 65_536) chunks.push(chunk);
+  });
+  res.on('end', () => {
+    if (size > 65_536 || /gzip|br|deflate/i.test(String(res.headers['content-encoding'] ?? ''))) return;
+    try {
+      const result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const uid = /(?:^|;\s*)uid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
+      const account = uid && !uid.startsWith('GUEST-ACCOUNT-') ? users.getBySessionId(decodeURIComponent(uid))?.username : undefined;
+      recordBatch(runnerId(req.headers.authorization), account ?? 'guest', result);
+    } catch (error) {
+      req.log.warn({ err: error }, 'Could not record a self-play upload');
+    }
+  });
+}
+
 export function registerSelfplay(app: FastifyInstance) {
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
     const path = req.url.split('?')[0];
@@ -30,6 +54,8 @@ export function registerSelfplay(app: FastifyInstance) {
     for (const [name, value] of Object.entries(req.headers)) {
       if (value !== undefined && FORWARD.has(name)) headers[name] = value;
     }
+    // Upload results are a few bytes of JSON; asking for them uncompressed lets tapUpload read them.
+    if (path === '/api/upload') delete headers['accept-encoding'];
     // Rookery rate-limits new sessions per visitor IP and trusts X-Forwarded-For from loopback. Without it
     // every WebGFA visitor would look like 127.0.0.1 and share one limit. Cloudflare sets cf-connecting-ip.
     headers['x-forwarded-for'] = String(req.headers['cf-connecting-ip'] ?? req.ip);
@@ -40,6 +66,7 @@ export function registerSelfplay(app: FastifyInstance) {
       res => {
         reply.raw.writeHead(res.statusCode ?? 502, res.headers);
         res.on('error', () => reply.raw.destroy());
+        if (path === '/api/upload' && req.method === 'POST' && res.statusCode === 200) tapUpload(req, res);
         res.pipe(reply.raw);
       },
     );
