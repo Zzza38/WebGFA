@@ -1687,5 +1687,11 @@
   "base": "https://cdn.jsdelivr.net/gh/gamesfreez/gamesfreez.github.io@ff824868047c6af33eb88f0a4e2f494e676331fe/",
   "pinned": true,
   "keep": []
+ },
+ "4bba7ea0294a8ee6ff03": {
+  "source": "rcmcom/tombofthemask@c204ac9d53b02c371256de3669aca9488b64efd2",
+  "base": "https://cdn.jsdelivr.net/gh/rcmcom/tombofthemask@c204ac9d53b02c371256de3669aca9488b64efd2/",
+  "pinned": true,
+  "keep": []
  }
 }
