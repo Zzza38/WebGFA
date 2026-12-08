@@ -3,9 +3,11 @@
  *
  * Ren'Py's web export ships low-res placeholders for big images and fetches the real file
  * the first time the game shows it, one file at a time. That makes art pop in blurry for
- * the first playthrough. This script downloads every remote file listed in pwa_catalog.json
- * up front, holds the game's start until they are in, and points Ren'Py's own requests for
- * those files at the preloaded copies.
+ * the first playthrough, and a script that reads one of those files directly (renpy.file)
+ * crashes with DownloadNeeded. This script downloads every remote file listed in
+ * pwa_catalog.json up front, holds the game's start until they are in, and writes them into
+ * the game's virtual filesystem so Ren'Py finds them on disk like a desktop build would.
+ * Anything that couldn't be written still answers Ren'Py's own download requests.
  *
  * Copies also go to Cache Storage when the browser allows it, so later visits skip the
  * download.
@@ -167,10 +169,38 @@
       console.warn("[renpy-preload] preloading skipped", error);
     });
 
+  // Ren'Py looks for a file on disk before it checks the remote list, so a file written to
+  // /game/... loads at full resolution and can be read by game code. Written files leave the
+  // blob map to keep only one copy in memory.
+  function writeToDisk() {
+    var fs = window.FS || Module.FS;
+    if (!fs || typeof fs.writeFile !== "function") return Promise.resolve();
+    var written = 0;
+    return Array.from(blobs.entries()).reduce(function (chain, entry) {
+      var rel = entry[0];
+      var blob = entry[1];
+      return chain.then(function () {
+        return blob.arrayBuffer().then(function (buffer) {
+          var path = "/" + rel;
+          fs.mkdirTree(path.slice(0, path.lastIndexOf("/")));
+          fs.writeFile(path, new Uint8Array(buffer));
+          blobs.delete(rel);
+          written++;
+        }).catch(function (error) {
+          console.warn("[renpy-preload] could not write", rel, error);
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      if (written) console.log("[renpy-preload] wrote " + written + " file(s) to the game folder");
+    });
+  }
+
   var Module = window.Module = window.Module || {};
   Module.preRun = Module.preRun || [];
   Module.preRun.push(function () {
     Module.addRunDependency("webgfaRenpyPreload");
-    ready.then(function () { Module.removeRunDependency("webgfaRenpyPreload"); });
+    ready.then(writeToDisk).catch(function (error) {
+      console.warn("[renpy-preload] writing files failed", error);
+    }).then(function () { Module.removeRunDependency("webgfaRenpyPreload"); });
   });
 })();
