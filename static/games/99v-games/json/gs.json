@@ -8578,5 +8578,35 @@
         "desc": "This is a significantly more challenging hack of Pokémon Emerald, where the player can obtain all 386 Pokémon in the Third Generation.",
         "source": "https://www.romhacking.net/hacks/4291/",
         "new": "true"
+    },
+    {
+        "name": "Backwoods",
+        "g": "backwoods",
+        "sys": "u",
+        "id": "691",
+        "url": "u",
+        "badge": "HTML5",
+        "img": "png",
+        "mame": "false",
+        "year": "2021",
+        "pub": "WetBox",
+        "desc": "A first-person survival horror game. Explore the backwoods, scavenge for supplies and try to get out alive.",
+        "source": "https://www.crazygames.com/game/backwoods",
+        "new": "true"
+    },
+    {
+        "name": "NASCAR Racing",
+        "g": "nascar",
+        "sys": "u",
+        "id": "692",
+        "url": "u",
+        "badge": "HTML5",
+        "img": "png",
+        "mame": "false",
+        "year": "2020",
+        "pub": "GameArter",
+        "desc": "Pick a stock car and race the pack around the oval, earning coins as you go.",
+        "source": "https://www.gamearter.com/",
+        "new": "true"
     }
 ]
