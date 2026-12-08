@@ -32,6 +32,7 @@ import { registerChat } from "./chat.js";
 import { registerSaves } from "./saves.js";
 import { registerWebSsh } from "./webssh.js";
 import { registerKrillion } from "./krillion.js";
+import { shieldGamePage } from "./ad-shield.js";
 import { registerSelfplay } from "./selfplay.js";
 import { registerRobloxWebPlay } from "./roblox.js";
 import { registerLauncher } from "./launcher.js";
@@ -680,6 +681,9 @@ function serveHtmlFile(
     }
 
     let html = fs.readFileSync(fullPath, "utf8");
+    // Game pages: ad SDKs are stubbed and ad scripts from known ad hosts never load (src/ad-shield.ts).
+    // WEBGFA_AD_SHIELD=off turns it off without a code change.
+    if (normalizedPath.startsWith("/games/") && process.env.WEBGFA_AD_SHIELD !== "off") html = shieldGamePage(html);
     if (normalizedPath === "/index.html") {
       const key = crypto.createHash("sha256").update(player).digest("base64url");
       html = html.replace(/<head>/i, `<head><meta name="webgfa-player" content="${key}">`);
