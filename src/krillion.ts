@@ -44,14 +44,22 @@ self.addEventListener('fetch', event => {
 });
 `;
 
-const bootstrap = `<script>(() => {
+// Puffer Party (multiplayer) can't work from WebGFA's origin: party.krillion.io only answers krillion.io, and
+// joining needs a Cloudflare Turnstile check whose site key only runs on krillion.io. Its links are hidden
+// and its pages answer with a short explanation instead of a lobby that never connects.
+const partyPaths = ['/party', `${PREFIX}/party`];
+const hidePartyCss = partyPaths.map(p => `a[href="${p}"],a[href^="${p}?"],a[href^="${p}/"]`).join(',') + '{display:none!important}';
+
+const bootstrap = `<style>${hidePartyCss}</style><script>(() => {
   const P = ${JSON.stringify(PREFIX)};
   if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
     // The app's own chunk loader uses root paths, so let the service worker take over before it starts.
     window.stop();
     navigator.serviceWorker.register(P + '/__webgfa-sw.js', { scope: P + '/' })
       .then(() => navigator.serviceWorker.ready)
-      .then(() => location.reload());
+      .then(() => location.reload(), () => {
+        document.documentElement.innerHTML = '<body style="margin:0;display:grid;place-items:center;height:100vh;background:#04121f;color:#cfe8ff;font:16px system-ui;text-align:center;padding:16px;box-sizing:border-box"><p>Krillion couldn\\'t start because this browser blocked part of it (service workers).<br>Try a normal window instead of a private one.</p></body>';
+      });
     return;
   }
   const fix = value => {
@@ -65,6 +73,20 @@ const bootstrap = `<script>(() => {
     history[name] = function (state, title, url) { return original.call(this, state, title, fix(url)); };
   }
 })();</script>`;
+
+const partyNotice = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puffer Party</title><style>html,body{margin:0;height:100%;background:#04121f;color:#cfe8ff;font:16px/1.5 system-ui,sans-serif}
+main{min-height:100%;display:grid;place-content:center;text-align:center;padding:16px;box-sizing:border-box;max-width:520px;margin:auto}
+h1{font-size:22px;margin:0 0 8px}a{color:#5fd4ff}</style></head><body><main>
+<h1>Puffer Party isn't available here</h1>
+<p>Krillion's multiplayer only works on krillion.io itself. The daily dive, Unlimited, Archive and Themed packs all work.</p>
+<p><a href="${PREFIX}/" target="_self">Back to the daily dive</a></p>
+</main></body></html>`;
+
+function isPartyPath(path: string) {
+  const bare = path.split('?')[0];
+  return bare === '/party' || bare.startsWith('/party/');
+}
 
 function upstreamPath(url: string) {
   const rest = url.slice(PREFIX.length);
@@ -111,6 +133,10 @@ export function registerKrillion(app: FastifyInstance) {
     }
     const path = upstreamPath(req.url);
     if (!path.startsWith('/') || path.startsWith('//')) return reply.code(400).send('Bad path');
+    if (isPartyPath(path)) {
+      // An in-app (RSC) request gets HTML back, so Next falls back to a full page load of this notice.
+      return reply.header('Content-Type', 'text/html; charset=utf-8').header('Cache-Control', 'no-cache').send(partyNotice);
+    }
 
     const headers: OutgoingHttpHeaders = {
       host: UPSTREAM,
