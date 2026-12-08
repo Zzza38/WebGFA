@@ -1,15 +1,14 @@
 {
   "companyName": "DefaultCompany",
   "productName": "Supra Racing Speed Turbo Drift",
-  "dataUrl": "https://cdn.glitch.me/390c93a7-960a-46dc-86c4-e2c242f9dcc8/Supra Racing Speed Turbo Drift.data.unityweb",
-  "wasmCodeUrl": "https://cdn.glitch.me/390c93a7-960a-46dc-86c4-e2c242f9dcc8/Supra Racing Speed Turbo Drift.wasm.code.unityweb",
-  "wasmFrameworkUrl": "https://cdn.glitch.me/390c93a7-960a-46dc-86c4-e2c242f9dcc8/supra-speed-racing-turbo-drift.wasm.framework.unityweb",
+  "dataUrl": "https://cdn.ziona.dev/games/99v-games/unity/files/supra-speed-racing-turbo-drift/Supra%20Racing%20Speed%20Turbo%20Drift.data.unityweb",
+  "wasmCodeUrl": "https://cdn.ziona.dev/games/99v-games/unity/files/supra-speed-racing-turbo-drift/Supra%20Racing%20Speed%20Turbo%20Drift.wasm.code.unityweb",
+  "wasmFrameworkUrl": "https://cdn.ziona.dev/games/99v-games/unity/files/supra-speed-racing-turbo-drift/supra-speed-racing-turbo-drift.wasm.framework.unityweb",
   "TOTAL_MEMORY": 268435456,
   "graphicsAPI": ["WebGL 2.0", "WebGL 1.0"],
   "webglContextAttributes": {
     "preserveDrawingBuffer": false
   },
-  "backgroundUrl": "https://cdn.glitch.me/161fba10-08d4-4007-b3c4-cf3478168729/bg-galaxy3-6.png",
   "splashScreenStyle": "Dark",
   "backgroundColor": "#231F20",
   "cacheControl": {

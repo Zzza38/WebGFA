@@ -1,3 +1,47 @@
+<!-- WebGFA: several of these builds inject an ad SDK script, some from dead or third-party mirror
+     sites. Elements with the ids their injectors check stop that script from loading, and the stubs below answer the SDK calls so the game keeps going. -->
+<script id="gamedistribution-jssdk"></script>
+<script id="gamedistridtion-jssdk"></script>
+<script id="gamemonetize-sdk"></script>
+<script>
+  (function () {
+    function send(options, name) {
+      if (options && typeof options.onEvent === "function") {
+        try { options.onEvent({ name: name, message: name, status: "success" }); } catch (e) {}
+      }
+    }
+    function resume() {
+      setTimeout(function () { send(window.GD_OPTIONS, "SDK_GAME_START"); send(window.SDK_OPTIONS, "SDK_GAME_START"); }, 100);
+      return Promise.resolve();
+    }
+    ["GD_OPTIONS", "SDK_OPTIONS"].forEach(function (key) {
+      var value;
+      Object.defineProperty(window, key, {
+        configurable: true,
+        get: function () { return value; },
+        set: function (options) {
+          value = options;
+          // A real SDK answers after its script downloads and any preroll ends. Some games only
+          // start listening once their first scene loads, so repeat the start event for a while.
+          setTimeout(function () { send(options, "SDK_READY"); }, 500);
+          [500, 3000, 8000, 15000, 30000, 60000].forEach(function (ms) {
+            setTimeout(function () { send(options, "SDK_GAME_START"); }, ms);
+          });
+        }
+      });
+    });
+    window.gdsdk = {
+      AdType: { Interstitial: "interstitial", Rewarded: "rewarded", Display: "display" },
+      showAd: resume,
+      preloadAd: function () { return Promise.reject(new Error("ads disabled")); },
+      cancelAd: resume,
+      showBanner: function () {},
+      openConsole: function () {}
+    };
+    window.sdk = { showBanner: resume, play: resume };
+  })();
+</script>
+
 <script src="TemplateData/UnityProgress.js"></script>
 <link rel="stylesheet" href="https://raw.githubusercontent.com/vanphonggiang/font-awesome-6-pro/main/css/all.css" />
 <link rel="stylesheet" href="TemplateData/style.css" />
