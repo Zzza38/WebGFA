@@ -1699,5 +1699,110 @@
   "base": "https://cdn.jsdelivr.net/gh/tw31122007/HTML-Games-V2@ea8f19ccbdb51f60f2279b10e615e648510b768e/",
   "pinned": true,
   "keep": []
+ },
+ "155ec2420da428dd8af3": {
+  "source": "bubbls/UGS-Assets@9cf433220236bb0471ab3a68ec8fe3e0a2799e36",
+  "base": "https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@9cf433220236bb0471ab3a68ec8fe3e0a2799e36/",
+  "pinned": true,
+  "keep": [
+   "drift-hunters/dh.data.unityweb",
+   "snow-rider/patch/json/null.json"
+  ]
+ },
+ "577df024bbd874be9c87": {
+  "source": "Awesome-XV/Aster@af5b9b418e158799116072df2b4be98f65a8f200",
+  "base": "https://cdn.jsdelivr.net/gh/Awesome-XV/Aster@af5b9b418e158799116072df2b4be98f65a8f200/",
+  "pinned": true,
+  "keep": []
+ },
+ "9e952b62b53645400f8b": {
+  "source": "JoshMerlino/shsg-pfile@82bf749f1807f294a619dc5c7b686bcdbdc35540",
+  "base": "https://cdn.jsdelivr.net/gh/JoshMerlino/shsg-pfile@82bf749f1807f294a619dc5c7b686bcdbdc35540/",
+  "pinned": true,
+  "keep": []
+ },
+ "6c2dbbe3dc05245f92bb": {
+  "source": "King9119/doomzio-nolag@0326abd82ebf97cd0b07fca2698fdd25d3e3a621",
+  "base": "https://cdn.jsdelivr.net/gh/King9119/doomzio-nolag@0326abd82ebf97cd0b07fca2698fdd25d3e3a621/",
+  "pinned": true,
+  "keep": []
+ },
+ "bdc469d7d14d6c21ab50": {
+  "source": "ahrdevelopers/grab-party-io@58e6434bdee751e56e0e8f13dc1ad1c4d4c97398",
+  "base": "https://cdn.jsdelivr.net/gh/ahrdevelopers/grab-party-io@58e6434bdee751e56e0e8f13dc1ad1c4d4c97398/",
+  "pinned": true,
+  "keep": []
+ },
+ "77b2c57ba4a0f9d9d42e": {
+  "source": "ahrdevelopers/tanks-io@a7adeb09a3078a234e13ec9f1291cb2564202857",
+  "base": "https://cdn.jsdelivr.net/gh/ahrdevelopers/tanks-io@a7adeb09a3078a234e13ec9f1291cb2564202857/",
+  "pinned": true,
+  "keep": []
+ },
+ "6fe63e37e8b778379d8d": {
+  "source": "ahrdevelopers/two-punk-racing@81651947fcb55dd4886ee6c2137e6e50d1732524",
+  "base": "https://cdn.jsdelivr.net/gh/ahrdevelopers/two-punk-racing@81651947fcb55dd4886ee6c2137e6e50d1732524/",
+  "pinned": true,
+  "keep": []
+ },
+ "e5c6b15f80b32826a5ec": {
+  "source": "phexus23/phexus23.github.io@c29037ec9cd36ef543329a3e403cd3a8d381f22d",
+  "base": "https://cdn.jsdelivr.net/gh/phexus23/phexus23.github.io@c29037ec9cd36ef543329a3e403cd3a8d381f22d/",
+  "pinned": true,
+  "keep": []
+ },
+ "ef2f0b55cd35bf87e8d4": {
+  "source": "vvs-10/Rugby.io-Ball-Mayhem@60929d11372b2517e239af787acd527ea4505102",
+  "base": "https://cdn.jsdelivr.net/gh/vvs-10/Rugby.io-Ball-Mayhem@60929d11372b2517e239af787acd527ea4505102/",
+  "pinned": true,
+  "keep": []
+ },
+ "6865191ef1ce448f06ed": {
+  "source": "illumina0001/funny@e4a6247936d0d5423980e3ab2d505a5190509b99",
+  "base": "https://cdn.jsdelivr.net/gh/illumina0001/funny@e4a6247936d0d5423980e3ab2d505a5190509b99/",
+  "pinned": true,
+  "keep": []
+ },
+ "c85ca106112565b6c4ca": {
+  "source": "GalacticNetwork/astro@a9d92f5041da8df10dd8ed176f478056bc0e1b1a",
+  "base": "https://cdn.jsdelivr.net/gh/GalacticNetwork/astro@a9d92f5041da8df10dd8ed176f478056bc0e1b1a/",
+  "pinned": true,
+  "keep": []
+ },
+ "0bcc8a89a1a0f46f40eb": {
+  "source": "gertdoro/Kubeflow@96c56cea11ae25a52336f221e097314476cf8f9f",
+  "base": "https://cdn.jsdelivr.net/gh/gertdoro/Kubeflow@96c56cea11ae25a52336f221e097314476cf8f9f/",
+  "pinned": true,
+  "keep": []
+ },
+ "2fa1891a0ffeb4e8271b": {
+  "source": "gertdoro/UnityBookPage@d022f9378a6b8608796253add7a654c14920f454",
+  "base": "https://cdn.jsdelivr.net/gh/gertdoro/UnityBookPage@d022f9378a6b8608796253add7a654c14920f454/",
+  "pinned": true,
+  "keep": []
+ },
+ "04f209946b68be882bda": {
+  "source": "StaticQuasar931/slope@a6ca87529985a3566d97ff4d44369b54f8664987",
+  "base": "https://cdn.jsdelivr.net/gh/StaticQuasar931/slope@a6ca87529985a3566d97ff4d44369b54f8664987/",
+  "pinned": true,
+  "keep": []
+ },
+ "7027f6e2c3626eb4d5f6": {
+  "source": "godzilla216/godzilla216.github.io@60bca0182e130bb1725f985676340a0f3727c017",
+  "base": "https://cdn.jsdelivr.net/gh/godzilla216/godzilla216.github.io@60bca0182e130bb1725f985676340a0f3727c017/",
+  "pinned": true,
+  "keep": []
+ },
+ "903d1acf2a0daee58e53": {
+  "source": "tablegamez/tablegamez.github.io@ef0b6a7b4de85a0b48eb9a9d6955cfd146aa40a6",
+  "base": "https://cdn.jsdelivr.net/gh/tablegamez/tablegamez.github.io@ef0b6a7b4de85a0b48eb9a9d6955cfd146aa40a6/",
+  "pinned": true,
+  "keep": []
+ },
+ "911c13b23576bb8e5143": {
+  "source": "macvg-games/action-games@120a43832a64d3fb2175129b9298fcdd2c3785fc",
+  "base": "https://cdn.jsdelivr.net/gh/macvg-games/action-games@120a43832a64d3fb2175129b9298fcdd2c3785fc/",
+  "pinned": true,
+  "keep": []
  }
 }
