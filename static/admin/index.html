@@ -31,6 +31,7 @@
             <button class="tab-btn" data-tab="analytics">Player counts</button>
             <button class="tab-btn" data-tab="selfplay">Self-play</button>
             <button class="tab-btn" data-tab="reports">Reports <span id="reports-count" class="tab-count" hidden></span></button>
+            <button class="tab-btn" data-tab="announcements">Announcements <span id="announcements-count" class="tab-count" hidden></span></button>
             <button class="tab-btn" data-tab="messages">Messages</button>
             <button class="tab-btn" data-tab="system">System</button>
         </nav>
@@ -90,6 +91,46 @@
                     </div>
                 </div>
                 <div id="reports-body"><p class="in-empty">Loading…</p></div>
+            </section>
+
+            <!-- Announcements Tab -->
+            <section id="announcements-tab" class="tab-panel" aria-labelledby="announcements-heading">
+                <div class="panel-header">
+                    <h2 id="announcements-heading">Announcements</h2>
+                </div>
+                <form id="announce-form" class="announce-form">
+                    <label class="announce-field announce-field--wide">
+                        <span>Message <small id="announce-left">280 left</small></span>
+                        <textarea id="announce-message" maxlength="280" rows="2" required placeholder="Everyone sees this as a banner at the top of the site and the game toolbar"></textarea>
+                    </label>
+                    <label class="announce-field">
+                        <span>Style</span>
+                        <select id="announce-tone">
+                            <option value="info">Info (blue)</option>
+                            <option value="warning">Warning (amber)</option>
+                        </select>
+                    </label>
+                    <label class="announce-field">
+                        <span>Stays up for</span>
+                        <select id="announce-hours">
+                            <option value="">Until I end it</option>
+                            <option value="1">1 hour</option>
+                            <option value="6">6 hours</option>
+                            <option value="24">1 day</option>
+                            <option value="72">3 days</option>
+                            <option value="168">1 week</option>
+                        </select>
+                    </label>
+                    <label class="announce-field announce-field--wide">
+                        <span>Link <small>optional, like /tools/youtube/ or https://…</small></span>
+                        <input id="announce-link" type="text" maxlength="500" autocomplete="off">
+                    </label>
+                    <div class="announce-actions">
+                        <p id="announce-status" class="announce-status" role="status"></p>
+                        <button type="submit" class="primary-btn">Post announcement</button>
+                    </div>
+                </form>
+                <div id="announcements-body"><p class="in-empty">Loading…</p></div>
             </section>
 
             <!-- Messages Tab -->
@@ -262,5 +303,6 @@
     <script type="module" src="./selfplay.js"></script>
     <script type="module" src="./insights.js"></script>
     <script type="module" src="./reports.js"></script>
+    <script type="module" src="./announcements.js"></script>
 </body>
 </html>

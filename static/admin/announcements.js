@@ -1,0 +1,95 @@
+// Post and end the site-wide announcement banners.
+const form = document.getElementById("announce-form");
+const message = document.getElementById("announce-message");
+const tone = document.getElementById("announce-tone");
+const hours = document.getElementById("announce-hours");
+const link = document.getElementById("announce-link");
+const left = document.getElementById("announce-left");
+const status = document.getElementById("announce-status");
+const body = document.getElementById("announcements-body");
+const count = document.getElementById("announcements-count");
+
+const when = time => new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter(child => child != null));
+    return node;
+}
+
+function isLive(item, now = Date.now()) {
+    return !item.ended_at && (!item.ends_at || item.ends_at > now);
+}
+
+function render(list) {
+    const live = list.filter(item => isLive(item));
+    count.hidden = !live.length;
+    count.textContent = live.length;
+    if (!list.length) {
+        body.replaceChildren(el("p", { className: "in-empty", textContent: "No announcements yet." }));
+        return;
+    }
+    body.replaceChildren(el("ul", { className: "report-list" }, ...list.map(item => {
+        const on = isLive(item);
+        const end = on ? el("button", { type: "button", className: "small-btn", textContent: "End now" }) : null;
+        end?.addEventListener("click", async () => {
+            end.disabled = true;
+            const response = await fetch("/api/end-announcement", {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: item.id }),
+            }).catch(() => null);
+            const data = await response?.json().catch(() => null);
+            if (response?.ok && data) render(data.announcements); else end.disabled = false;
+        });
+        const state = on
+            ? (item.ends_at ? `live until ${when(item.ends_at)}` : "live until ended")
+            : `ended ${when(item.ended_at ?? item.ends_at)}`;
+        return el("li", { className: "report-item announce-item" + (on ? "" : " is-fixed") + (item.tone === "warning" ? " is-warning" : "") },
+            el("h3", { textContent: item.message }),
+            end,
+            el("p", { className: "report-meta" },
+                el("span", { className: "report-reason", textContent: item.tone === "warning" ? "Warning" : "Info" }),
+                ` ${item.author} · ${when(item.created_at)} · ${state}`),
+            item.link ? el("p", { className: "report-note" }, el("a", { href: item.link, target: "_blank", rel: "noopener", textContent: item.link })) : null);
+    })));
+}
+
+async function load() {
+    try {
+        const response = await fetch("/api/admin-announcements", { cache: "no-store" });
+        if (!response.ok) throw new Error();
+        render((await response.json()).announcements);
+    } catch {
+        body.replaceChildren(el("p", { className: "in-empty", textContent: "Announcements couldn't load." }));
+    }
+}
+
+message.addEventListener("input", () => { left.textContent = `${280 - message.value.length} left`; });
+
+form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    status.className = "announce-status";
+    status.textContent = "Posting…";
+    try {
+        const response = await fetch("/api/post-announcement", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: message.value, tone: tone.value, hours: hours.value, link: link.value }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Couldn't post that.");
+        form.reset();
+        left.textContent = "280 left";
+        status.className = "announce-status is-done";
+        status.textContent = "Posted. Players see it within a minute or so.";
+        render(data.announcements);
+    } catch (error) {
+        status.className = "announce-status is-error";
+        status.textContent = error.message;
+    } finally {
+        button.disabled = false;
+    }
+});
+
+document.querySelector('[data-tab="announcements"]').addEventListener("click", load);
+load();

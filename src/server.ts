@@ -109,6 +109,9 @@ const extraTags = [
   "<link rel='stylesheet' href='/assets/css/friends.css'>",
   "<script src='/assets/js/friends.js' defer></script>",
 
+  // Admin announcements banner; shows under the site nav or the game toolbar, nowhere else
+  "<script src='/assets/js/announcements.js' defer></script>",
+
   // particles div
   "<div id='particles-js' style='position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;'></div>",
 
