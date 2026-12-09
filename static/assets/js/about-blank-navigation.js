@@ -27,6 +27,26 @@ nav.innerHTML = `
             <p class="search-status" role="status"></p>
         </div>
     </div>
+    <button id="page-fullscreen" type="button" aria-label="Full screen" title="Full screen (Esc to exit)">
+        <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
+    </button>
+    <div class="states">
+        <button id="page-states" type="button" aria-label="Save states" title="Save states"
+            aria-haspopup="dialog" aria-expanded="false" aria-controls="states-panel">
+            <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>
+        </button>
+        <div id="states-panel" class="report-panel states-panel" role="dialog" aria-labelledby="states-heading" hidden>
+            <h2 id="states-heading">Save states</h2>
+            <p class="report-page states-game"></p>
+            <form class="states-form">
+                <input id="state-name" type="text" maxlength="80" autocomplete="off" aria-label="Name this save state">
+                <button type="submit" class="states-save">Save</button>
+            </form>
+            <p class="report-status states-status" role="status"></p>
+            <ul class="states-list" aria-label="Save states for this game"></ul>
+            <a class="states-all" href="/tools/fileSave/" target="webgfa-page">All saves and states</a>
+        </div>
+    </div>
     <div class="report">
         <button id="page-report" type="button" aria-label="Report a broken game" title="Report a broken game"
             aria-haspopup="dialog" aria-expanded="false" aria-controls="report-panel">
@@ -447,6 +467,246 @@ reportPanel.addEventListener("submit", async event => {
         reportSend.disabled = false;
     }
 });
+
+// Full screen: shows just the page in the frame, without the toolbar. Esc leaves it.
+const fullscreenButton = nav.querySelector("#page-fullscreen");
+if (!document.fullscreenEnabled || !frame.requestFullscreen) {
+    fullscreenButton.hidden = true;
+} else {
+    fullscreenButton.addEventListener("click", () => {
+        frame.requestFullscreen().then(() => frame.contentWindow?.focus()).catch(() => {});
+    });
+}
+
+// Save states: name a snapshot of the open game's save, and load it back later. Loading closes
+// the game first, so it can't write over the restored save, then reopens it on the same page.
+const statesButton = nav.querySelector("#page-states");
+const statesPanel = nav.querySelector("#states-panel");
+const statesGame = statesPanel.querySelector(".states-game");
+const statesForm = statesPanel.querySelector(".states-form");
+const stateName = statesPanel.querySelector("#state-name");
+const statesSave = statesPanel.querySelector(".states-save");
+const statesStatus = statesPanel.querySelector(".states-status");
+const statesList = statesPanel.querySelector(".states-list");
+let saveEngine;
+let statesGameName = null;
+let statesUser = null;
+let statesBusy = false;
+let statesToken = 0;
+
+function loadSaveEngine() {
+    // The page's import map stamps this URL, so it shares the module save-sync already loaded.
+    saveEngine ??= import(new URL("/assets/js/save-engine.js", home).href);
+    return saveEngine;
+}
+
+async function openGameName() {
+    let doc;
+    try { doc = frame.contentDocument; } catch { return null; }
+    if (!doc || doc.location.href === "about:blank") return null;
+    const tag = doc.querySelector("script[data-save-game]");
+    if (tag) return decodeURIComponent(tag.dataset.saveGame);
+    return (await loadSaveEngine()).gameForUrl(doc.location.href);
+}
+
+function setStatesStatus(text, tone = "") {
+    statesStatus.textContent = text;
+    statesStatus.className = "report-status states-status" + (tone ? ` is-${tone}` : "");
+}
+
+function setStatesBusy(busy) {
+    statesBusy = busy;
+    for (const control of statesPanel.querySelectorAll("button, input")) control.disabled = busy;
+}
+
+// Same rule save-sync uses: an unexplained change belongs to this game when no other game is open.
+function onlyGameOpen(game) {
+    try {
+        const active = JSON.parse(localStorage.getItem("webgfa.saves.active") ?? "{}") ?? {};
+        const now = Date.now();
+        return Object.entries(active).every(([other, at]) => other === game || now - at > 30_000);
+    } catch {
+        return false;
+    }
+}
+
+// This game's slice of everything saved in this browser.
+async function captureOpenGame(engine, game) {
+    const data = await engine.captureData();
+    // Credit pieces the game wrote moments ago, before save-sync's own scan gets to them.
+    await engine.recordChanges(data, (unit, recent) => recent ?? (onlyGameOpen(game) ? game : null), true);
+    const mine = (await engine.groupLocal(data)).get(game);
+    return mine && !engine.isEmptyData(mine) ? mine : null;
+}
+
+async function renderStates() {
+    const token = ++statesToken;
+    const engine = await loadSaveEngine();
+    const game = statesGameName;
+    statesList.replaceChildren(Object.assign(document.createElement("li"), { className: "states-empty", textContent: "Loading…" }));
+    let entries;
+    try {
+        entries = (await engine.listStates(statesUser)).filter(entry => entry.game === game);
+    } catch (error) {
+        if (token === statesToken) statesList.replaceChildren(Object.assign(document.createElement("li"), {
+            className: "states-empty", textContent: error.message || "Couldn't load your save states.",
+        }));
+        return;
+    }
+    if (token !== statesToken) return;
+    if (!entries.length) {
+        statesList.replaceChildren(Object.assign(document.createElement("li"), { className: "states-empty", textContent: "No save states for this game yet." }));
+        return;
+    }
+    statesList.replaceChildren(...entries.map(entry => {
+        const item = document.createElement("li");
+        const text = document.createElement("span");
+        text.className = "states-text";
+        const name = document.createElement("b");
+        name.textContent = entry.name;
+        name.title = entry.name;
+        const when = document.createElement("small");
+        when.textContent = engine.timeAgo(entry.createdAt) + (entry.auto ? " · automatic backup" : "");
+        text.append(name, when);
+        const actions = document.createElement("span");
+        actions.className = "states-actions";
+        const showActions = () => {
+            const load = Object.assign(document.createElement("button"), { type: "button", className: "states-load", textContent: "Load" });
+            const remove = Object.assign(document.createElement("button"), { type: "button", className: "states-delete", textContent: "Delete" });
+            load.addEventListener("click", () => confirm("Load", "states-load", () => loadState(entry)));
+            remove.addEventListener("click", () => confirm("Delete", "states-delete is-danger", () => deleteState(entry)));
+            actions.replaceChildren(load, remove);
+        };
+        const confirm = (label, className, run) => {
+            const yes = Object.assign(document.createElement("button"), { type: "button", className, textContent: `${label} it` });
+            const no = Object.assign(document.createElement("button"), { type: "button", className: "states-delete", textContent: "Cancel" });
+            yes.addEventListener("click", run);
+            no.addEventListener("click", () => { showActions(); setStatesStatus(""); });
+            actions.replaceChildren(yes, no);
+            yes.focus();
+            setStatesStatus(label === "Load"
+                ? "Your current progress gets backed up first, so you can come back to it."
+                : `"${entry.name}" will be gone for good.`);
+        };
+        showActions();
+        item.append(text, actions);
+        return item;
+    }));
+}
+
+async function openStates() {
+    statesPanel.hidden = false;
+    statesButton.setAttribute("aria-expanded", "true");
+    setStatesStatus("");
+    statesForm.hidden = true;
+    statesList.replaceChildren();
+    statesGame.textContent = "Checking…";
+    const engine = await loadSaveEngine();
+    statesGameName = await openGameName();
+    if (statesPanel.hidden) return;
+    if (!statesGameName) {
+        statesGame.textContent = "Open a game first, then save states for it here.";
+        return;
+    }
+    statesUser = await engine.currentUser();
+    statesGame.textContent = engine.gameLabel(statesGameName) + (statesUser ? "" : " · saved in this browser only");
+    stateName.value = "";
+    stateName.placeholder = engine.defaultStateName();
+    statesForm.hidden = false;
+    setStatesBusy(false);
+    stateName.focus();
+    await renderStates();
+}
+
+function closeStates() {
+    if (statesBusy) return;
+    statesPanel.hidden = true;
+    statesButton.setAttribute("aria-expanded", "false");
+}
+
+statesForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (statesBusy || !statesGameName) return;
+    const engine = await loadSaveEngine();
+    const name = stateName.value.trim() || stateName.placeholder;
+    setStatesBusy(true);
+    setStatesStatus("Saving…");
+    try {
+        const data = await captureOpenGame(engine, statesGameName);
+        if (!data) throw new Error("This game hasn't saved anything yet. Save in the game first, then try again.");
+        await engine.createState({ user: statesUser, game: statesGameName, name, data });
+        stateName.value = "";
+        stateName.placeholder = engine.defaultStateName();
+        setStatesStatus(`Saved "${name}".`, "done");
+        await renderStates();
+    } catch (error) {
+        setStatesStatus(error.message || "Couldn't save that. Try again.", "error");
+    } finally {
+        setStatesBusy(false);
+    }
+});
+
+function navigateFrame(url) {
+    return new Promise(resolve => {
+        frame.addEventListener("load", resolve, { once: true });
+        frame.src = url;
+    });
+}
+
+async function loadState(entry) {
+    const engine = await loadSaveEngine();
+    const game = statesGameName;
+    const url = frame.contentDocument?.location.href;
+    setStatesBusy(true);
+    setStatesStatus("Loading…");
+    let closed = false;
+    try {
+        const full = await engine.getState(statesUser, entry.id);
+        if (!full?.data) throw new Error("That save state is gone.");
+        // Close the game so it lets go of its save database and can't save over the restore.
+        await navigateFrame("about:blank");
+        closed = true;
+        await engine.applyGame(game, full.data, { from: "state", source: full.source, label: `restoring "${entry.name}"` }, statesUser);
+        await navigateFrame(url);
+        closed = false;
+        setStatesStatus(`Loaded "${entry.name}".`, "done");
+        await renderStates();
+    } catch (error) {
+        if (closed && url) await navigateFrame(url);
+        setStatesStatus(error.message || "Couldn't load that. Try again.", "error");
+    } finally {
+        setStatesBusy(false);
+    }
+}
+
+async function deleteState(entry) {
+    const engine = await loadSaveEngine();
+    setStatesBusy(true);
+    setStatesStatus("Deleting…");
+    try {
+        await engine.deleteStates(statesUser, [entry.id]);
+        setStatesStatus(`Deleted "${entry.name}".`, "done");
+        await renderStates();
+    } catch (error) {
+        setStatesStatus(error.message || "Couldn't delete that. Try again.", "error");
+    } finally {
+        setStatesBusy(false);
+    }
+}
+
+statesButton.addEventListener("click", () => statesPanel.hidden ? openStates() : closeStates());
+statesPanel.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); closeStates(); statesButton.focus(); }
+});
+statesPanel.querySelector(".states-all").addEventListener("click", closeStates);
+document.addEventListener("pointerdown", event => {
+    if (!statesPanel.hidden && !nav.querySelector(".states").contains(event.target)) closeStates();
+});
+frame.addEventListener("load", closeStates);
+// Clicks inside the game never reach this document, but they do take focus away from it.
+window.addEventListener("blur", () => setTimeout(() => {
+    if (document.activeElement === frame) closeStates();
+}));
 
 // Friends button, drawer and friend request toasts, so they stay reachable while playing.
 const friendsScript = document.createElement("script");
