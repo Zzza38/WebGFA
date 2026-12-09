@@ -713,3 +713,8 @@ const friendsScript = document.createElement("script");
 friendsScript.src = document.documentElement.dataset.friendsSrc
     || new URL("/assets/js/friends.js" + new URL(import.meta.url).search, import.meta.url).href;
 document.body.append(friendsScript);
+
+// Admin announcements show under the toolbar, so players see them while in a game.
+const announcementsScript = document.createElement("script");
+announcementsScript.src = new URL("/assets/js/announcements.js" + new URL(import.meta.url).search, import.meta.url).href;
+document.body.append(announcementsScript);
