@@ -370,3 +370,147 @@ iframe {
 .toolbar .report-actions .report-send:disabled {
     opacity: .5;
 }
+
+/* Save states panel: reuses the report panel's box. */
+.states {
+    position: relative;
+}
+
+.toolbar #page-states[aria-expanded="true"] {
+    background: var(--hover);
+    color: var(--ink);
+}
+
+.states-panel {
+    width: min(22rem, calc(100vw - 20px));
+}
+
+.states-form {
+    display: flex;
+    gap: 6px;
+}
+
+.states-form[hidden] {
+    display: none;
+}
+
+.toolbar .states-form input {
+    flex: 1;
+    min-height: 34px;
+    height: 34px;
+    padding: 0 10px;
+    background: var(--bg);
+    font-size: 13px;
+}
+
+.toolbar .states-panel .states-actions button,
+.toolbar .states-form .states-save {
+    width: auto;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 12px;
+    border: 1px solid var(--line-2);
+    font-size: 13px;
+    color: var(--ink);
+}
+
+.toolbar .states-form .states-save,
+.toolbar .states-panel .states-load {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+}
+
+.toolbar .states-form .states-save:hover:not(:disabled),
+.toolbar .states-panel .states-load:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--accent), #fff 12%);
+    color: #fff;
+}
+
+.toolbar .states-panel .is-danger {
+    border-color: #f87171;
+    background: #f87171;
+    color: #1a0306;
+}
+
+.toolbar .states-panel .is-danger:hover:not(:disabled) {
+    background: color-mix(in oklab, #f87171, #fff 12%);
+    color: #1a0306;
+}
+
+.toolbar .states-panel button:disabled {
+    opacity: .5;
+}
+
+.states-list {
+    display: grid;
+    gap: 4px;
+    max-height: min(50vh, 22rem);
+    margin: 0 0 10px;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+
+.states-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 5px 6px 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+
+.states-list .states-empty {
+    min-height: 0;
+    padding: 4px 0;
+    border: 0;
+    color: var(--ink-3);
+    font-size: 13px;
+}
+
+.states-text {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+}
+
+.states-text b {
+    overflow: hidden;
+    font-weight: 650;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.states-text small {
+    color: var(--ink-3);
+    font-size: 12px;
+}
+
+.states-actions {
+    display: flex;
+    flex: none;
+    gap: 4px;
+}
+
+.states-all {
+    color: var(--ink-2);
+    font-size: 13px;
+}
+
+.states-all:hover {
+    color: var(--ink);
+}
+
+@media (max-width: 480px) {
+    .states-panel {
+        position: fixed;
+        inset: 58px 10px auto 10px;
+        width: auto;
+    }
+}
+
+.toolbar button[hidden] {
+    display: none;
+}
