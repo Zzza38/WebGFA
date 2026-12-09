@@ -19,7 +19,7 @@ export function registerChat(app: FastifyInstance, root: string) {
     const worker = fork(path.join(root, 'chat/serve.cjs'), [], {
       cwd: dir, execArgv: [], env: {
         ...process.env, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1',
-        WEBGFA_CHAT_SECRET: secret, WEBGFA_DB_PATH: path.join(root, 'data/webgfa.db'),
+        WEBGFA_CHAT_SECRET: secret, WEBGFA_DB_PATH: process.env.WEBGFA_DB ? path.resolve(process.env.WEBGFA_DB) : path.join(root, 'data/webgfa.db'),
         DATABASE_PATH: path.join(root, 'data/chat/messages.sqlite'),
       },
     });

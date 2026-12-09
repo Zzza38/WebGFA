@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="./style.css">
+  <title>TikTok · WebGFA</title>
+</head>
+
+<body>
+  <script src="/assets/js/site.js"></script>
+
+  <header class="wg-masthead">
+    <div class="wg-shell wg-masthead__inner">
+      <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+      <nav class="wg-nav" aria-label="Site">
+        <a href="/">Catalog</a>
+        <a href="/settings/">Settings</a>
+        <a href="/login/">Login</a>
+        <a href="/account/">Account</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wg-shell wg-page" id="tt">
+    <div class="wg-heading wg-rise">
+      <h1 class="wg-title">TikTok</h1>
+      <p>Paste a TikTok link or type an @username to browse someone's videos. Swipe or use the arrow keys to move through them. Every video you watch stays saved on this device, so rewatching is instant.</p>
+    </div>
+
+    <section class="wg-panel tt-gate wg-rise" id="gate" hidden>
+      <h2>Log in to watch</h2>
+      <p>TikTok is only for people with a WebGFA account.</p>
+      <a class="wg-btn" href="/login/">Log in</a>
+    </section>
+
+    <div id="app" hidden>
+      <form class="tt-open wg-rise" style="--i: 1" id="open-form">
+        <input id="open-input" class="wg-input" type="text" placeholder="TikTok link or @username" aria-label="TikTok link or @username" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="500">
+        <button class="wg-btn" type="submit">Open</button>
+      </form>
+      <div class="tt-chips" id="recent" aria-label="Recent profiles"></div>
+      <p class="tt-status" id="status" role="status"></p>
+
+      <section class="tt-profile" id="profile-section" hidden aria-labelledby="profile-name">
+        <div class="tt-profile__head">
+          <div class="tt-avatar" id="profile-avatar" aria-hidden="true"></div>
+          <div class="tt-profile__text">
+            <h2 id="profile-name"></h2>
+            <p class="tt-muted" id="profile-handle"></p>
+            <p class="tt-profile__stats" id="profile-stats"></p>
+            <p class="tt-profile__bio" id="profile-bio"></p>
+          </div>
+          <button class="wg-btn wg-btn--ghost wg-btn--sm tt-profile__close" id="profile-close" type="button">Close</button>
+        </div>
+        <div class="tt-grid" id="profile-grid"></div>
+        <p class="tt-status" id="profile-status" role="status"></p>
+        <button class="wg-btn wg-btn--ghost tt-more" id="profile-more" type="button" hidden>Load more</button>
+      </section>
+
+      <section id="library-section" aria-labelledby="library-title">
+        <div class="tt-section-head">
+          <h2 class="tt-section-title" id="library-title">On this device</h2>
+          <p class="tt-muted" id="storage"></p>
+          <div class="tt-section-actions">
+            <button class="wg-btn wg-btn--sm" id="play-saved" type="button" hidden>Play all</button>
+            <button class="wg-btn wg-btn--ghost wg-btn--sm" id="clear" type="button" hidden>Remove all</button>
+          </div>
+        </div>
+        <div class="tt-grid" id="library"></div>
+        <p class="tt-muted" id="library-empty">Nothing saved yet. Videos land here after you watch them.</p>
+      </section>
+    </div>
+  </main>
+
+  <div class="tt-feed" id="feed" hidden role="dialog" aria-modal="true" aria-label="Video feed" tabindex="-1">
+    <div class="tt-slides" id="slides"></div>
+    <button class="tt-close" id="feed-close" type="button" aria-label="Close feed">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+    </button>
+    <div class="tt-nav">
+      <button class="tt-navbtn" id="feed-prev" type="button" aria-label="Previous video">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+      </button>
+      <button class="tt-navbtn" id="feed-next" type="button" aria-label="Next video">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+    </div>
+  </div>
+  <script src="main.js" type="module"></script>
+</body>
+</html>

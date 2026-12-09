@@ -1,0 +1,678 @@
+.tt-gate {
+    display: grid;
+    justify-items: start;
+    gap: 10px;
+}
+
+.tt-open {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.tt-open .wg-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.tt-muted {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--ink-2);
+}
+
+.tt-status {
+    min-height: 1.5em;
+    margin: 8px 0 16px;
+    font-size: 14px;
+    color: var(--ink-2);
+}
+
+.tt-status[data-tone="error"] {
+    color: var(--danger);
+}
+
+.tt-status:empty {
+    margin-block: 4px;
+}
+
+/* ---------- Recent profiles ---------- */
+
+.tt-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.tt-chips__label {
+    font-size: 13px;
+    color: var(--ink-3);
+}
+
+.tt-chip {
+    min-height: 32px;
+    padding: 4px 12px;
+    border: 1px solid var(--line-2);
+    border-radius: 99px;
+    background: var(--bg-2);
+    color: var(--ink);
+    font: 500 14px/1 var(--font-display);
+    cursor: pointer;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tt-chip:hover,
+.tt-chip:focus-visible {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+
+/* ---------- Profile ---------- */
+
+.tt-profile {
+    margin-bottom: 36px;
+    scroll-margin-top: 16px;
+}
+
+.tt-profile__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 14px 18px;
+    margin-bottom: 20px;
+}
+
+.tt-avatar {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 76px;
+    height: 76px;
+    border-radius: 50%;
+    border: 1px solid var(--line-2);
+    background: var(--bg-3);
+    overflow: hidden;
+    font: 700 30px/1 var(--font-display);
+    color: var(--ink-2);
+}
+
+.tt-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.tt-profile__text {
+    flex: 1 1 240px;
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+}
+
+.tt-profile__text h2 {
+    font-size: 22px;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.tt-profile__stats {
+    font-size: 14px;
+    color: var(--ink);
+}
+
+.tt-profile__bio {
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--ink-2);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.tt-profile__close {
+    margin-left: auto;
+}
+
+.tt-more {
+    display: block;
+    margin: 0 auto;
+}
+
+/* ---------- Grids ---------- */
+
+.tt-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 14px;
+    margin-bottom: 12px;
+}
+
+.tt-section-title {
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+}
+
+.tt-section-actions {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.tt-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 16px 12px;
+}
+
+.tt-card {
+    position: relative;
+    min-width: 0;
+}
+
+.tt-card__open {
+    display: grid;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.tt-card__open:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+    border-radius: var(--radius);
+}
+
+.tt-thumb {
+    position: relative;
+    aspect-ratio: 9 / 16;
+    border-radius: var(--radius);
+    background: var(--bg-3);
+    overflow: hidden;
+}
+
+.tt-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform .25s var(--ease);
+}
+
+.tt-card__open:hover .tt-thumb img,
+.tt-card__open:focus-visible .tt-thumb img {
+    transform: scale(1.03);
+}
+
+.tt-badge {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgb(0 0 0 / .78);
+    color: #fff;
+    font: 500 11px/1.4 var(--font-mono);
+}
+
+.tt-badge--views {
+    right: auto;
+    left: 6px;
+}
+
+.tt-badge--saved {
+    top: 6px;
+    bottom: auto;
+    right: auto;
+    left: 6px;
+    background: var(--app);
+    color: #04201b;
+}
+
+.tt-card__title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 1.3;
+}
+
+.tt-card__meta {
+    font-size: 12px;
+    color: var(--ink-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tt-card__remove {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid rgb(255 255 255 / .2);
+    border-radius: 50%;
+    background: rgb(0 0 0 / .65);
+    color: #fff;
+    cursor: pointer;
+}
+
+.tt-card__remove:hover,
+.tt-card__remove:focus-visible {
+    background: var(--danger);
+    color: #1a0306;
+}
+
+#library-empty {
+    margin-top: 4px;
+}
+
+/* ---------- Icons ---------- */
+
+.tt-feed svg,
+.tt-card__remove svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* ---------- Feed ---------- */
+
+html.tt-locked,
+html.tt-locked body {
+    overflow: hidden;
+}
+
+.tt-feed {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: var(--bg);
+    outline: none;
+}
+
+.tt-feed[hidden] {
+    display: none;
+}
+
+.tt-slides {
+    height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scroll-snap-type: y mandatory;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+}
+
+.tt-slides::-webkit-scrollbar {
+    display: none;
+}
+
+.tt-slide {
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    height: 100vh;
+    height: 100dvh;
+    padding: 10px 16px;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+}
+
+.tt-stage {
+    position: relative;
+    height: 100%;
+    width: min(100%, calc((100dvh - 20px) * 9 / 16));
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: #000;
+    overflow: hidden;
+}
+
+.tt-poster,
+.tt-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: transparent;
+}
+
+.tt-poster {
+    object-fit: cover;
+    filter: brightness(.55);
+}
+
+.tt-slide[data-playing] .tt-poster {
+    visibility: hidden;
+}
+
+.tt-tap {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+.tt-tap:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -4px;
+}
+
+.tt-tap__icon {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: rgb(0 0 0 / .45);
+    color: #fff;
+    opacity: 0;
+    transition: opacity .2s var(--ease);
+}
+
+.tt-tap__icon svg {
+    width: 30px;
+    height: 30px;
+    fill: currentColor;
+    stroke: none;
+}
+
+/* The play icon shows only on a paused video that has something loaded. */
+.tt-slide:not([data-playing]) .tt-video[src] ~ .tt-tap .tt-tap__icon {
+    opacity: 1;
+}
+
+.tt-loading {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
+    background: rgb(0 0 0 / .35);
+    pointer-events: none;
+}
+
+.tt-loading[hidden],
+.tt-error[hidden],
+.tt-unmute[hidden] {
+    display: none;
+}
+
+.tt-loading__label {
+    font-weight: 650;
+}
+
+.tt-meter {
+    width: min(240px, 60vw);
+    height: 6px;
+    border-radius: 99px;
+    background: var(--bg-4);
+    overflow: hidden;
+}
+
+.tt-meter span {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--accent);
+    transition: width .3s var(--ease);
+}
+
+.tt-error {
+    position: absolute;
+    inset: auto 16px 50%;
+    transform: translateY(50%);
+    padding: 12px 14px;
+    border: 1px solid color-mix(in oklab, var(--danger), transparent 50%);
+    border-radius: var(--radius);
+    background: rgb(0 0 0 / .8);
+    color: var(--danger);
+    font-size: 14px;
+    text-align: center;
+    pointer-events: none;
+}
+
+.tt-unmute {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 99px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font: 600 14px/1 var(--font-display);
+    cursor: pointer;
+}
+
+.tt-info {
+    position: absolute;
+    left: 0;
+    right: 64px;
+    bottom: 22px;
+    display: grid;
+    justify-items: start;
+    gap: 4px;
+    padding: 40px 14px 10px;
+    pointer-events: none;
+}
+
+.tt-stage::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 45%;
+    background: linear-gradient(transparent, rgb(0 0 0 / .72));
+    pointer-events: none;
+}
+
+.tt-info,
+.tt-rail,
+.tt-seek,
+.tt-unmute {
+    z-index: 2;
+}
+
+.tt-info > * {
+    pointer-events: auto;
+}
+
+.tt-handle {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #fff;
+    font: 700 16px/1.2 var(--font-display);
+    cursor: pointer;
+    text-shadow: 0 1px 3px rgb(0 0 0 / .6);
+}
+
+.tt-handle:hover,
+.tt-handle:focus-visible {
+    text-decoration: underline;
+}
+
+.tt-handle[hidden] {
+    display: none;
+}
+
+.tt-caption {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    line-height: 1.35;
+    color: #fff;
+    text-shadow: 0 1px 3px rgb(0 0 0 / .6);
+    cursor: pointer;
+}
+
+.tt-caption.is-open {
+    display: block;
+    max-height: 40dvh;
+    overflow-y: auto;
+}
+
+.tt-meta {
+    font-size: 12px;
+    color: rgb(255 255 255 / .75);
+    overflow-wrap: anywhere;
+}
+
+.tt-rail {
+    position: absolute;
+    right: 10px;
+    bottom: 34px;
+    display: grid;
+    gap: 12px;
+}
+
+.tt-railbtn {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid rgb(255 255 255 / .18);
+    border-radius: 50%;
+    background: rgb(0 0 0 / .5);
+    color: #fff;
+    cursor: pointer;
+}
+
+.tt-railbtn[hidden] {
+    display: none;
+}
+
+.tt-railbtn:hover,
+.tt-railbtn:focus-visible {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.tt-seek {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 6px;
+    width: auto;
+    height: 14px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.tt-close {
+    position: absolute;
+    top: 18px;
+    left: max(18px, env(safe-area-inset-left));
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid rgb(255 255 255 / .2);
+    border-radius: 50%;
+    background: rgb(0 0 0 / .55);
+    color: #fff;
+    cursor: pointer;
+}
+
+.tt-close:hover,
+.tt-close:focus-visible {
+    border-color: var(--accent);
+}
+
+.tt-nav {
+    position: absolute;
+    top: 50%;
+    right: max(24px, env(safe-area-inset-right));
+    z-index: 3;
+    display: grid;
+    gap: 12px;
+    transform: translateY(-50%);
+}
+
+.tt-navbtn {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 1px solid var(--line-2);
+    border-radius: 50%;
+    background: var(--bg-3);
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.tt-navbtn:hover:not(:disabled),
+.tt-navbtn:focus-visible {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.tt-navbtn:disabled {
+    opacity: .35;
+    cursor: default;
+}
+
+/* Phones swipe instead, and the stage fills the width, so the arrows would sit on top of the video. */
+@media (max-width: 760px), (pointer: coarse) {
+    .tt-nav {
+        display: none;
+    }
+}
+
+@media (max-width: 640px) {
+    .tt-open {
+        flex-direction: column;
+    }
+
+    .tt-grid {
+        grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+        gap: 12px 8px;
+    }
+
+    .tt-profile__close {
+        margin-left: 0;
+    }
+}

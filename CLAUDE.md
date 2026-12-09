@@ -95,6 +95,7 @@ When `config.features.openai.enabled` is true, the server provides an AI-powered
 - `PORT`: Overrides the configured port (takes precedence over config.json)
 - `.env` file: Loaded via `dotenv` at server startup
 - `--dev` flag: When running with `npm run dev`, uses `config.ports.development` instead of `config.ports.main`
+- `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` (optional): Credentials from a free app at developer.spotify.com. The Spotify tool (`src/spotify.ts`, `/tools/spotify/`) works without them. Without them it reads track lists from Spotify's public embed pages (playlists stop at 100 songs) and searches YouTube Music. With them, search uses Spotify and long playlists load in full (up to 1000). Audio always comes from YouTube Music via yt-dlp, never from Spotify. Finished files go to `.spotify/audio`, which every process shares, and match results to `.spotify/matches.json`.
 
 ### Statistics & Logging
 - CSV logging: All HTML requests logged to `logs/webgfa.csv` with path, username, UID, date

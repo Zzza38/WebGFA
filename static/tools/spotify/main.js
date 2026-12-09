@@ -1,0 +1,843 @@
+// Spotify supplies the track lists and the server finds each song on YouTube Music. A song's audio is fetched
+// from the server once, then lives in Cache Storage, so replays and saved playlists work without the server.
+const $ = id => document.getElementById(id);
+const CACHE_NAME = "webgfa-spotify-v1";
+const INDEX_KEY = "/spotify-cache/index.json";
+const PREFS_KEY = "webgfa-spotify-player";
+const canCache = "caches" in window;
+const audio = $("audio");
+
+let library = { tracks: {}, collections: {} };
+const inFlight = new Map();
+const artMemo = new Map();
+let shownCollection = null;
+let offlineJob = null;
+let lastQuery = "";
+
+const player = {
+    context: { name: "", tracks: [] },
+    order: [],
+    pos: -1,
+    upNext: [],
+    current: null,
+    fromQueue: false,
+    token: 0,
+    shuffle: false,
+    repeat: "off",
+    sourceUrl: null,
+    seeking: false,
+};
+
+// ---------- Helpers ----------
+
+function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+        if (value === undefined || value === null || value === false) continue;
+        if (key === "class") node.className = value;
+        else if (key === "text") node.textContent = value;
+        else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+        else node.setAttribute(key, value === true ? "" : value);
+    }
+    node.append(...children.flat().filter(child => child !== null && child !== undefined && child !== false));
+    return node;
+}
+
+function svg(path) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    node.setAttribute("viewBox", "0 0 24 24");
+    node.setAttribute("aria-hidden", "true");
+    node.innerHTML = path;
+    return node;
+}
+
+const ICON_ADD = '<path d="M12 5v14M5 12h14"/>';
+const ICON_REMOVE = '<path d="M5 7h14M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3"/>';
+const ICON_CLOSE = '<path d="M6 6l12 12M18 6L6 18"/>';
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function formatTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return "";
+    const s = Math.floor(seconds % 60), m = Math.floor(seconds / 60) % 60, h = Math.floor(seconds / 3600);
+    return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function formatSize(bytes) {
+    if (!bytes) return "";
+    if (bytes < 1024 ** 2) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(bytes < 10 * 1024 ** 2 ? 1 : 0)} MB`;
+    return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+}
+
+async function api(url, options = {}) {
+    const res = await fetch(url, { credentials: "same-origin", ...options });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        const error = new Error(data.error || `The server answered ${res.status}.`);
+        error.status = res.status;
+        throw error;
+    }
+    return data;
+}
+
+function setStatus(node, text, tone) {
+    node.textContent = text;
+    if (tone) node.dataset.tone = tone;
+    else delete node.dataset.tone;
+}
+
+const looksLikeLink = text => /^(https?:\/\/)?(open\.spotify\.com|play\.spotify\.com|spotify\.link|spotify\.app\.link)\//i.test(text) || /^spotify:/i.test(text);
+const artists = track => (track.artists ?? []).join(", ");
+
+function readPrefs() {
+    try { return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}"); } catch { return {}; }
+}
+
+function writePrefs() {
+    try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify({ shuffle: player.shuffle, repeat: player.repeat, volume: audio.volume }));
+    } catch { /* private mode */ }
+}
+
+// ---------- Saved songs (Cache Storage) ----------
+
+const audioKey = videoId => `/spotify-cache/audio/${videoId}.m4a`;
+const openCache = () => caches.open(CACHE_NAME);
+const isSaved = track => Boolean(library.tracks[track.key]?.size);
+
+async function loadLibrary() {
+    if (!canCache) return;
+    try {
+        const res = await (await openCache()).match(INDEX_KEY);
+        const data = res ? await res.json() : {};
+        library = { tracks: data.tracks ?? {}, collections: data.collections ?? {} };
+    } catch {
+        library = { tracks: {}, collections: {} };
+    }
+}
+
+let saveTimer = null;
+async function saveLibrary() {
+    if (!canCache) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    try {
+        await (await openCache()).put(INDEX_KEY, new Response(JSON.stringify(library), { headers: { "Content-Type": "application/json" } }));
+    } catch { /* storage full; the files are still there */ }
+}
+
+function saveLibrarySoon() {
+    if (!saveTimer) saveTimer = setTimeout(saveLibrary, 2000);
+}
+
+// Images come through the server's proxy. Saved ones are read from Cache Storage so they show up offline too.
+async function artFor(url) {
+    if (!url) return "";
+    if (!canCache) return url;
+    if (artMemo.has(url)) return artMemo.get(url) ?? url;
+    try {
+        const res = await (await openCache()).match(url);
+        if (res) {
+            const blobUrl = URL.createObjectURL(await res.blob());
+            artMemo.set(url, blobUrl);
+            return blobUrl;
+        }
+    } catch { /* fall through */ }
+    return url;
+}
+
+function setArt(img, url) {
+    if (!url) { img.removeAttribute("src"); return; }
+    artFor(url).then(src => { img.src = src; });
+}
+
+async function keepArt(cache, url) {
+    if (!url) return;
+    try {
+        if (await cache.match(url)) return;
+        const res = await fetch(url, { credentials: "same-origin" });
+        if (res.ok) await cache.put(url, res);
+    } catch { /* the network copy still works */ }
+}
+
+function artInUse(url) {
+    return Object.values(library.tracks).some(entry => entry.track.art === url) ||
+        Object.values(library.collections).some(entry => entry.art === url);
+}
+
+async function forgetArt(cache, url) {
+    if (!url || artInUse(url)) return;
+    await cache.delete(url);
+    const memo = artMemo.get(url);
+    if (memo) URL.revokeObjectURL(memo);
+    artMemo.delete(url);
+}
+
+async function cachedAudio(videoId) {
+    if (!canCache || !videoId) return null;
+    try { return (await (await openCache()).match(audioKey(videoId))) ?? null; } catch { return null; }
+}
+
+// Gets a song onto this device (or into memory where Cache Storage is missing). Returns the audio as a Blob.
+function ensureAudio(track, onProgress = () => {}) {
+    if (inFlight.has(track.key)) {
+        const pending = inFlight.get(track.key);
+        pending.listeners.add(onProgress);
+        return pending.promise;
+    }
+    const listeners = new Set([onProgress]);
+    const report = (text, fraction) => listeners.forEach(fn => fn(text, fraction));
+    const promise = fetchAudio(track, report).finally(() => inFlight.delete(track.key));
+    inFlight.set(track.key, { promise, listeners });
+    return promise;
+}
+
+async function fetchAudio(track, report) {
+    const known = library.tracks[track.key]?.videoId ?? track.videoId;
+    const hit = await cachedAudio(known);
+    if (hit) return hit.blob();
+
+    report("Finding the song…", 0);
+    const body = track.videoId ? { videoId: track.videoId } : { spotifyId: track.spotifyId };
+    let job;
+    for (let tries = 0; ; tries++) {
+        try {
+            job = await api("/api/spotify/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+            break;
+        } catch (error) {
+            if (error.status !== 429 || tries > 60) throw error;
+            report("Waiting for the server…", 0);
+            await sleep(2500);
+        }
+    }
+    // The server may have matched this song to one that's already saved under another name.
+    const shared = await cachedAudio(job.videoId);
+    if (shared) {
+        const blob = await shared.blob();
+        await remember(track, job.videoId, blob.size);
+        return blob;
+    }
+    while (job.state !== "ready") {
+        if (job.state === "error") throw new Error(job.error || "The server couldn't get this song.");
+        report(job.state === "queued" ? "Waiting for the server…" : job.state === "converting" ? "Almost there…"
+            : `Server is fetching the song · ${Math.round(job.progress * 100)}%`, job.progress * 0.7);
+        await sleep(700);
+        try {
+            job = await api(`/api/spotify/prepare/${job.videoId}`);
+        } catch (error) {
+            // A different server process answered and doesn't know this job yet. Asking again joins or restarts it.
+            if (error.status !== 404) throw error;
+            job = await api("/api/spotify/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ videoId: job.videoId }) });
+        }
+    }
+
+    const res = await fetch(job.url, { credentials: "same-origin" });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "The server lost the song. Play it again.");
+    const total = Number(res.headers.get("Content-Length")) || job.size || 0;
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        report(`Downloading to this device · ${total ? Math.round((received / total) * 100) : 0}%`, 0.7 + (total ? (received / total) * 0.3 : 0));
+    }
+    const blob = new Blob(chunks, { type: "audio/mp4" });
+    if (canCache) {
+        try {
+            const cache = await openCache();
+            await cache.put(audioKey(job.videoId), new Response(blob, { headers: { "Content-Type": "audio/mp4" } }));
+            await keepArt(cache, track.art);
+            await remember(track, job.videoId, blob.size);
+            navigator.storage?.persist?.().catch(() => {});
+        } catch (error) {
+            console.warn("Couldn't save song", error);
+        }
+    }
+    return blob;
+}
+
+async function remember(track, videoId, size) {
+    const old = library.tracks[track.key];
+    library.tracks[track.key] = { track: { ...track, videoId }, videoId, size, savedAt: old?.savedAt ?? Date.now(), playedAt: old?.playedAt ?? 0 };
+    await saveLibrary();
+    renderLibrarySoon();
+}
+
+async function removeTrack(key, { render = true } = {}) {
+    const entry = library.tracks[key];
+    if (!entry || !canCache) return;
+    delete library.tracks[key];
+    const cache = await openCache();
+    if (!Object.values(library.tracks).some(other => other.videoId === entry.videoId)) await cache.delete(audioKey(entry.videoId));
+    await forgetArt(cache, entry.track.art);
+    if (render) {
+        await saveLibrary();
+        refreshViews();
+    }
+}
+
+// ---------- Rendering track lists ----------
+
+function trackRow(track, index, { onPlay, numbered = true, removable = false } = {}) {
+    const img = el("img", { alt: "", loading: "lazy" });
+    setArt(img, track.art);
+    const saved = isSaved(track);
+    const row = el("li", { class: "sp-row", "data-key": track.key, "aria-current": player.current?.key === track.key ? "true" : undefined },
+        numbered ? el("span", { class: "sp-row__num", text: String(index + 1) }) : el("span", { class: "sp-row__num" }),
+        el("div", { class: "sp-cover" }, img),
+        el("button", { class: "sp-row__main", type: "button", onclick: onPlay, "aria-label": `Play ${track.title} by ${artists(track)}` },
+            el("span", { class: "sp-row__title", text: track.title }),
+            el("span", { class: "sp-row__artist" },
+                saved ? el("span", { class: "sp-saved", title: "Saved on this device" }) : null,
+                track.explicit ? el("span", { class: "sp-explicit", title: "Explicit", text: "E" }) : null,
+                artists(track))),
+        el("span", { class: "sp-row__album", text: track.album ?? "" }),
+        el("span", { class: "sp-row__time", text: formatTime(track.duration) }),
+        el("span", { class: "sp-row__tools" },
+            el("button", { class: "sp-icon sp-icon--sm", type: "button", title: "Add to queue", "aria-label": `Add ${track.title} to queue`, onclick: event => { event.stopPropagation(); addToQueue(track); } }, svg(ICON_ADD)),
+            removable || saved ? el("button", {
+                class: "sp-icon sp-icon--sm", type: "button", title: "Remove from this device", "aria-label": `Remove ${track.title} from this device`, hidden: !saved,
+                onclick: event => { event.stopPropagation(); removeTrack(track.key); },
+            }, svg(ICON_REMOVE)) : null));
+    row.addEventListener("click", event => { if (event.target === row || !event.target.closest("button")) onPlay(); });
+    return row;
+}
+
+function renderTracks(list, tracks, context) {
+    list.replaceChildren(...tracks.map((track, index) => trackRow(track, index, { onPlay: () => playContext(context, index) })));
+}
+
+function markCurrent() {
+    for (const row of document.querySelectorAll(".sp-row[data-key]")) {
+        if (player.current?.key === row.dataset.key) row.setAttribute("aria-current", "true");
+        else row.removeAttribute("aria-current");
+    }
+}
+
+// ---------- Search and links ----------
+
+async function runSearch(query, { push = true } = {}) {
+    lastQuery = query;
+    $("search").value = query;
+    if (push) history.pushState({}, "", `?q=${encodeURIComponent(query)}`);
+    $("collection").hidden = true;
+    shownCollection = null;
+    setStatus($("status"), "Searching…");
+    try {
+        const { tracks, source } = await api(`/api/spotify/search?q=${encodeURIComponent(query)}`);
+        if (lastQuery !== query) return;
+        setStatus($("status"), "");
+        $("results-section").hidden = false;
+        $("results-title").textContent = tracks.length ? "Songs" : "No songs found";
+        $("results-source").textContent = source === "spotify" ? "From Spotify" : "From YouTube Music";
+        const context = { name: `Search: ${query}`, tracks };
+        renderTracks($("results"), tracks, context);
+    } catch (error) {
+        if (lastQuery === query) setStatus($("status"), error.message, "error");
+    }
+}
+
+async function openLink(link, { push = true } = {}) {
+    lastQuery = link;
+    $("search").value = link;
+    if (push) history.pushState({}, "", `?link=${encodeURIComponent(link)}`);
+    $("results-section").hidden = true;
+    setStatus($("status"), "Loading from Spotify…");
+    try {
+        const collection = await api(`/api/spotify/link?url=${encodeURIComponent(link)}`);
+        if (lastQuery !== link) return;
+        setStatus($("status"), "");
+        showCollection(collection);
+    } catch (error) {
+        if (lastQuery !== link) return;
+        // Offline, a saved playlist can still open from this device.
+        const saved = Object.values(library.collections).find(entry => link.includes(entry.id));
+        if (saved) { setStatus($("status"), "Couldn't reach Spotify, so this is the copy saved on this device."); showCollection(saved); }
+        else setStatus($("status"), error.message, "error");
+    }
+}
+
+const collectionKey = collection => `${collection.type}:${collection.id}`;
+
+function showCollection(collection) {
+    shownCollection = collection;
+    $("collection").hidden = false;
+    $("collection-type").textContent = collection.type === "artist" ? "Artist · top tracks" : collection.type;
+    $("collection-name").textContent = collection.name;
+    setArt($("collection-art"), collection.art);
+    const length = collection.tracks.reduce((sum, track) => sum + (track.duration ?? 0), 0);
+    const note = collection.truncated ? ` (Spotify only shares the first ${collection.tracks.length} of ${collection.total} without an API key)` : "";
+    $("collection-meta").textContent = [collection.subtitle, `${collection.tracks.length} song${collection.tracks.length === 1 ? "" : "s"}${note}`, length ? formatTime(length) : ""].filter(Boolean).join(" · ");
+    document.title = `${collection.name} · WebGFA`;
+    renderCollection();
+    $("collection").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderCollection() {
+    const collection = shownCollection;
+    if (!collection) return;
+    const context = { name: collection.name, tracks: collection.tracks, key: collectionKey(collection) };
+    renderTracks($("collection-tracks"), collection.tracks, context);
+    const savedCount = collection.tracks.filter(isSaved).length;
+    const kept = library.collections[collectionKey(collection)];
+    const busy = offlineJob?.key === collectionKey(collection);
+    $("collection-save").textContent = busy ? "Stop saving" : savedCount === collection.tracks.length && collection.tracks.length ? "Saved for offline" : "Save for offline";
+    $("collection-save").disabled = !canCache || (!busy && savedCount === collection.tracks.length && Boolean(kept));
+    $("collection-remove").hidden = !kept && !savedCount;
+    if (!busy) $("collection-progress").textContent = savedCount ? `${savedCount} of ${collection.tracks.length} songs on this device` : "";
+}
+
+async function saveCollection(collection) {
+    if (offlineJob) { offlineJob.stop = true; return; }
+    const key = collectionKey(collection);
+    const job = { key, stop: false };
+    offlineJob = job;
+    library.collections[key] = {
+        type: collection.type, id: collection.id, name: collection.name, subtitle: collection.subtitle, art: collection.art,
+        tracks: collection.tracks, total: collection.total, truncated: collection.truncated, savedAt: Date.now(),
+    };
+    if (canCache) await keepArt(await openCache(), collection.art);
+    await saveLibrary();
+    renderCollection();
+    renderLibrary();
+    let failed = 0;
+    const todo = collection.tracks.filter(track => !isSaved(track));
+    for (const [index, track] of todo.entries()) {
+        if (job.stop) break;
+        const line = `Saving ${index + 1} of ${todo.length}: ${track.title}`;
+        if (shownCollection && collectionKey(shownCollection) === key) $("collection-progress").textContent = line;
+        try {
+            await ensureAudio(track, (text, fraction) => {
+                if (shownCollection && collectionKey(shownCollection) === key) {
+                    $("collection-progress").textContent = `${line} · ${Math.round(fraction * 100)}%`;
+                }
+            });
+        } catch (error) {
+            failed++;
+            console.warn(`Couldn't save ${track.title}:`, error.message);
+        }
+    }
+    offlineJob = null;
+    renderCollection();
+    if (shownCollection && collectionKey(shownCollection) === key && failed) {
+        $("collection-progress").textContent += ` · ${failed} couldn't be found on YouTube`;
+    }
+    renderLibrary();
+}
+
+async function removeCollection(collection) {
+    const key = collectionKey(collection);
+    if (offlineJob?.key === key) offlineJob.stop = true;
+    if (!confirm(`Remove "${collection.name}" and its songs from this device?`)) return;
+    const art = library.collections[key]?.art;
+    delete library.collections[key];
+    // Songs that another saved playlist still needs stay put.
+    const stillNeeded = new Set(Object.values(library.collections).flatMap(entry => entry.tracks.map(t => t.key)));
+    for (const track of collection.tracks) if (!stillNeeded.has(track.key)) await removeTrack(track.key, { render: false });
+    if (canCache) await forgetArt(await openCache(), art);
+    await saveLibrary();
+    refreshViews();
+}
+
+// ---------- Library ----------
+
+let libraryTimer = null;
+function renderLibrarySoon() {
+    clearTimeout(libraryTimer);
+    libraryTimer = setTimeout(refreshViews, 300);
+}
+
+function refreshViews() {
+    renderLibrary();
+    renderCollection();
+    for (const row of document.querySelectorAll("#results .sp-row[data-key]")) {
+        const entry = library.tracks[row.dataset.key];
+        const dot = row.querySelector(".sp-saved");
+        if (entry && !dot) row.querySelector(".sp-row__artist").prepend(el("span", { class: "sp-saved", title: "Saved on this device" }));
+        if (!entry && dot) dot.remove();
+    }
+    renderQueue();
+}
+
+async function renderStorage() {
+    const songs = Object.values(library.tracks);
+    const ours = songs.reduce((sum, entry) => sum + (entry.size ?? 0), 0);
+    const estimate = await navigator.storage?.estimate?.().catch(() => null);
+    $("storage").textContent = [
+        songs.length ? `${songs.length} song${songs.length === 1 ? "" : "s"} · ${formatSize(ours)}` : "",
+        estimate?.quota ? `browser allows about ${formatSize(estimate.quota)}` : "",
+    ].filter(Boolean).join(" · ");
+}
+
+function renderLibrary() {
+    const entries = Object.values(library.tracks).sort((a, b) => (b.playedAt || b.savedAt) - (a.playedAt || a.savedAt));
+    const tracks = entries.map(entry => entry.track);
+    const context = { name: "On this device", tracks };
+    $("library").replaceChildren(...tracks.map((track, index) => trackRow(track, index, { onPlay: () => playContext(context, index), removable: true })));
+    const collections = Object.values(library.collections).sort((a, b) => b.savedAt - a.savedAt);
+    $("saved-collections").replaceChildren(...collections.map(entry => {
+        const img = el("img", { alt: "", loading: "lazy" });
+        setArt(img, entry.art);
+        const saved = entry.tracks.filter(isSaved).length;
+        return el("button", { class: "sp-card", type: "button", onclick: () => { history.pushState({}, "", `?link=${encodeURIComponent(`https://open.spotify.com/${entry.type}/${entry.id}`)}`); lastQuery = ""; $("results-section").hidden = true; showCollection(entry); } },
+            el("div", { class: "sp-cover" }, img),
+            el("span", { class: "sp-card__name", text: entry.name }),
+            el("span", { class: "sp-card__meta", text: `${saved} of ${entry.tracks.length} saved` }));
+    }));
+    const empty = !entries.length && !collections.length;
+    $("library-empty").hidden = !empty;
+    $("library-empty").textContent = canCache
+        ? "Nothing saved yet. Songs land here after you play them."
+        : "This browser can't save songs on this page (it needs HTTPS), so every play downloads again.";
+    $("clear").hidden = empty;
+    renderStorage();
+}
+
+// ---------- Player ----------
+
+function shuffled(list) {
+    const copy = [...list];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+}
+
+function buildOrder(startIndex) {
+    const all = player.context.tracks.map((_, i) => i);
+    if (!player.shuffle) { player.order = all; player.pos = Math.max(0, startIndex); return; }
+    const rest = shuffled(all.filter(i => i !== startIndex));
+    player.order = startIndex >= 0 ? [startIndex, ...rest] : rest;
+    player.pos = 0;
+}
+
+function playContext(context, index, { shuffle } = {}) {
+    if (shuffle !== undefined) { player.shuffle = shuffle; syncModeButtons(); writePrefs(); }
+    player.context = { name: context.name, tracks: [...context.tracks], key: context.key };
+    buildOrder(shuffle && index < 0 ? -1 : index);
+    if (player.shuffle && index < 0) player.pos = 0;
+    playAt(player.pos);
+}
+
+function playAt(pos, { auto = false } = {}) {
+    const track = player.context.tracks[player.order[pos]];
+    if (!track) return;
+    player.pos = pos;
+    player.fromQueue = false;
+    playTrack(track, { auto });
+}
+
+async function playTrack(track, { auto = false } = {}) {
+    const token = ++player.token;
+    player.current = track;
+    $("bar").hidden = false;
+    $("now-title").textContent = track.title;
+    $("now-artist").textContent = artists(track);
+    setArt($("now-art"), track.art);
+    document.title = `${track.title} · ${artists(track)}`;
+    setLoading(true);
+    setStatus($("bar-status"), "");
+    audio.pause();
+    markCurrent();
+    renderQueue();
+    updateMediaSession(track);
+    try {
+        const blob = await ensureAudio(track, (text, fraction) => {
+            if (token === player.token) setStatus($("bar-status"), text);
+            if (token === player.token) setFill($("seek"), fraction * 100);
+        });
+        if (token !== player.token) return;
+        if (player.sourceUrl) URL.revokeObjectURL(player.sourceUrl);
+        player.sourceUrl = URL.createObjectURL(blob);
+        audio.src = player.sourceUrl;
+        await audio.play().catch(() => {});
+        setLoading(false);
+        const entry = library.tracks[track.key];
+        setStatus($("bar-status"), entry ? "" : canCache ? "Couldn't save this one. The browser may be out of space." : "");
+        if (entry) { entry.playedAt = Date.now(); saveLibrarySoon(); renderLibrarySoon(); }
+        prefetchNext();
+    } catch (error) {
+        if (token !== player.token) return;
+        setLoading(false);
+        setStatus($("bar-status"), error.message, "error");
+        // Keep a playlist going when one song can't be found.
+        if (auto || player.context.tracks.length > 1) setTimeout(() => { if (token === player.token) next({ auto: true, skipping: true }); }, 1800);
+    }
+}
+
+function upcoming() {
+    if (player.upNext.length) return player.upNext[0];
+    if (player.pos + 1 < player.order.length) return player.context.tracks[player.order[player.pos + 1]];
+    if (player.repeat === "all") return player.context.tracks[player.order[0]];
+    return null;
+}
+
+// Ask the server to start on the next song so it's ready by the time this one ends.
+async function prefetchNext() {
+    const track = upcoming();
+    if (!track || isSaved(track) || inFlight.has(track.key)) return;
+    const body = track.videoId ? { videoId: track.videoId } : { spotifyId: track.spotifyId };
+    fetch("/api/spotify/prepare", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+}
+
+function next({ auto = false, skipping = false } = {}) {
+    if (auto && !skipping && player.repeat === "one" && player.current) {
+        audio.currentTime = 0;
+        audio.play().catch(() => {});
+        return;
+    }
+    if (player.upNext.length) {
+        player.fromQueue = true;
+        playTrack(player.upNext.shift(), { auto });
+        return;
+    }
+    if (player.pos + 1 < player.order.length) return playAt(player.pos + 1, { auto });
+    if (player.repeat !== "off" && player.order.length) {
+        if (player.shuffle) buildOrder(-1);
+        return playAt(0, { auto });
+    }
+    if (auto) { audio.pause(); audio.currentTime = 0; setPlaying(false); }
+}
+
+function prev() {
+    if (audio.currentTime > 3 || player.pos <= 0 && !player.fromQueue) {
+        audio.currentTime = 0;
+        return;
+    }
+    playAt(player.fromQueue ? player.pos : player.pos - 1);
+}
+
+function addToQueue(track) {
+    player.upNext.push(track);
+    if (!player.current) {
+        player.context = { name: "Queue", tracks: [] };
+        player.order = [];
+        player.pos = -1;
+        next();
+    } else {
+        setStatus($("bar-status"), `Added "${track.title}" to the queue.`);
+        renderQueue();
+        if (player.upNext.length === 1) prefetchNext();
+    }
+}
+
+function togglePlay() {
+    if (!player.current) return;
+    if (audio.paused) audio.play().catch(() => {});
+    else audio.pause();
+}
+
+function setLoading(loading) {
+    $("icon-load").hidden = !loading;
+    if (loading) { $("icon-play").hidden = true; $("icon-pause").hidden = true; }
+    else setPlaying(!audio.paused);
+}
+
+function setPlaying(playing) {
+    if (!$("icon-load").hidden) return;
+    $("icon-play").hidden = playing;
+    $("icon-pause").hidden = !playing;
+    $("play").setAttribute("aria-label", playing ? "Pause" : "Play");
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+}
+
+function setFill(input, percent) {
+    input.style.setProperty("--fill", `${Math.max(0, Math.min(100, percent))}%`);
+}
+
+function syncModeButtons() {
+    $("shuffle").setAttribute("aria-pressed", String(player.shuffle));
+    $("repeat").dataset.mode = player.repeat;
+    $("repeat").setAttribute("aria-label", `Repeat: ${player.repeat}`);
+}
+
+function updateMediaSession(track) {
+    if (!("mediaSession" in navigator)) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title, artist: artists(track), album: track.album ?? player.context.name ?? "",
+        artwork: track.art ? [{ src: new URL(track.art, location.href).href, sizes: "300x300" }] : [],
+    });
+}
+
+function renderQueue() {
+    if ($("queue-panel").hidden) return;
+    const rows = [];
+    if (player.current) {
+        rows.push(el("h3", { class: "sp-section-title", text: "Now playing" }), queueRow(player.current, null));
+    }
+    if (player.upNext.length) {
+        rows.push(el("h3", { class: "sp-section-title", text: "Next in queue" }));
+        player.upNext.forEach((track, i) => rows.push(queueRow(track, () => { player.upNext.splice(i, 1); renderQueue(); }, () => {
+            player.upNext.splice(i, 1);
+            player.fromQueue = true;
+            playTrack(track);
+        })));
+    }
+    const later = player.order.slice(player.pos + 1, player.pos + 51);
+    if (later.length) {
+        rows.push(el("h3", { class: "sp-section-title", text: `Next from ${player.context.name}` }));
+        later.forEach((index, offset) => rows.push(queueRow(player.context.tracks[index], null, () => playAt(player.pos + 1 + offset))));
+    }
+    if (!rows.length) rows.push(el("p", { class: "sp-muted", text: "Nothing queued. Use + on a song to add it." }));
+    $("queue-list").replaceChildren(...rows);
+}
+
+function queueRow(track, onRemove, onPlay) {
+    const img = el("img", { alt: "", loading: "lazy" });
+    setArt(img, track.art);
+    return el("div", { class: "sp-row", "data-key": track.key, "aria-current": track === player.current ? "true" : undefined },
+        el("div", { class: "sp-cover" }, img),
+        el("button", { class: "sp-row__main", type: "button", onclick: onPlay ?? (() => {}), "aria-label": `Play ${track.title}` },
+            el("span", { class: "sp-row__title", text: track.title }),
+            el("span", { class: "sp-row__artist", text: artists(track) })),
+        onRemove ? el("button", { class: "sp-icon sp-icon--sm", type: "button", "aria-label": `Remove ${track.title} from the queue`, onclick: onRemove }, svg(ICON_CLOSE)) : el("span"));
+}
+
+// ---------- Wiring ----------
+
+$("search-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const text = $("search").value.trim();
+    if (!text) return;
+    if (looksLikeLink(text)) openLink(text);
+    else runSearch(text);
+});
+
+$("collection-play").addEventListener("click", () => shownCollection?.tracks.length && playContext({ name: shownCollection.name, tracks: shownCollection.tracks, key: collectionKey(shownCollection) }, 0, { shuffle: false }));
+$("collection-shuffle").addEventListener("click", () => shownCollection?.tracks.length && playContext({ name: shownCollection.name, tracks: shownCollection.tracks, key: collectionKey(shownCollection) }, -1, { shuffle: true }));
+$("collection-save").addEventListener("click", () => shownCollection && saveCollection(shownCollection));
+$("collection-remove").addEventListener("click", () => shownCollection && removeCollection(shownCollection));
+
+$("clear").addEventListener("click", async () => {
+    if (!confirm("Remove every saved song and playlist from this device?")) return;
+    if (offlineJob) offlineJob.stop = true;
+    await caches.delete(CACHE_NAME);
+    library = { tracks: {}, collections: {} };
+    artMemo.forEach(url => url && URL.revokeObjectURL(url));
+    artMemo.clear();
+    refreshViews();
+});
+
+$("play").addEventListener("click", togglePlay);
+$("next").addEventListener("click", () => next());
+$("prev").addEventListener("click", prev);
+$("shuffle").addEventListener("click", () => {
+    player.shuffle = !player.shuffle;
+    if (player.context.tracks.length) buildOrder(player.fromQueue ? -1 : player.order[player.pos]);
+    syncModeButtons();
+    writePrefs();
+    renderQueue();
+});
+$("repeat").addEventListener("click", () => {
+    player.repeat = { off: "all", all: "one", one: "off" }[player.repeat];
+    syncModeButtons();
+    writePrefs();
+});
+$("queue-toggle").addEventListener("click", () => {
+    $("queue-panel").hidden = !$("queue-panel").hidden;
+    $("queue-toggle").setAttribute("aria-pressed", String(!$("queue-panel").hidden));
+    renderQueue();
+});
+$("queue-close").addEventListener("click", () => {
+    $("queue-panel").hidden = true;
+    $("queue-toggle").setAttribute("aria-pressed", "false");
+});
+$("queue-clear").addEventListener("click", () => { player.upNext = []; renderQueue(); });
+
+$("seek").addEventListener("input", () => {
+    player.seeking = true;
+    setFill($("seek"), $("seek").value / 10);
+    if (audio.duration) $("time-now").textContent = formatTime((audio.duration * $("seek").value) / 1000);
+});
+$("seek").addEventListener("change", () => {
+    if (audio.duration) audio.currentTime = (audio.duration * $("seek").value) / 1000;
+    player.seeking = false;
+});
+$("volume").addEventListener("input", () => {
+    audio.volume = Number($("volume").value);
+    setFill($("volume"), audio.volume * 100);
+    writePrefs();
+});
+
+audio.addEventListener("play", () => setPlaying(true));
+audio.addEventListener("pause", () => setPlaying(false));
+audio.addEventListener("ended", () => next({ auto: true }));
+audio.addEventListener("timeupdate", () => {
+    if (player.seeking || !audio.duration) return;
+    $("seek").value = String(Math.round((audio.currentTime / audio.duration) * 1000));
+    setFill($("seek"), (audio.currentTime / audio.duration) * 100);
+    $("time-now").textContent = formatTime(audio.currentTime);
+    if ("mediaSession" in navigator && navigator.mediaSession.setPositionState) {
+        try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: audio.currentTime, playbackRate: audio.playbackRate }); } catch { /* not ready */ }
+    }
+});
+audio.addEventListener("loadedmetadata", () => { $("time-total").textContent = formatTime(audio.duration); });
+audio.addEventListener("emptied", () => { $("time-now").textContent = "0:00"; $("time-total").textContent = formatTime(player.current?.duration); });
+
+if ("mediaSession" in navigator) {
+    const handlers = {
+        play: () => audio.play().catch(() => {}),
+        pause: () => audio.pause(),
+        previoustrack: prev,
+        nexttrack: () => next(),
+        seekto: details => { audio.currentTime = details.seekTime; },
+    };
+    for (const [action, handler] of Object.entries(handlers)) {
+        try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* unsupported action */ }
+    }
+}
+
+document.addEventListener("keydown", event => {
+    if (event.code !== "Space" || event.target.closest("input, textarea, select, button")) return;
+    if (!player.current) return;
+    event.preventDefault();
+    togglePlay();
+});
+
+window.addEventListener("pagehide", () => { if (saveTimer) saveLibrary(); });
+
+function routeFromUrl() {
+    const params = new URLSearchParams(location.search);
+    const query = params.get("q");
+    const link = params.get("link");
+    if (link && link !== lastQuery) openLink(link, { push: false });
+    else if (query && query !== lastQuery) runSearch(query, { push: false });
+    else if (!link && !query) {
+        lastQuery = "";
+        $("results-section").hidden = true;
+        $("collection").hidden = true;
+        shownCollection = null;
+        $("search").value = "";
+    }
+}
+window.addEventListener("popstate", routeFromUrl);
+
+async function start() {
+    let signedIn = true;
+    try {
+        const res = await fetch("/api/spotify/me", { credentials: "same-origin" });
+        signedIn = res.status !== 401;
+    } catch { /* offline: saved songs still play */ }
+    if (!signedIn) {
+        $("gate").hidden = false;
+        return;
+    }
+    $("app").hidden = false;
+    const prefs = readPrefs();
+    player.shuffle = Boolean(prefs.shuffle);
+    player.repeat = ["off", "all", "one"].includes(prefs.repeat) ? prefs.repeat : "off";
+    audio.volume = typeof prefs.volume === "number" ? Math.min(1, Math.max(0, prefs.volume)) : 1;
+    $("volume").value = String(audio.volume);
+    setFill($("volume"), audio.volume * 100);
+    syncModeButtons();
+    await loadLibrary();
+    renderLibrary();
+    routeFromUrl();
+}
+
+start();
