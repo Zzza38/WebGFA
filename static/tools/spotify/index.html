@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="./style.css">
+  <title>Spotify · WebGFA</title>
+</head>
+
+<body>
+  <script src="/assets/js/site.js"></script>
+
+  <header class="wg-masthead">
+    <div class="wg-shell wg-masthead__inner">
+      <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+      <nav class="wg-nav" aria-label="Site">
+        <a href="/">Catalog</a>
+        <a href="/settings/">Settings</a>
+        <a href="/login/">Login</a>
+        <a href="/account/">Account</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wg-shell wg-page sp-page" id="sp">
+    <div class="wg-heading wg-rise">
+      <h1 class="wg-title">Spotify</h1>
+      <p>Search for a song, or paste a Spotify track, album, playlist, or artist link. Audio comes from the matching
+        song on YouTube Music, and every song you play stays saved on this device.</p>
+    </div>
+
+    <section class="wg-panel sp-gate wg-rise" id="gate" hidden>
+      <h2>Log in to listen</h2>
+      <p>Music is only for people with a WebGFA account.</p>
+      <a class="wg-btn" href="/login/">Log in</a>
+    </section>
+
+    <div id="app" hidden>
+      <form class="sp-search wg-rise" style="--i: 1" id="search-form" role="search">
+        <input id="search" class="wg-input" type="search" placeholder="Search songs or paste a Spotify link"
+          aria-label="Search songs or paste a Spotify link" autocomplete="off" maxlength="500">
+        <button class="wg-btn" type="submit">Search</button>
+      </form>
+
+      <p class="sp-status" id="status" role="status"></p>
+
+      <section class="sp-collection" id="collection" hidden aria-labelledby="collection-name">
+        <div class="sp-collection__head">
+          <div class="sp-cover sp-cover--big"><img id="collection-art" alt=""></div>
+          <div class="sp-collection__info">
+            <p class="sp-kicker" id="collection-type"></p>
+            <h2 id="collection-name"></h2>
+            <p class="sp-muted" id="collection-meta"></p>
+            <div class="sp-actions">
+              <button class="wg-btn" id="collection-play" type="button">Play</button>
+              <button class="wg-btn wg-btn--ghost" id="collection-shuffle" type="button">Shuffle</button>
+              <button class="wg-btn wg-btn--ghost" id="collection-save" type="button">Save for offline</button>
+              <button class="wg-btn wg-btn--ghost" id="collection-remove" type="button" hidden>Remove download</button>
+            </div>
+            <p class="sp-muted" id="collection-progress" role="status"></p>
+          </div>
+        </div>
+        <ol class="sp-tracks" id="collection-tracks"></ol>
+      </section>
+
+      <section id="results-section" hidden aria-labelledby="results-title">
+        <div class="sp-section-head">
+          <h2 class="sp-section-title" id="results-title">Songs</h2>
+          <p class="sp-muted" id="results-source"></p>
+        </div>
+        <ol class="sp-tracks" id="results"></ol>
+      </section>
+
+      <section id="library-section" aria-labelledby="library-title">
+        <div class="sp-section-head">
+          <h2 class="sp-section-title" id="library-title">On this device</h2>
+          <p class="sp-muted" id="storage"></p>
+          <button class="wg-btn wg-btn--ghost wg-btn--sm" id="clear" type="button" hidden>Remove all</button>
+        </div>
+        <div class="sp-shelf" id="saved-collections"></div>
+        <ol class="sp-tracks" id="library"></ol>
+        <p class="sp-muted" id="library-empty">Nothing saved yet. Songs land here after you play them.</p>
+      </section>
+    </div>
+  </main>
+
+  <aside class="sp-queue" id="queue-panel" hidden aria-labelledby="queue-title">
+    <div class="sp-queue__head">
+      <h2 class="sp-section-title" id="queue-title">Queue</h2>
+      <button class="wg-btn wg-btn--ghost wg-btn--sm" id="queue-clear" type="button">Clear</button>
+      <button class="sp-icon" id="queue-close" type="button" aria-label="Close queue">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="sp-queue__body" id="queue-list"></div>
+  </aside>
+
+  <div class="sp-bar" id="bar" hidden>
+    <div class="sp-bar__now">
+      <div class="sp-cover"><img id="now-art" alt=""></div>
+      <div class="sp-bar__text">
+        <p class="sp-bar__title" id="now-title"></p>
+        <p class="sp-bar__artist" id="now-artist"></p>
+      </div>
+    </div>
+    <div class="sp-bar__center">
+      <div class="sp-controls">
+        <button class="sp-icon" id="shuffle" type="button" aria-label="Shuffle" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3.5c3 0 4.5 10 8 10H21M3 17h3.5c1.5 0 2.5-2 3.3-4.2M14.5 7H21M18 4l3 3-3 3M18 14l3 3-3 3"/></svg>
+        </button>
+        <button class="sp-icon" id="prev" type="button" aria-label="Previous">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5L9 12l10 7z" class="fill"/></svg>
+        </button>
+        <button class="sp-icon sp-icon--play" id="play" type="button" aria-label="Play">
+          <svg viewBox="0 0 24 24" aria-hidden="true" id="icon-play"><path d="M8 5l11 7-11 7z" class="fill"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true" id="icon-pause" hidden><path d="M8 5v14M16 5v14" class="thick"/></svg>
+          <span class="sp-spinner" id="icon-load" hidden></span>
+        </button>
+        <button class="sp-icon" id="next" type="button" aria-label="Next">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l10 7-10 7z" class="fill"/></svg>
+        </button>
+        <button class="sp-icon" id="repeat" type="button" aria-label="Repeat: off" data-mode="off">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11V9a3 3 0 013-3h12l-3-3M20 13v2a3 3 0 01-3 3H5l3 3"/></svg>
+          <span class="sp-one" aria-hidden="true">1</span>
+        </button>
+      </div>
+      <div class="sp-seek">
+        <span id="time-now">0:00</span>
+        <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Seek">
+        <span id="time-total">0:00</span>
+      </div>
+      <p class="sp-bar__status" id="bar-status" role="status"></p>
+    </div>
+    <div class="sp-bar__side">
+      <input type="range" id="volume" min="0" max="1" step="0.01" value="1" aria-label="Volume">
+      <button class="sp-icon" id="queue-toggle" type="button" aria-label="Queue" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h12M4 12h12M4 18h8M18 15v6l4-3z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <audio id="audio" preload="auto"></audio>
+  <script src="main.js" type="module"></script>
+</body>
+</html>

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const dbPath = path.resolve(__dirname, '../data/webgfa.db');
+// WEBGFA_DB points a test server at a scratch database so it never touches real accounts.
+const dbPath = process.env.WEBGFA_DB ? path.resolve(process.env.WEBGFA_DB) : path.resolve(__dirname, '../data/webgfa.db');
 const db = new Database(dbPath);
 
 // Enable foreign keys and WAL mode for better concurrent access

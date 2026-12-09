@@ -26,6 +26,9 @@ packages/*
 !packages/build.js
 /.webgfa-chat/
 /.game-downloads/
+/.youtube/
+/.spotify/
+/.tiktok/
 /data/chat/
 
 # Ignore scraped sites

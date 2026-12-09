@@ -36,6 +36,9 @@ import { shieldGamePage } from "./ad-shield.js";
 import { registerSelfplay } from "./selfplay.js";
 import { registerRobloxWebPlay } from "./roblox.js";
 import { registerLauncher } from "./launcher.js";
+import { registerYouTube } from "./youtube.js";
+import { registerTikTok } from "./tiktok.js";
+import { registerSpotify } from "./spotify.js";
 
 // Dotenv
 import { config } from "dotenv";
@@ -285,6 +288,9 @@ registerKrillion(fastify);
 // Proxies the Rookery self-play backend (engine files + session/upload API) for the background self-play.
 registerSelfplay(fastify);
 registerRobloxWebPlay(fastify);
+registerYouTube(fastify, path.resolve(__dirname, ".."));
+registerTikTok(fastify, path.resolve(__dirname, ".."));
+registerSpotify(fastify, path.resolve(__dirname, ".."));
 registerWebSsh(fastify, Number(webgfaConfig.ports.webssh) || 2222);
 
 // Post Requests

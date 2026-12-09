@@ -679,6 +679,9 @@
     "tools": {
         "Cloaker": "/settings/#about-blank",
         "Soundboard": "/tools/soundboard",
+        "YouTube": "/tools/youtube/",
+        "TikTok": "/tools/tiktok/",
+        "Spotify": "/tools/spotify/",
         "Messaging": "/tools/messages/",
         "Save Data Manager": "/tools/fileSave",
         "Admin Panel": "/admin/",

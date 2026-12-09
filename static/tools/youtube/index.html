@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="./style.css">
+  <title>YouTube · WebGFA</title>
+</head>
+
+<body>
+  <script src="/assets/js/site.js"></script>
+
+  <header class="wg-masthead">
+    <div class="wg-shell wg-masthead__inner">
+      <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+      <nav class="wg-nav" aria-label="Site">
+        <a href="/">Catalog</a>
+        <a href="/settings/">Settings</a>
+        <a href="/login/">Login</a>
+        <a href="/account/">Account</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wg-shell wg-page" id="yt">
+    <div class="wg-heading wg-rise">
+      <h1 class="wg-title">YouTube</h1>
+      <p>Search, or paste a YouTube link. Every video you watch stays saved on this device, so watching it again is instant and works offline.</p>
+    </div>
+
+    <section class="wg-panel yt-gate wg-rise" id="gate" hidden>
+      <h2>Log in to watch</h2>
+      <p>YouTube is only for people with a WebGFA account.</p>
+      <a class="wg-btn" href="/login/">Log in</a>
+    </section>
+
+    <div id="app" hidden>
+      <form class="yt-search wg-rise" style="--i: 1" id="search-form" role="search">
+        <input id="search" class="wg-input" type="search" placeholder="Search YouTube or paste a link" aria-label="Search YouTube or paste a link" autocomplete="off" maxlength="200">
+        <button class="wg-btn" type="submit">Search</button>
+      </form>
+
+      <section class="yt-watch" id="watch" hidden aria-label="Now playing">
+        <div class="yt-stage">
+          <video id="player" controls playsinline preload="auto"></video>
+          <div class="yt-loading" id="loading" hidden>
+            <p id="loading-label">Getting the video…</p>
+            <div class="yt-meter" role="progressbar" aria-labelledby="loading-label" aria-valuemin="0" aria-valuemax="100"><span id="loading-bar"></span></div>
+            <p class="yt-muted" id="loading-detail"></p>
+          </div>
+        </div>
+        <div class="yt-about">
+          <div class="yt-about__main">
+            <h2 id="video-title"></h2>
+            <p class="yt-muted" id="video-meta"></p>
+          </div>
+          <div class="yt-about__actions">
+            <label class="yt-quality">
+              <span>Quality</span>
+              <select id="quality" class="wg-input" aria-label="Quality"></select>
+            </label>
+            <button class="wg-btn wg-btn--ghost wg-btn--sm" id="remove" type="button" hidden>Remove from device</button>
+          </div>
+        </div>
+        <p class="yt-status" id="video-status" role="status"></p>
+        <details class="yt-description" id="description-box" hidden>
+          <summary>Description</summary>
+          <p id="description"></p>
+        </details>
+      </section>
+
+      <p class="yt-status" id="status" role="status"></p>
+
+      <section id="results-section" hidden aria-labelledby="results-title">
+        <h2 class="yt-section-title" id="results-title">Results</h2>
+        <div class="yt-grid" id="results"></div>
+      </section>
+
+      <section id="library-section" aria-labelledby="library-title">
+        <div class="yt-section-head">
+          <h2 class="yt-section-title" id="library-title">On this device</h2>
+          <p class="yt-muted" id="storage"></p>
+          <button class="wg-btn wg-btn--ghost wg-btn--sm" id="clear" type="button" hidden>Remove all</button>
+        </div>
+        <div class="yt-grid" id="library"></div>
+        <p class="yt-muted" id="library-empty">Nothing saved yet. Videos land here after you watch them.</p>
+      </section>
+    </div>
+  </main>
+  <script src="main.js" type="module"></script>
+</body>
+</html>
