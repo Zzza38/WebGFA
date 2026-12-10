@@ -12,8 +12,9 @@ import { cleanData, isGameCookie, isGameDatabase, isGameStorageKey } from "./sav
 const home = new URL("/", import.meta.url);
 const tag = document.querySelector("script[data-save-game]");
 const myGame = tag ? decodeURIComponent(tag.dataset.saveGame) : null;
-const frame = document.getElementById("webgfa-page");
-const isWrapper = Boolean(frame) && (location.href === "about:blank" || location.pathname === "/toolbar.html");
+// The wrappers add their page frame a moment after load, so look it up each time instead of once.
+const pageFrame = () => document.getElementById("webgfa-page");
+const isWrapper = location.href === "about:blank" || location.pathname === "/toolbar.html";
 const isManager = Boolean(document.getElementById("save-manager"));
 const ACTIVE_KEY = "webgfa.saves.active";
 const STATE_KEY = "webgfa.saves";
@@ -26,7 +27,7 @@ const DB_MAX_COALESCE_MS = 250;
 
 function frameGame() {
     try {
-        const frameTag = frame?.contentDocument?.querySelector("script[data-save-game]");
+        const frameTag = pageFrame()?.contentDocument?.querySelector("script[data-save-game]");
         return frameTag ? decodeURIComponent(frameTag.dataset.saveGame) : null;
     } catch {
         return null;
@@ -1105,7 +1106,7 @@ function start() {
         const capturedSeq = engine.readState().writeSeq ?? 0;
         let game = null;
         try {
-            const wrapped = isWrapper && frame?.contentDocument?.location.href === event.url ? frameGame() : null;
+            const wrapped = isWrapper && pageFrame()?.contentDocument?.location.href === event.url ? frameGame() : null;
             game = wrapped ?? await engine.gameForUrl(event.url);
         } catch { /* unknown page */ }
         if (game) {

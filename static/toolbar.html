@@ -9,7 +9,31 @@
 </head>
 <body>
   <script src="/assets/js/site.js"></script>
-  <iframe id="webgfa-page" name="webgfa-page" src="/" title="WebGFA page" allowfullscreen></iframe>
-  <script type="module" src="/assets/js/about-blank-navigation.js"></script>
+  <script>
+    // The page frame isn't in the HTML. It's added once the document is idle plus one animation frame,
+    // and the toolbar (which looks for the frame) starts right after it.
+    (() => {
+      const navSrc = document.querySelector('meta[name="webgfa-cloak-assets"]')?.dataset.nav || "/assets/js/about-blank-navigation.js";
+      const whenIdle = callback => "requestIdleCallback" in window
+        ? requestIdleCallback(callback, { timeout: 1000 })
+        : setTimeout(callback, 50);
+      const addFrame = () => {
+        const frame = document.createElement("iframe");
+        frame.id = "webgfa-page";
+        frame.name = "webgfa-page";
+        frame.title = "WebGFA page";
+        frame.allowFullscreen = true;
+        frame.src = "/";
+        document.body.append(frame);
+        const nav = document.createElement("script");
+        nav.type = "module";
+        nav.src = navSrc;
+        document.body.append(nav);
+      };
+      const start = () => whenIdle(() => requestAnimationFrame(addFrame));
+      if (document.readyState === "complete") start();
+      else addEventListener("load", start, { once: true });
+    })();
+  </script>
 </body>
 </html>
