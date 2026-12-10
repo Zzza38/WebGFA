@@ -10,6 +10,13 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 // Headers that would force a CORS preflight on every request without changing the answer.
 const DROPPED = new Set(["upgrade-insecure-requests", "service-worker", "cache-control", "pragma"]);
 
+// The Spotify web player (static/tools/spotify-web/) registers this same file a second time, with scope
+// /scramjet/ and ?scramjet=1&site=<site origin>. A worker script has to come from this origin and the bucket
+// only serves index.html and this file, so in that mode this file loads Scramjet's worker from the site and
+// leaves every request to it.
+const SCRAMJET = own.searchParams.has("scramjet");
+if (SCRAMJET) importScripts(UPSTREAM + "/scramjet/sw.js");
+
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 
@@ -33,6 +40,7 @@ async function fromKrillion(clientId) {
 }
 
 self.addEventListener("fetch", event => {
+  if (SCRAMJET) return;
   const url = new URL(event.request.url);
   const sameOrigin = url.origin === location.origin;
   if (sameOrigin && bypass.has(url.pathname)) return;
