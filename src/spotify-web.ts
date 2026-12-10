@@ -25,6 +25,7 @@ import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
 import { libcurlPath } from "@mercuryworkshop/libcurl-transport";
 import { users } from "./database.js";
+import { LAUNCHER_ORIGIN } from "./launcher.js";
 
 const WISP_PATH = "/wisp/";
 const LIB_PREFIX = "/tools/spotify-web/lib/";
@@ -163,11 +164,14 @@ function signedInUsername(session: string | undefined): string | undefined {
   return user && user.username !== "guest" ? user.username : undefined;
 }
 
-// Websocket requests from other sites carry our cookies too, so only accept ones the site itself opened.
-function sameOrigin(req: IncomingMessage): boolean {
+// Websocket requests from other sites carry our cookies too, so only accept ones the site itself opened, or the
+// S3 launcher (src/launcher.ts), whose pages are served on the bucket's origin and connect here directly because
+// S3 has no websockets. Its uid cookie is SameSite=None and Partitioned, so it does arrive on that request.
+function allowedOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   const host = req.headers.host;
   if (!origin || !host) return false;
+  if (origin === LAUNCHER_ORIGIN) return true;
   try { return new URL(origin).host === host; } catch { return false; }
 }
 
@@ -183,7 +187,7 @@ function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   const session = sessionFromCookie(req.headers.cookie);
   const user = signedInUsername(session);
   if (!user || !session) return refuse(socket, "401 Unauthorized");
-  if (!sameOrigin(req)) return refuse(socket, "403 Forbidden");
+  if (!allowedOrigin(req)) return refuse(socket, "403 Forbidden");
   let mine = 0;
   for (const connection of connections) if (connection.user === user) mine++;
   if (mine >= MAX_CONNECTIONS_PER_USER || connections.size >= MAX_CONNECTIONS_TOTAL) return refuse(socket, "429 Too Many Requests");
@@ -225,8 +229,13 @@ export function registerSpotifyWeb(app: FastifyInstance) {
     if (!fs.existsSync(file)) console.warn(`[spotify-web] missing ${file}; run pnpm install`);
   }
 
-  app.get("/api/spotify-web/me", async (req, reply) => reply.header("Cache-Control", "private, no-store")
-    .send({ user: signedInUsername(sessionFromCookie(req.headers.cookie)) ?? null }));
+  // Under the S3 launcher the page runs on the bucket's origin, so it also needs the site's own origin to reach
+  // /wisp/. Only launcher requests get it; the launcher is HTTPS-only, so the site is reached over HTTPS too.
+  app.get("/api/spotify-web/me", async (req, reply) => {
+    const user = signedInUsername(sessionFromCookie(req.headers.cookie)) ?? null;
+    const site = req.headers.origin === LAUNCHER_ORIGIN && req.headers.host ? `https://${req.headers.host}` : undefined;
+    return reply.header("Cache-Control", "private, no-store").header("Vary", "Origin").send({ user, site });
+  });
 
   app.addHook("onRequest", async (req, reply) => {
     const url = req.url.split("?")[0];

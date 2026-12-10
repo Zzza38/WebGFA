@@ -47,6 +47,11 @@
         });
     }
 
+    // The site's own origin, from the server. It differs from this page's origin under the S3 launcher, where
+    // pages come from the site through the launcher's worker but websockets can't: Wisp then connects to the
+    // site directly, and the Scramjet worker is told where the site is (see static/scramjet/sw.js).
+    let site = location.origin;
+
     let starting = null;
     async function start() {
         status("Starting Spotify…");
@@ -59,10 +64,13 @@
         });
         await scramjet.init();
 
-        const registration = await navigator.serviceWorker.register("/scramjet/sw.js", { scope: "/scramjet/" });
+        const onLauncher = site !== location.origin;
+        // On the launcher, the bucket's own sw.js loads Scramjet's worker from the site (see s3/sw.js).
+        const script = onLauncher ? "/sw.js?" + new URLSearchParams({ scramjet: "1", site }) : "/scramjet/sw.js";
+        const registration = await navigator.serviceWorker.register(script, { scope: "/scramjet/" });
         await waitForActive(registration);
 
-        const wisp = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/";
+        const wisp = site.replace(/^http/, "ws") + "/wisp/";
         const connection = new BareMux.BareMuxConnection(LIB + "/baremux/worker.js");
         await connection.setTransport(LIB + "/libcurl/index.mjs", [{ websocket: wisp }]);
 
@@ -111,7 +119,9 @@
         let user = null;
         try {
             const res = await fetch("/api/spotify-web/me", { credentials: "same-origin" });
-            user = res.ok ? (await res.json()).user : null;
+            const me = res.ok ? await res.json() : {};
+            user = me.user ?? null;
+            if (typeof me.site === "string" && /^https?:\/\/[^/]+$/.test(me.site)) site = me.site;
         } catch { /* offline */ }
         if (!user) { $("gate").hidden = false; return; }
 

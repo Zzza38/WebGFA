@@ -1,12 +1,53 @@
 // Scramjet's service worker for the Spotify web player (/tools/spotify-web/). Registered with scope /scramjet/,
 // so it only sees proxied pages under /scramjet/go/ and never the rest of the site.
-importScripts("/tools/spotify-web/lib/scramjet.all.js");
+//
+// It also runs on the S3 launcher's origin (s3/index.html), where every path is the bucket's and the launcher's
+// own worker fetches pages from the site. A worker script always comes from the network, never through another
+// worker, and the bucket only serves index.html and sw.js, so there the setup page registers the launcher's
+// /sw.js?scramjet=1&site=<site origin> with scope /scramjet/, and that file imports this one from the site.
+// Then three things differ:
+//  - Scripts this worker imports come from the site too.
+//  - This worker's own fetches also skip the launcher's worker, so the files under LIB are fetched from the site.
+//  - S3 has no websockets, so Wisp connects to the site directly.
+const LIB = "/tools/spotify-web/lib/";
+const params = new URL(self.location.href).searchParams;
+const SITE = (() => {
+  try {
+    const url = new URL(params.get("site") || "");
+    return /^https?:$/.test(url.protocol) && url.origin !== self.location.origin ? url.origin : null;
+  } catch { return null; }
+})();
+
+if (SITE) {
+  const nativeFetch = self.fetch.bind(self);
+  const fromSite = async (url, request) => {
+    const response = await nativeFetch(SITE + url.pathname + url.search, {
+      mode: "cors", credentials: "omit", signal: request?.signal,
+      headers: request?.headers.get("range") ? { range: request.headers.get("range") } : {},
+    });
+    const headers = new Headers(response.headers);
+    // fetch() already decoded the body, so the encoded length would be wrong.
+    if (headers.has("content-encoding")) { headers.delete("content-encoding"); headers.delete("content-length"); }
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  };
+  // Scramjet fetches its wasm with the global fetch(), so wrapping it covers that too.
+  self.fetch = (input, init) => {
+    const request = input instanceof Request ? input : null;
+    const url = new URL(request ? request.url : String(input), self.location.href);
+    const method = (init?.method || request?.method || "GET").toUpperCase();
+    if (url.origin === self.location.origin && url.pathname.startsWith(LIB) && method === "GET") return fromSite(url, request);
+    return nativeFetch(input, init);
+  };
+  importScripts(SITE + LIB + "scramjet.all.js");
+} else {
+  importScripts(LIB + "scramjet.all.js");
+}
 
 const { ScramjetServiceWorker } = $scramjetLoadWorker();
 const scramjet = new ScramjetServiceWorker();
 const PROXY_PREFIX = "/scramjet/go/";
-const TRANSPORT = "/tools/spotify-web/lib/libcurl/index.mjs";
-const WISP = self.location.origin.replace(/^http/, "ws") + "/wisp/";
+const TRANSPORT = LIB + "libcurl/index.mjs";
+const WISP = (SITE ?? self.location.origin).replace(/^http/, "ws") + "/wisp/";
 // The same message BareMuxConnection.setTransport() sends.
 const SET_TRANSPORT = {
   type: "set",
