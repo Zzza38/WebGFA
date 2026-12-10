@@ -521,8 +521,7 @@ async function handleStatistics(
     UID: sessionID,
     Date: humanReadableDate,
   };
-  const csvFilePath = path.resolve(__dirname, "../logs/webgfa.csv");
-  oldTable = await updateTable(body, csvFilePath, oldTable);
+  await appendCsvRow(body, path.resolve(__dirname, "../logs/webgfa.csv"));
 }
 
 async function startServer() {
@@ -786,54 +785,38 @@ interface CSVRow {
   [key: string]: string | number | Date;
 }
 
-let oldTable: string[][] = [];
+const CSV_COLUMNS = ["Path", "Username", "UID", "Date"];
+// The file only ever grows: each row is appended. Rewriting it from an in-memory copy meant every
+// restart (and every other process) wiped the rows it hadn't seen.
+let csvChecked = false;
 
-async function updateTable(
-  jsonObject: CSVRow,
-  filePath: string,
-  oldTable: string[][] = [],
-): Promise<string[][]> {
-  let table = oldTable || [];
-  let headers = table.length > 0 ? table[0] : [];
-
-  // Check for new keys
-  const newKeys = Object.keys(jsonObject).filter(
-    (key) => !headers.includes(key),
-  );
-  if (newKeys.length > 0) {
-    headers.push(...newKeys);
-    if (table.length > 0) {
-      table.slice(1).forEach((row) => {
-        newKeys.forEach(() => row.push(""));
-      });
-    }
-    table[0] = headers;
-  }
-
-  // Create new row with CSV escaping
-  const newRow = headers.map((header) => {
-    const value = jsonObject[header] ?? "";
-    return `"${value.toString().replace(/"/g, '""')}"`;
-  });
-
-  table.push(newRow);
-
-  // Write file asynchronously with mutex lock
-  const csvContent = table.map((row) => row.join(",")).join("\n");
-
+async function appendCsvRow(row: CSVRow, filePath: string) {
+  const line = CSV_COLUMNS.map(column => `"${String(row[column] ?? "").replace(/"/g, '""')}"`).join(",") + "\n";
   const currentWrite = csvWriteLock.then(async () => {
-    try {
-      await fs.promises.writeFile(filePath, csvContent, "utf8");
-    } catch (error) {
-      console.error("Error writing CSV file:", error);
-      throw error;
+    if (!csvChecked) {
+      await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+      try {
+        // A new file starts with the header row.
+        await fs.promises.writeFile(filePath, CSV_COLUMNS.join(",") + "\n", { flag: "wx", mode: 0o600 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        // The old writer left no newline after the last row; add one so the next row starts fresh.
+        const handle = await fs.promises.open(filePath, "r");
+        try {
+          const { size } = await handle.stat();
+          const last = Buffer.alloc(1);
+          if (size > 0) await handle.read(last, 0, 1, size - 1);
+          if (size > 0 && last[0] !== 0x0a) await fs.promises.appendFile(filePath, "\n");
+        } finally {
+          await handle.close();
+        }
+      }
+      csvChecked = true;
     }
+    await fs.promises.appendFile(filePath, line, "utf8");
   });
-
-  csvWriteLock = currentWrite.catch(() => {}); // Prevent rejection from blocking queue
-  await currentWrite;
-
-  return table;
+  csvWriteLock = currentWrite.catch(error => console.error("Error writing CSV file:", error));
+  await csvWriteLock;
 }
 
 process.on("SIGINT", async () => {
