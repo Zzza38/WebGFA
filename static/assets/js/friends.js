@@ -55,6 +55,9 @@
     let searchError = "";
     let searchTicket = 0;
     let searchTimer = 0;
+    let people = null; // Everyone in the directory, shown while the search box is empty.
+    let peopleError = "";
+    let peopleTicket = 0;
     let opener = null;
     let lastKey = null; // The last focused drawer button, so focus survives a re-render.
 
@@ -192,6 +195,7 @@
     const friendsSection = h("section", { class: "wgf-section", "aria-labelledby": "wgf-friends-title" });
     const outgoingSection = h("section", { class: "wgf-section", "aria-labelledby": "wgf-outgoing-title" });
     const blockedSection = h("section", { class: "wgf-section" });
+    const peopleSection = h("section", { class: "wgf-section", "aria-labelledby": "wgf-people-title" });
     const searchResults = h("div", { class: "wgf-results" });
     const searchInput = h("input", {
         id: "wgf-search", class: "wgf-input", type: "search", placeholder: "Search by username", maxlength: "80",
@@ -200,6 +204,7 @@
     searchInput.addEventListener("input", () => {
         query = searchInput.value;
         clearTimeout(searchTimer);
+        renderPeople(); // The People list only shows while the box is empty.
         if (!query.trim()) {
             searchTicket += 1;
             results = null;
@@ -213,7 +218,7 @@
         h("h3", { id: "wgf-find-title", class: "wgf-heading", text: "Find people" }),
         h("label", { class: "wgf-sr", for: "wgf-search", text: "Search for people by username" }),
         h("div", { class: "wgf-search" }, icon("search", "wgf-icon wgf-search__icon"), searchInput),
-        h("p", { id: "wgf-search-hint", class: "wgf-hint", text: "Type a name, then send them a friend request." }),
+        h("p", { id: "wgf-search-hint", class: "wgf-hint", text: "Type a name, or pick someone from People on WebGFA below." }),
         searchResults);
 
     const dialog = h("dialog", { class: "wgf wgf-drawer", "aria-labelledby": "wgf-title" },
@@ -222,7 +227,7 @@
                 h("h2", { id: "wgf-title", text: "Friends" }),
                 h("button", { type: "button", class: "wgf-close", "aria-label": "Close friends", title: "Close", onclick: () => close() }, icon("close"))),
             status,
-            h("div", { class: "wgf-drawer__body" }, requestsSection, findSection, friendsSection, outgoingSection, blockedSection)));
+            h("div", { class: "wgf-drawer__body" }, requestsSection, findSection, friendsSection, outgoingSection, peopleSection, blockedSection)));
     dialog.addEventListener("click", event => {
         if (event.target === dialog) close();
     });
@@ -257,6 +262,7 @@
         toasts.replaceChildren(); // The drawer shows the same requests.
         render();
         if (query.trim()) runSearch(); // Friend states in old results may have changed.
+        loadPeople();
         dialog.showModal();
         // Jump to the first request; otherwise the search box, except on touch screens where it would pop the keyboard.
         const firstAction = dialog.querySelector(".wgf-section .wgf-btn--primary");
@@ -299,7 +305,8 @@
         menuFor = null;
         confirmFor = null;
         try {
-            await refresh();
+            // The People list reloads too, so its buttons never offer an action that already happened.
+            await Promise.all([refresh(), loadPeople()]);
         } catch {
             // The list keeps its last state and shows the load error.
         }
@@ -393,7 +400,7 @@
         fill(friendsSection,
             sectionHead("wgf-friends-title", "Your friends", friends.length),
             !data && !loadError ? h("p", { class: "wgf-hint", text: "Loading your friends…" }) : null,
-            data && friends.length === 0 ? h("p", { class: "wgf-empty", text: "No friends yet. Search for someone above and send them a request." }) : null,
+            data && friends.length === 0 ? h("p", { class: "wgf-empty", text: "No friends yet. Pick someone from People on WebGFA below, or search for them above." }) : null,
             friends.length ? h("ul", { class: "wgf-list", "aria-label": "Your friends" }, friends.map(member => row(member, [
                 button("Message", () => openMessages(member), { variant: "soft", key: "message-" + member.id, ariaLabel: `Message ${member.displayName}` }),
             ], { more: { canRemove: true } }))) : null);
@@ -415,8 +422,52 @@
             ])))));
 
         renderSearch();
+        renderPeople();
         updateBadge();
         restoreFocus();
+    }
+
+    // One result row with the button that fits the friendship: used by search and by the People list.
+    function memberResult(member, prefix) {
+        const state = member.friendState;
+        const control = state === "friends"
+            ? button("Message", () => openMessages(member), { variant: "soft", key: prefix + "message-" + member.id, ariaLabel: `Message ${member.displayName}` })
+            : state === "incoming"
+                ? button("Accept", () => actions.accept(member), { variant: "primary", key: prefix + "accept-" + member.id, ariaLabel: `Accept ${member.displayName}'s request` })
+                : state === "requested"
+                    ? button("Cancel request", () => actions.cancel(member), { key: prefix + "cancel-" + member.id, ariaLabel: `Cancel request to ${member.displayName}` })
+                    : button("Add friend", () => actions.add(member), { variant: "primary", key: prefix + "add-" + member.id, ariaLabel: `Add ${member.displayName} as a friend` });
+        const sub = state === "friends" ? "Friend" : state === "incoming" ? "Wants to be friends" : state === "requested" ? "Request sent" : null;
+        return row(member, [control], { sub });
+    }
+
+    // While the search box is empty, list everyone so nobody has to guess names to find people.
+    function renderPeople() {
+        peopleSection.hidden = Boolean(query.trim());
+        if (peopleSection.hidden) return;
+        fill(peopleSection,
+            sectionHead("wgf-people-title", "People on WebGFA", people?.length ?? 0),
+            peopleError ? h("p", { class: "wgf-hint wgf-hint--error", text: peopleError })
+                : !people ? h("p", { class: "wgf-hint", text: "Loading people…" })
+                    : !people.length ? h("p", { class: "wgf-empty", text: "Nobody else has an account yet." })
+                        : h("ul", { class: "wgf-list", "aria-label": "People on WebGFA" }, people.map(member => memberResult(member, "p-"))));
+        restoreFocus();
+    }
+
+    async function loadPeople() {
+        if (!me) return;
+        const ticket = ++peopleTicket;
+        try {
+            const found = await query_("community.members", { query: "" });
+            if (ticket !== peopleTicket) return;
+            people = found?.members ?? [];
+            peopleError = "";
+        } catch (error) {
+            if (ticket !== peopleTicket) return;
+            // Keep the last list if there is one; a refresh failing shouldn't blank it.
+            if (!people) peopleError = error.message;
+        }
+        if (dialog.open) renderPeople();
     }
 
     function renderSearch() {
@@ -436,18 +487,7 @@
             searchResults.replaceChildren(h("p", { class: "wgf-hint", text: "Nobody by that name." }));
             return;
         }
-        searchResults.replaceChildren(h("ul", { class: "wgf-list", "aria-label": "Search results" }, results.slice(0, 25).map(member => {
-            const state = member.friendState;
-            const control = state === "friends"
-                ? button("Message", () => openMessages(member), { variant: "soft", key: "s-message-" + member.id, ariaLabel: `Message ${member.displayName}` })
-                : state === "incoming"
-                    ? button("Accept", () => actions.accept(member), { variant: "primary", key: "s-accept-" + member.id, ariaLabel: `Accept ${member.displayName}'s request` })
-                    : state === "requested"
-                        ? button("Cancel request", () => actions.cancel(member), { key: "s-cancel-" + member.id, ariaLabel: `Cancel request to ${member.displayName}` })
-                        : button("Add friend", () => actions.add(member), { variant: "primary", key: "s-add-" + member.id, ariaLabel: `Add ${member.displayName} as a friend` });
-            const sub = state === "friends" ? "Friend" : state === "incoming" ? "Wants to be friends" : state === "requested" ? "Request sent" : null;
-            return row(member, [control], { sub });
-        })));
+        searchResults.replaceChildren(h("ul", { class: "wgf-list", "aria-label": "Search results" }, results.slice(0, 25).map(member => memberResult(member, "s-"))));
         restoreFocus();
     }
 
@@ -594,6 +634,8 @@
         me = null;
         data = null;
         results = null;
+        people = null;
+        peopleError = "";
         clearTimeout(pollTimer);
         close();
         toasts.replaceChildren();
