@@ -7,7 +7,7 @@ if (typeof Float16Array !== "undefined") viewTypes.set("Float16Array", Float16Ar
 
 function isGameDatabase(name) {
     // UnityCache stores downloaded builds. Unity player saves live in IDBFS.
-    return name !== "UnityCache" && !/^webgfa|^webgpt/i.test(name);
+    return typeof name === "string" && name !== "UnityCache" && !/^webgfa|^webgpt/i.test(name);
 }
 
 function invalidBackup() {
@@ -286,6 +286,20 @@ async function captureDatabase(name) {
         return { name, version: database.version, stores };
     } finally {
         database.close();
+    }
+}
+
+export async function captureGameDatabase(name) {
+    if (typeof name !== "string" || !isGameDatabase(name)) return null;
+    try {
+        if (typeof globalThis.indexedDB?.databases === "function") {
+            const list = await indexedDB.databases();
+            if (!list.some(entry => entry?.name === name)) return null;
+        }
+        return await captureDatabase(name);
+    } catch (error) {
+        console.debug(`WebGFA saves: couldn't read database "${name}"`, error);
+        return null;
     }
 }
 
