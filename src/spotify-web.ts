@@ -1,0 +1,251 @@
+// Spotify's own web player (open.spotify.com) for signed-in users, through Scramjet. The browser does all of
+// the work: Scramjet's service worker rewrites Spotify's pages, and libcurl.js (TLS inside the page) sends the
+// traffic as raw TCP streams over one Wisp websocket. This server only relays those encrypted streams, so it
+// sees hostnames and never request contents, cookies or the user's Spotify login.
+//
+// The Wisp relay is not an open proxy: only signed-in WebGFA users may connect, only to the hosts below, only on
+// port 443, and never to private or loopback addresses. Denied hostnames are logged so the list can be tuned.
+//
+// Served paths:
+//   /wisp/                 websocket upgrade, the Wisp relay
+//   /scramjet/sw.js        service worker (static/scramjet/sw.js), scope /scramjet/ only
+//   /tools/spotify-web/lib/...  Scramjet, bare-mux and libcurl-transport bundles from node_modules. Outside the
+//                         worker's scope on purpose: bare-mux's SharedWorker must not load through that worker.
+//   /scramjet/go/<url>     proxied pages, answered by the service worker; the server only sends a fallback
+//   /tools/spotify-web/    the page that sets this up and shows Spotify in one full-window frame (static)
+import type { FastifyInstance } from "fastify";
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
+import dns from "node:dns/promises";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import { server as wisp, logging } from "@mercuryworkshop/wisp-js/server";
+import { scramjetPath } from "@mercuryworkshop/scramjet/path";
+import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
+import { libcurlPath } from "@mercuryworkshop/libcurl-transport";
+import { users } from "./database.js";
+
+const WISP_PATH = "/wisp/";
+const LIB_PREFIX = "/tools/spotify-web/lib/";
+const PROXY_PREFIX = "/scramjet/go/";
+const MAX_CONNECTIONS_PER_USER = 4;
+const MAX_CONNECTIONS_TOTAL = 200;
+const MAX_STREAMS_PER_CONNECTION = 128;
+const MAX_STREAMS_PER_HOST = 48;
+const SESSION_RECHECK_MS = 60_000;
+// WEBGFA_SPOTIFY_WEB_DEBUG=1 also logs each allowed host once and turns on Wisp's per-stream log (which includes
+// client IPs), for tuning the lists below. Off by default.
+const DEBUG = process.env.WEBGFA_SPOTIFY_WEB_DEBUG === "1";
+
+// Exact hosts and whole domains (the domain and every subdomain). TLS is end to end, so a host is either fully
+// reachable or not at all: paths can't be limited. Seen in real traffic (December 2026): open.spotify.com,
+// open.spotifycdn.com, encore.scdn.co, i.scdn.co, mosaic.scdn.co, image-cdn-fa.spotifycdn.com,
+// pickasso.spotifycdn.com, api-partner.spotify.com, spclient.wg.spotify.com, gue1-spclient.spotify.com,
+// gue1-dealer.g2.spotify.com, apresolve.spotify.com, clienttoken.spotify.com, www.spotify.com,
+// accounts.spotify.com, accounts.scdn.co. Left out on purpose: cdn.cookielaw.org (cookie banner) and
+// *.ingest.sentry.io (error reports); the player works without them.
+const DOMAINS = [
+  // Spotify: web player, APIs (spclient, api-partner), dealer websocket, login, images, audio and DRM licences
+  "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net", "spotify.net", "pscdn.co",
+];
+const HOSTS = [
+  // Spotify audio served from Akamai (not seen logged out; playback needs a Spotify login)
+  "audio-ak-spotify-com.akamaized.net", "audio-akp-spotify-com.akamaized.net", "audio4-ak-spotify-com.akamaized.net",
+  // reCAPTCHA Enterprise on the login and sign-up pages
+  "www.google.com", "www.gstatic.com",
+  // "Continue with Google". Google currently refuses this sign-in inside the proxy ("browser may not be secure").
+  "accounts.google.com", "ssl.gstatic.com", "fonts.gstatic.com", "lh3.googleusercontent.com",
+  // "Continue with Apple". Its page loads but renders blank under Scramjet 1.1.
+  "appleid.apple.com", "idmsa.apple.com", "appleid.cdn-apple.com", "www.apple.com",
+  // Scramjet itself downloads the public suffix list (a static file) to tell same-site requests apart
+  "publicsuffix.org",
+];
+const HOST_SET = new Set(HOSTS);
+const MAX_DENIED_LOGGED = 500;
+
+export function hostAllowed(host: string): boolean {
+  host = host.toLowerCase().replace(/\.$/, "");
+  if (HOST_SET.has(host)) return true;
+  return DOMAINS.some(domain => host === domain || host.endsWith("." + domain));
+}
+
+// Every address range that isn't the public internet: loopback, private, link-local, CGNAT, multicast, reserved,
+// documentation, IPv4-mapped/translated IPv6 and so on. Wisp also blocks these, so this is a second check.
+// Two lists, because a BlockList checks IPv4 addresses against its IPv4-mapped IPv6 rules too.
+const nonPublicV4 = new net.BlockList();
+for (const [address, prefix] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
+  ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.88.99.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15],
+  ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 3],
+] as const) nonPublicV4.addSubnet(address, prefix, "ipv4");
+const nonPublicV6 = new net.BlockList();
+for (const [address, prefix] of [
+  ["::", 127], ["::ffff:0:0", 96], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["100::", 64], ["2001::", 23],
+  ["2001:db8::", 32], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8],
+] as const) nonPublicV6.addSubnet(address, prefix, "ipv6");
+
+export function isPublicAddress(address: string): boolean {
+  const family = net.isIP(address);
+  if (family === 4) return !nonPublicV4.check(address, "ipv4");
+  if (family === 6) return !nonPublicV6.check(address, "ipv6");
+  return false;
+}
+
+// One log line per denied host per hour, so a page retrying in a loop can't flood the log.
+const deniedLogged = new Map<string, number>();
+function logDenied(host: string, why: string) {
+  const now = Date.now();
+  const last = deniedLogged.get(host);
+  if (last && now - last < 60 * 60_000) return;
+  if (deniedLogged.size >= MAX_DENIED_LOGGED) deniedLogged.clear();
+  deniedLogged.set(host, now);
+  console.warn(`[spotify-web] denied ${why}: ${host}`);
+}
+
+// Wisp resolves every stream's hostname through this before its own checks, so this is where denials are seen:
+// hosts outside the list never get a DNS lookup, and only public addresses come back. A refused host gets
+// 0.0.0.0, which Wisp's hostname list and IP checks then both reject, so the browser sees "host blocked".
+const REFUSED = "0.0.0.0";
+const allowedLogged = new Set<string>();
+async function resolveAllowed(hostname: string): Promise<string> {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  if (!hostAllowed(host)) {
+    logDenied(host.slice(0, 253), "host");
+    return REFUSED;
+  }
+  if (DEBUG && !allowedLogged.has(host)) { allowedLogged.add(host); console.log(`[spotify-web] allowed host: ${host}`); }
+  const addresses = await dns.lookup(host, { all: true, order: "ipv4first" });
+  const usable = addresses.find(entry => isPublicAddress(entry.address));
+  if (!usable) {
+    logDenied(host, "private address");
+    return REFUSED;
+  }
+  return usable.address;
+}
+
+function configureWisp() {
+  logging.set_level(DEBUG ? logging.INFO : logging.ERROR);
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  Object.assign(wisp.options, {
+    hostname_whitelist: [
+      ...DOMAINS.map(domain => new RegExp(`^(?:[a-z0-9-]+\\.)*${escape(domain)}\\.?$`, "i")),
+      ...HOSTS.map(host => new RegExp(`^${escape(host)}\\.?$`, "i")),
+    ],
+    port_whitelist: [443],
+    allow_direct_ip: false,
+    allow_private_ips: false,
+    allow_loopback_ips: false,
+    allow_udp_streams: false,
+    allow_tcp_streams: true,
+    stream_limit_total: MAX_STREAMS_PER_CONNECTION,
+    stream_limit_per_host: MAX_STREAMS_PER_HOST,
+    dns_method: resolveAllowed,
+    dns_ttl: 60,
+    // The site sits behind a reverse proxy, so don't trust forwarded-for headers for anything here.
+    parse_real_ip: false,
+  });
+}
+
+function sessionFromCookie(header: string | undefined): string | undefined {
+  for (const part of (header ?? "").split(";")) {
+    const index = part.indexOf("=");
+    if (index !== -1 && part.slice(0, index).trim() === "uid") {
+      try { return decodeURIComponent(part.slice(index + 1).trim()); } catch { return undefined; }
+    }
+  }
+  return undefined;
+}
+
+function signedInUsername(session: string | undefined): string | undefined {
+  if (!session || session.startsWith("GUEST-ACCOUNT-")) return undefined;
+  const user = users.getBySessionId(session);
+  return user && user.username !== "guest" ? user.username : undefined;
+}
+
+// Websocket requests from other sites carry our cookies too, so only accept ones the site itself opened.
+function sameOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (!origin || !host) return false;
+  try { return new URL(origin).host === host; } catch { return false; }
+}
+
+interface Connection { user: string; session: string; socket: Duplex }
+const connections = new Set<Connection>();
+
+function refuse(socket: Duplex, status: string) {
+  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
+function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
+  if ((req.url ?? "").split("?")[0] !== WISP_PATH) return;
+  const session = sessionFromCookie(req.headers.cookie);
+  const user = signedInUsername(session);
+  if (!user || !session) return refuse(socket, "401 Unauthorized");
+  if (!sameOrigin(req)) return refuse(socket, "403 Forbidden");
+  let mine = 0;
+  for (const connection of connections) if (connection.user === user) mine++;
+  if (mine >= MAX_CONNECTIONS_PER_USER || connections.size >= MAX_CONNECTIONS_TOTAL) return refuse(socket, "429 Too Many Requests");
+
+  const connection: Connection = { user, session, socket };
+  connections.add(connection);
+  socket.once("close", () => connections.delete(connection));
+  socket.on("error", () => {});
+  wisp.routeRequest(req, socket, head);
+}
+
+// Signing out ends the relay too, not just new connections.
+function dropEndedSessions() {
+  for (const connection of connections) {
+    if (!signedInUsername(connection.session)) connection.socket.destroy();
+  }
+}
+
+// Inside the tool's own frame this must not load the tool again, or it would nest itself.
+const FALLBACK_PAGE = `<!doctype html><meta charset="utf-8"><title>Spotify</title>
+<p style="font:16px system-ui;color:#ccc">Spotify didn't load. Reload the page to try again.</p>
+<script>if (window.frameElement?.id !== "spotify-frame")
+  location.replace("/tools/spotify-web/?to=" + encodeURIComponent(location.pathname.slice(${JSON.stringify(PROXY_PREFIX.length)})));</script>`;
+
+export function registerSpotifyWeb(app: FastifyInstance) {
+  configureWisp();
+  app.server.on("upgrade", handleUpgrade);
+  setInterval(dropEndedSessions, SESSION_RECHECK_MS).unref();
+
+  const files: Record<string, [file: string, type: string]> = {
+    "scramjet.all.js": [path.join(scramjetPath, "scramjet.all.js"), "text/javascript"],
+    "scramjet.sync.js": [path.join(scramjetPath, "scramjet.sync.js"), "text/javascript"],
+    "scramjet.wasm.wasm": [path.join(scramjetPath, "scramjet.wasm.wasm"), "application/wasm"],
+    "baremux/index.js": [path.join(baremuxPath, "index.js"), "text/javascript"],
+    "baremux/worker.js": [path.join(baremuxPath, "worker.js"), "text/javascript"],
+    "libcurl/index.mjs": [path.join(libcurlPath, "index.mjs"), "text/javascript"],
+  };
+  for (const [file] of Object.values(files)) {
+    if (!fs.existsSync(file)) console.warn(`[spotify-web] missing ${file}; run pnpm install`);
+  }
+
+  app.get("/api/spotify-web/me", async (req, reply) => reply.header("Cache-Control", "private, no-store")
+    .send({ user: signedInUsername(sessionFromCookie(req.headers.cookie)) ?? null }));
+
+  app.addHook("onRequest", async (req, reply) => {
+    const url = req.url.split("?")[0];
+    // A proxied page the service worker didn't answer: a link opened before the worker existed, a hard reload,
+    // or cleared site data. Send the visitor through the setup page, which comes back to the same Spotify page.
+    if (url.startsWith(PROXY_PREFIX) && req.method === "GET") {
+      return reply.code(200).header("Cache-Control", "no-store").type("text/html; charset=utf-8").send(FALLBACK_PAGE);
+    }
+    if (!url.startsWith(LIB_PREFIX) || (req.method !== "GET" && req.method !== "HEAD")) return;
+    const entry = files[url.slice(LIB_PREFIX.length)];
+    if (!entry) return reply.code(404).send();
+    const [file, type] = entry;
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (!stat) return reply.code(404).send();
+    const etag = `"${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`;
+    reply.header("Cache-Control", "public, max-age=3600").header("ETag", etag).type(type);
+    if (req.headers["if-none-match"] === etag) return reply.code(304).send();
+    reply.header("Content-Length", stat.size);
+    if (req.method === "HEAD") return reply.send();
+    return reply.send(fs.createReadStream(file));
+  });
+}

@@ -682,6 +682,7 @@
         "YouTube": "/tools/youtube/",
         "TikTok": "/tools/tiktok/",
         "Spotify": "/tools/spotify/",
+        "Spotify Web Player": "/tools/spotify-web/",
         "Messaging": "/tools/messages/",
         "Save Data Manager": "/tools/fileSave",
         "Admin Panel": "/admin/",
