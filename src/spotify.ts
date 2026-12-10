@@ -17,7 +17,9 @@ const VIDEO_ID = /^[\w-]{11}$/;
 const KINDS = ["track", "album", "playlist", "artist"] as const;
 type Kind = typeof KINDS[number];
 
-const MAX_ACTIVE_DOWNLOADS = 3;
+// Most of a download is YouTube's forced wait (about 14 s) before the audio link works, not bandwidth or CPU,
+// so several can run at once. Kept modest so YouTube doesn't flag the server as a bot.
+const MAX_ACTIVE_DOWNLOADS = 6;
 const MAX_JOBS_PER_USER = 4;
 const MAX_MATCHES_PER_USER = 3;
 const MAX_MATCHES_TOTAL = 6;
