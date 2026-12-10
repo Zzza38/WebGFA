@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <title>Xbox Cloud Gaming · WebGFA</title>
+  <style>
+    .xb-gate { display: grid; justify-items: start; gap: 10px; }
+    .xb-status { min-height: 1.5em; margin: 8px 0 16px; font-size: 14px; color: var(--ink-2); }
+    .xb-status[data-tone="error"] { color: var(--danger); }
+    .xb-muted { font-size: 14px; line-height: 1.5; color: var(--ink-2); margin: 0; }
+    .xb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; }
+    /* Once Xbox is open it covers the whole window, site chrome included. */
+    body.scramjet-open { overflow: hidden; }
+    #xbox-frame {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      z-index: 2147483646;
+      background: #0e0e0e;
+    }
+    /* Shown over Xbox on Google's sign-in page, which refuses proxies (see main.js). */
+    .xb-note {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      width: min(560px, calc(100% - 32px));
+      box-sizing: border-box;
+      z-index: 2147483647;
+      padding: 16px 18px;
+      border-radius: 12px;
+      background: #1f1f1f;
+      color: #fff;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, .5);
+      font: 15px/1.45 system-ui, sans-serif;
+    }
+    .xb-note[hidden] { display: none; }
+    .xb-note p { margin: 0 0 12px; }
+  </style>
+</head>
+
+<body>
+  <script src="/assets/js/site.js"></script>
+
+  <header class="wg-masthead">
+    <div class="wg-shell wg-masthead__inner">
+      <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+      <nav class="wg-nav" aria-label="Site">
+        <a href="/">Catalog</a>
+        <a href="/settings/">Settings</a>
+        <a href="/login/">Login</a>
+        <a href="/account/">Account</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wg-shell wg-page">
+    <div class="wg-heading wg-rise">
+      <h1 class="wg-title">Xbox Cloud Gaming</h1>
+      <p>The real Xbox Cloud Gaming website, with your own Microsoft account. The game library and sign-in load
+        through WebGFA, so they work where xbox.com is blocked. WebGFA never sees your Microsoft password: the
+        connection to Microsoft is encrypted inside your browser.</p>
+    </div>
+
+    <section class="wg-panel xb-gate wg-rise" id="gate" hidden>
+      <h2>Log in to play</h2>
+      <p>Xbox Cloud Gaming is only for people with a WebGFA account.</p>
+      <a class="wg-btn" href="/login/">Log in</a>
+    </section>
+
+    <section class="wg-panel xb-gate wg-rise" id="start" hidden>
+      <p class="xb-status" id="status" role="status">Starting Xbox Cloud Gaming…</p>
+      <div class="xb-actions">
+        <button class="wg-btn" id="open" type="button">Open Xbox Cloud Gaming</button>
+        <button class="wg-btn wg-btn--ghost" id="new-tab" type="button" hidden>Open in a new tab</button>
+      </div>
+      <p class="xb-muted">Sign in with your Microsoft account's email and password, or a code Microsoft emails you.
+        Google blocks signing in through a proxy, so use one of those instead.</p>
+      <p class="xb-muted">The game video itself doesn't go through WebGFA. Once a game starts, your browser
+        connects straight to Microsoft's game servers, so if your network blocks those, the library loads but the
+        game won't start. Most games need Game Pass Ultimate; some, like Fortnite, are free with an Xbox
+        account.</p>
+    </section>
+
+    <aside class="xb-note" id="google-note" role="alert" hidden>
+      <p><strong>Google won't sign you in here.</strong> Google blocks sign-in through proxies like this one. Your
+        Microsoft account still works: go back, select Sign in, type your account's email address, and sign in
+        with your password or a code Microsoft emails you.</p>
+      <div class="xb-actions">
+        <button class="wg-btn" id="google-note-back" type="button">Back to Xbox</button>
+        <button class="wg-btn wg-btn--ghost" id="google-note-dismiss" type="button">Dismiss</button>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/tools/spotify-web/lib/scramjet.all.js"></script>
+  <script src="/tools/spotify-web/lib/baremux/index.js"></script>
+  <script src="/assets/js/scramjet-app.js"></script>
+  <script src="./main.js"></script>
+</body>
+
+</html>

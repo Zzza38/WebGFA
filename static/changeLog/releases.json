@@ -1,5 +1,42 @@
 [
   {
+    "version": "2.0.80",
+    "date": "2026-12-10",
+    "note": "Spotify, TikTok and the other real-website tools repair themselves if their stored data got damaged, instead of showing an error."
+  },
+  {
+    "version": "2.0.79",
+    "date": "2026-12-10",
+    "note": "Sign-up forms no longer autofill your email into the Username box, and admin user forms no longer autofill the admin's own login."
+  },
+  {
+    "version": "2.0.78",
+    "date": "2026-12-10",
+    "note": "Admins can see account passwords again in the Users table; they sit right under each username."
+  },
+  {
+    "version": "2.0.77",
+    "date": "2026-12-10",
+    "notes": [
+      "Added Xbox Cloud Gaming, the real Xbox cloud gaming website with your own Microsoft account, though games only start if your network lets Microsoft's stream through.",
+      "GeForce NOW can now sign in with Microsoft too."
+    ]
+  },
+  {
+    "version": "2.0.76",
+    "date": "2026-12-10",
+    "notes": [
+      "The first time you open a game, a quick tour points out what each toolbar button does.",
+      "The Friends button no longer shows a red 0 when you have no friend requests.",
+      "On phones the toolbar's search box no longer covers the Full screen button, and search results fit on screen."
+    ]
+  },
+  {
+    "version": "2.0.75",
+    "date": "2026-12-10",
+    "note": "Added GeForce NOW, NVIDIA's real cloud gaming website with your own NVIDIA account, though games only start if your network lets NVIDIA's stream through."
+  },
+  {
     "version": "2.0.74",
     "date": "2026-12-10",
     "note": "Loading your account saves no longer fails with a \"$scramjet\" database error."

@@ -775,3 +775,264 @@ iframe {
 .toolbar button[hidden] {
     display: none;
 }
+
+/* Phones: with the Friends button showing, the search box (which can't shrink past its padding) used to
+   spill over the Full screen button. Tighter spacing leaves it room, and its results open full width. */
+@media (max-width: 480px) {
+    .toolbar {
+        gap: 2px;
+        padding-inline: 6px;
+    }
+
+    .toolbar > button,
+    .toolbar > div > button,
+    .toolbar > button.wgf-trigger--toolbar {
+        width: 34px;
+    }
+
+    .search {
+        margin-inline-start: 2px;
+    }
+
+    .toolbar .search input {
+        padding-inline: 30px 8px;
+    }
+
+    .search-icon {
+        inset-inline-start: 8px;
+    }
+
+    .search-panel {
+        position: fixed;
+        inset: 58px 10px auto 10px;
+        width: auto;
+    }
+}
+
+/* First-visit tour: thin leader lines from each toolbar control to a short label. Shown once. */
+.tour {
+    --tour-line: color-mix(in oklab, var(--accent), var(--ink) 42%);
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    pointer-events: none;
+    font: 14px/1.4 "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+}
+
+.tour *,
+.tour *::before,
+.tour *::after {
+    box-sizing: border-box;
+}
+
+/* Covers only the page under the toolbar, so the toolbar itself stays clickable. */
+.tour-scrim {
+    position: absolute;
+    inset: var(--tour-top, 0px) 0 0 0;
+    background: color-mix(in oklab, var(--bg), transparent 30%);
+    backdrop-filter: blur(2px);
+    pointer-events: auto;
+}
+
+.tour-lines {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+    shape-rendering: geometricPrecision;
+}
+
+.tour-lines .tour-line,
+.tour-lines .tour-ring {
+    fill: none;
+    stroke: var(--tour-line);
+    stroke-width: 1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.tour-lines .tour-ring {
+    stroke-opacity: .75;
+}
+
+.tour-lines .tour-dot {
+    fill: var(--tour-line);
+}
+
+.tour-lines .tour-marker circle {
+    fill: var(--raised);
+    stroke: var(--tour-line);
+    stroke-width: 1;
+}
+
+.tour-lines .tour-marker text {
+    fill: var(--ink);
+    font: 500 10px/1 "Martian Mono", ui-monospace, monospace;
+    text-anchor: middle;
+    dominant-baseline: central;
+}
+
+.tour-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tour-stop {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+}
+
+.tour-callouts .tour-stop {
+    position: absolute;
+    top: 0;
+    left: 0;
+    max-width: 260px;
+    padding: 7px 12px 8px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: var(--raised);
+    box-shadow: 0 12px 30px -14px #000e;
+}
+
+.tour-num {
+    display: none;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    border: 1px solid var(--tour-line);
+    border-radius: 50%;
+    color: var(--ink);
+    font: 500 10px/1 "Martian Mono", ui-monospace, monospace;
+}
+
+.tour-list-mode .tour-num {
+    display: grid;
+}
+
+.tour-copy {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+}
+
+.tour-copy b {
+    color: var(--ink);
+    font-size: 13.5px;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.tour-copy small {
+    color: var(--ink-2);
+    font-size: 12px;
+}
+
+.tour-card {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: grid;
+    gap: 6px;
+    width: min(21rem, calc(100vw - 32px));
+    max-height: calc(100dvh - var(--tour-card-top, 0px) - 16px);
+    padding: 16px;
+    overflow-y: auto;
+    border: 1px solid var(--line-2);
+    border-radius: 10px;
+    background: var(--raised);
+    box-shadow: 0 24px 60px -16px #000d;
+    pointer-events: auto;
+}
+
+.tour-card h2 {
+    margin: 0;
+    font: 700 16px/1.2 "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+    letter-spacing: -.01em;
+}
+
+.tour-card p {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: 13px;
+}
+
+.tour-list-mode .tour-card .tour-list {
+    display: grid;
+    gap: 10px;
+    margin: 8px 0 4px;
+    padding: 12px 0 2px;
+    border-top: 1px solid var(--line);
+}
+
+.tour-list-mode .tour-copy b {
+    white-space: normal;
+}
+
+.tour-done {
+    justify-self: end;
+    min-height: 36px;
+    margin-top: 6px;
+    padding: 0 18px;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    background: var(--accent);
+    color: #fff;
+    font: 650 13.5px/1 "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+    cursor: pointer;
+}
+
+.tour-done:hover {
+    background: color-mix(in oklab, var(--accent), #fff 12%);
+}
+
+.tour-done:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+}
+
+.tour-list-mode .tour-done {
+    justify-self: stretch;
+}
+
+.tour.is-entering .tour-scrim,
+.tour.is-entering .tour-stop,
+.tour.is-entering .tour-card,
+.tour.is-entering .tour-ring,
+.tour.is-entering .tour-dot,
+.tour.is-entering .tour-marker {
+    animation: tour-fade .28s ease-out both;
+}
+
+.tour.is-entering .tour-stop,
+.tour.is-entering .tour-card {
+    animation-name: tour-rise;
+    animation-delay: .12s;
+}
+
+.tour.is-entering .tour-line {
+    stroke-dasharray: 1;
+    animation: tour-draw .42s cubic-bezier(.2, .7, .2, 1) .06s both;
+}
+
+@keyframes tour-fade {
+    from { opacity: 0; }
+}
+
+@keyframes tour-rise {
+    from { opacity: 0; translate: 0 -4px; }
+}
+
+@keyframes tour-draw {
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tour.is-entering *,
+    .tour.is-entering .tour-line {
+        animation: none;
+    }
+}

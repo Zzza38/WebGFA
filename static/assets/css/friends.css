@@ -95,6 +95,11 @@
     font: 600 11px/1 var(--wgf-mono);
 }
 
+/* The display rule above beats the browser's own [hidden] style, so a count of 0 would still show. */
+.wgf-badge[hidden] {
+    display: none;
+}
+
 /* In the cloak toolbar it's an icon button with the badge on its corner. */
 .toolbar:has(> .wgf-trigger--toolbar:not([hidden])) {
     grid-template-columns: auto auto auto auto minmax(0, 1fr) auto;

@@ -683,6 +683,8 @@
         "TikTok": "/tools/tiktok/",
         "Fake Spotify": "/tools/spotify/",
         "Spotify": "/tools/spotify-web/",
+        "GeForce NOW": "/tools/geforce-now/",
+        "Xbox Cloud Gaming": "/tools/xbox/",
         "Messaging": "/tools/messages/",
         "Save Data Manager": "/tools/fileSave",
         "Admin Panel": "/admin/",

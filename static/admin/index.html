@@ -62,8 +62,7 @@
                     <table id="users-table">
                         <thead>
                             <tr>
-                                <th data-sort="username" aria-sort="none"><button type="button" class="in-sort">Username<span class="in-sort-mark" aria-hidden="true"></span></button></th>
-                                <th>Password</th>
+                                <th data-sort="username" aria-sort="none"><button type="button" class="in-sort">Username &amp; password<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th data-sort="permissions" aria-sort="none"><button type="button" class="in-sort">Permissions<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th class="num" data-sort="plays" aria-sort="none"><button type="button" class="in-sort">Plays<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th class="num" data-sort="playtimeMs" aria-sort="none"><button type="button" class="in-sort">Playtime<span class="in-sort-mark" aria-hidden="true"></span></button></th>
@@ -231,10 +230,10 @@
     <div id="create-user-modal" class="modal">
         <div class="modal-content">
             <h2>Create New User</h2>
-            <form id="create-user-form">
-                <input type="text" id="new-username" placeholder="Username" required>
-                <input type="password" id="new-password" placeholder="Password" required>
-                <input type="email" id="new-email" placeholder="Email (optional)">
+            <form id="create-user-form" autocomplete="off">
+                <input type="text" id="new-username" placeholder="Username" required autocomplete="off">
+                <input type="password" id="new-password" placeholder="Password" required autocomplete="new-password">
+                <input type="email" id="new-email" placeholder="Email (optional)" autocomplete="off">
                 <select id="new-permissions">
                     <option value="">Regular User</option>
                     <option value="admin">Admin</option>
@@ -252,7 +251,7 @@
     <div id="edit-user-modal" class="modal">
         <div class="modal-content">
             <h2>Edit User: <span id="edit-username-display"></span></h2>
-            <form id="edit-user-form">
+            <form id="edit-user-form" autocomplete="off">
                 <input type="hidden" id="edit-username">
 
                 <label>Permissions:</label>
@@ -263,10 +262,10 @@
                 <label class="check-row"><input type="checkbox" id="edit-test"> Test account (hidden from analytics)</label>
 
                 <label for="edit-email">Email (leave blank to remove):</label>
-                <input type="email" id="edit-email" placeholder="Email" maxlength="254">
+                <input type="email" id="edit-email" placeholder="Email" maxlength="254" autocomplete="off">
 
                 <label>New Password (leave blank to keep current):</label>
-                <input type="password" id="edit-password" placeholder="New password (optional)">
+                <input type="password" id="edit-password" placeholder="New password (optional)" autocomplete="new-password">
 
                 <label>Current Coins: <span id="current-coins-display">0</span></label>
 
