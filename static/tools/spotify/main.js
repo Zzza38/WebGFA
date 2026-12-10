@@ -269,6 +269,21 @@ async function remember(track, videoId, size) {
     renderLibrarySoon();
 }
 
+// A song saved earlier may have been matched to the wrong YouTube video by older matching.
+// When a saved Spotify song plays, ask the server once which video it matches now, and swap it if that changed.
+const checkedMatches = new Set();
+async function checkMatch(track) {
+    const entry = library.tracks[track.key];
+    if (!track.spotifyId || !entry || checkedMatches.has(track.key)) return;
+    checkedMatches.add(track.key);
+    let videoId;
+    try { ({ videoId } = await api(`/api/spotify/match/${track.spotifyId}`)); } catch { return; }
+    if (!videoId || videoId === entry.videoId) return;
+    await removeTrack(track.key, { render: false });
+    renderLibrarySoon();
+    if (player.current?.key === track.key) playTrack(track);
+}
+
 async function removeTrack(key, { render = true } = {}) {
     const entry = library.tracks[key];
     if (!entry || !canCache) return;
@@ -568,6 +583,7 @@ async function playTrack(track, { auto = false } = {}) {
         audio.src = player.sourceUrl;
         await audio.play().catch(() => {});
         setLoading(false);
+        checkMatch(track);
         const entry = library.tracks[track.key];
         setStatus($("bar-status"), entry ? "" : canCache ? "Couldn't save this one. The browser may be out of space." : "");
         if (entry) { entry.playedAt = Date.now(); saveLibrarySoon(); renderLibrarySoon(); }

@@ -54,7 +54,9 @@ interface Job {
   videoId: string; owner: string; state: "queued" | "fetching" | "converting" | "ready" | "error";
   error?: string; file: string; size: number; downloaded: number; expected: number; lastUsed: number;
 }
-interface Match { videoId: string; at: number }
+// v2: scoring that rejects weak matches without the artist. Older matches are redone on next play.
+const MATCH_VERSION = 2;
+interface Match { videoId: string; at: number; v?: number }
 
 let workDir = "";
 let audioDir = "";
@@ -357,7 +359,7 @@ const VERSION_WORDS = ["remix", "live", "cover", "karaoke", "instrumental", "aco
 
 function normalize(text: string): string {
   return text.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
-    .replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    .replace(/['’`´]/g, "").replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 // "Song (feat. X) - Remastered 2011" → "song"
@@ -377,15 +379,21 @@ function wordOverlap(a: string, b: string): number {
 function score(track: Track, song: YtmSong): number {
   let total = 0;
   if (track.duration && song.duration) {
+    // Smooth, so one second either side of a cutoff can't decide between two candidates.
     const off = Math.abs(track.duration - song.duration);
-    total += off <= 3 ? 40 : off <= 8 ? 25 : off <= 15 ? 8 : off <= 30 ? -10 : -40;
+    total += Math.max(-40, 40 - Math.max(0, off - 2) * 2.5);
   }
   const wanted = coreTitle(track.title);
   const got = normalize(song.title);
-  total += wordOverlap(wanted, coreTitle(song.title)) * 40 + (got.includes(wanted) ? 5 : 0);
+  const titleMatch = wordOverlap(wanted, coreTitle(song.title));
+  total += titleMatch * 40 + (got.includes(wanted) ? 5 : 0);
   const theirArtists = normalize(song.artists.join(" "));
   const artistHits = track.artists.filter(name => { const n = normalize(name); return n && theirArtists.includes(n); }).length;
-  total += artistHits ? 25 + Math.min(artistHits - 1, 2) * 3 : (track.artists[0] && got.includes(normalize(track.artists[0])) ? 10 : -15);
+  const artistInTitle = Boolean(track.artists[0] && got.includes(normalize(track.artists[0])));
+  // With no artist in common, only a near-identical title counts. Otherwise a different song that
+  // shares a few words ("Cool Kids X Bad Piggies" for "Can't Hold Us x Bad Piggies") could win.
+  if (!artistHits && !artistInTitle && titleMatch < 0.75) return -100;
+  total += artistHits ? 25 + Math.min(artistHits - 1, 2) * 3 : (artistInTitle ? 10 : -15);
   const plain = normalize(track.title);
   for (const word of VERSION_WORDS) if (got.includes(word) !== plain.includes(word)) total -= 20;
   if (song.official) total += 5;
@@ -423,7 +431,7 @@ function saveMatchesSoon() {
 
 async function matchTrack(spotifyId: string, owner: string): Promise<string> {
   const cached = matches.get(spotifyId);
-  if (cached && Date.now() - cached.at < MATCH_TTL_MS) return cached.videoId;
+  if (cached && cached.v === MATCH_VERSION && Date.now() - cached.at < MATCH_TTL_MS) return cached.videoId;
   const pending = matchInFlight.get(spotifyId);
   if (pending) return pending;
   if ((matchingBy.get(owner) ?? 0) >= MAX_MATCHES_PER_USER || matchingTotal >= MAX_MATCHES_TOTAL) {
@@ -434,7 +442,7 @@ async function matchTrack(spotifyId: string, owner: string): Promise<string> {
   const work = (async () => {
     // Metadata comes from Spotify itself, never from the page, so nobody can point a track at another video.
     const videoId = await findVideo(await spotifyTrack(spotifyId));
-    remember(matches, spotifyId, { videoId, at: Date.now() }, MAX_MATCHES_SAVED);
+    remember(matches, spotifyId, { videoId, at: Date.now(), v: MATCH_VERSION }, MAX_MATCHES_SAVED);
     saveMatchesSoon();
     return videoId;
   })().finally(() => {
@@ -690,6 +698,14 @@ export function registerSpotify(app: FastifyInstance, projectRoot: string) {
       if (!VIDEO_ID.test(videoId)) throw new UserError("Bad track.");
       return reply.send(prepare(videoId, owner));
     } catch (error) { return fail(reply, error); }
+  });
+
+  app.get("/api/spotify/match/:spotifyId", async (req, reply) => {
+    const { spotifyId } = req.params as { spotifyId: string };
+    reply.header("Cache-Control", "private, no-store");
+    if (!SPOTIFY_ID.test(spotifyId)) return reply.code(400).send({ error: "Bad track." });
+    try { return reply.send({ videoId: await matchTrack(spotifyId, signedInUser(req)!) }); }
+    catch (error) { return fail(reply, error); }
   });
 
   app.get("/api/spotify/prepare/:videoId", async (req, reply) => {
