@@ -13,10 +13,38 @@ const DROPPED = new Set(["upgrade-insecure-requests", "service-worker", "cache-c
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 
+// Krillion (src/krillion.ts) is served under KRILLION and normally installs its own worker to send its
+// root-relative requests (/_next/..., /api/...) back under that prefix. Here this worker already controls
+// the page, so Krillion's never installs, and this one does that job for requests from Krillion's frames.
+const KRILLION = "/games/krillion/play";
+const KRILLION_HOST = "krillion.io";
+const krillionClients = new Map();
+const underKrillion = path => path === KRILLION || path.startsWith(KRILLION + "/");
+
+async function fromKrillion(clientId) {
+  if (!clientId) return false;
+  if (!krillionClients.has(clientId)) {
+    const client = await self.clients.get(clientId);
+    if (!client) return false;
+    if (krillionClients.size > 200) krillionClients.clear();
+    krillionClients.set(clientId, underKrillion(new URL(client.url).pathname));
+  }
+  return krillionClients.get(clientId);
+}
+
 self.addEventListener("fetch", event => {
   const url = new URL(event.request.url);
-  if (url.origin !== location.origin || bypass.has(url.pathname)) return;
-  event.respondWith(proxy(event.request, url));
+  const sameOrigin = url.origin === location.origin;
+  if (sameOrigin && bypass.has(url.pathname)) return;
+  const maybeKrillion = Boolean(event.clientId) && event.request.mode !== "navigate"
+    && (sameOrigin || url.hostname === KRILLION_HOST) && !(sameOrigin && underKrillion(url.pathname));
+  if (!sameOrigin && !maybeKrillion) return;
+  event.respondWith((async () => {
+    if (maybeKrillion && await fromKrillion(event.clientId)) {
+      return proxy(event.request, new URL(KRILLION + url.pathname + url.search, location.origin));
+    }
+    return sameOrigin ? proxy(event.request, url) : fetch(event.request);
+  })());
 });
 
 function local(url) {
