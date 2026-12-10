@@ -1,4 +1,4 @@
-import { db } from "./database.js";
+import { db, isTestPlayer } from "./database.js";
 
 import { countSpan, countStart, mergeAnalytics } from "./player-analytics.js";
 
@@ -24,6 +24,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS taste_visit_order ON taste_sessions(player, visit, started_at DESC);
   CREATE INDEX IF NOT EXISTS taste_game_inputs ON taste_sessions(game, input_at) WHERE input_at IS NOT NULL;
   CREATE INDEX IF NOT EXISTS taste_inputs_time ON taste_sessions(input_at DESC) WHERE input_at IS NOT NULL;
+  CREATE TEMP VIEW IF NOT EXISTS counted_taste_sessions AS
+    SELECT * FROM main.taste_sessions WHERE player NOT IN (SELECT player_key FROM test_players);
 `);
 
 interface Session {
@@ -88,6 +90,7 @@ const signalTransaction = db.transaction((player: string, game: string, view: st
 
 export function recordTasteSignal(player: string, game: string, view: string, visit: string,
   signal: TasteSignal, now = Date.now(), sequence?: number) {
+  if (isTestPlayer(player)) return;
   signalTransaction.immediate(player, game, view, visit, signal, now, sequence);
 }
 

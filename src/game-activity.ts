@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { db, gamePopularity, metadata } from "./database.js";
+import { db, gamePopularity, isTestPlayer, metadata } from "./database.js";
 
 const playCooldownMs = 60 * 60 * 1000;
 const maxHeartbeatGapMs = 30_000;
@@ -67,7 +67,8 @@ const pruneViews = db.prepare("DELETE FROM game_activity_views WHERE last_seen_a
 
 export const recordGameView = db.transaction((player: string, game: string, url: string, now = Date.now()) => {
   const view = randomUUID();
-  recordPlay(player, game, url, now);
+  // Test accounts still get a view, so later signals from that page stay bound to the account and get dropped.
+  if (!isTestPlayer(player)) recordPlay(player, game, url, now);
   pruneViews.run(now - viewRetentionMs);
   insertView.run(view, player, game, now);
   return view;
@@ -119,6 +120,7 @@ export const recordGameActivity = db.transaction((
     if (registered.player_key.startsWith("account:") && player.startsWith("account:") && player !== registered.player_key) return;
     player = registered.player_key;
   }
+  if (isTestPlayer(player)) return;
   if (signal === "open" || signal === "input") return player;
 
   if (registered) {

@@ -22,6 +22,10 @@ db.exec(`
     positions INTEGER NOT NULL DEFAULT 0, batches INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(bucket, account)
   );
+  CREATE TEMP VIEW IF NOT EXISTS counted_selfplay_batches AS
+    SELECT * FROM main.selfplay_batches WHERE account NOT IN (SELECT username FROM test_players);
+  CREATE TEMP VIEW IF NOT EXISTS counted_selfplay_hours AS
+    SELECT * FROM main.selfplay_hours WHERE account NOT IN (SELECT username FROM test_players);
 `);
 db.prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES('selfplay_stats_since',?)").run(String(Date.now()));
 const since = Number((db.prepare("SELECT value FROM metadata WHERE key='selfplay_stats_since'").get() as { value: string }).value);
@@ -57,19 +61,19 @@ export function recordBatch(runner: string, account: string, result: { accepted?
 interface Sums { games: number; rejected: number; positions: number; batches: number }
 const rawWindow = db.prepare(`SELECT coalesce(sum(games),0) games, coalesce(sum(rejected),0) rejected,
   coalesce(sum(positions),0) positions, count(*) batches, count(DISTINCT runner) runners,
-  count(DISTINCT account) accounts FROM selfplay_batches WHERE at >= ?`);
+  count(DISTINCT account) accounts FROM counted_selfplay_batches WHERE at >= ?`);
 const hourWindow = db.prepare(`SELECT coalesce(sum(games),0) games, coalesce(sum(rejected),0) rejected,
-  coalesce(sum(positions),0) positions, coalesce(sum(batches),0) batches FROM selfplay_hours WHERE bucket >= ?`);
-const hourSeries = db.prepare(`SELECT bucket, sum(games) games, sum(positions) positions FROM selfplay_hours
+  coalesce(sum(positions),0) positions, coalesce(sum(batches),0) batches FROM counted_selfplay_hours WHERE bucket >= ?`);
+const hourSeries = db.prepare(`SELECT bucket, sum(games) games, sum(positions) positions FROM counted_selfplay_hours
   WHERE bucket >= ? GROUP BY bucket ORDER BY bucket`);
 const runnersPerHour = db.prepare(`SELECT (at / ${hour}) * ${hour} bucket, count(DISTINCT runner) runners
-  FROM selfplay_batches WHERE at >= ? GROUP BY bucket`);
+  FROM counted_selfplay_batches WHERE at >= ? GROUP BY bucket`);
 const daySeries = db.prepare(`SELECT (bucket / ${day}) * ${day} bucket, sum(games) games, sum(positions) positions
-  FROM selfplay_hours WHERE bucket >= ? GROUP BY 1 ORDER BY 1`);
-const peakHour = db.prepare("SELECT bucket, sum(positions) positions FROM selfplay_hours GROUP BY bucket ORDER BY positions DESC LIMIT 1");
-const activeDays = db.prepare(`SELECT count(DISTINCT bucket / ${day}) days FROM selfplay_hours`);
+  FROM counted_selfplay_hours WHERE bucket >= ? GROUP BY 1 ORDER BY 1`);
+const peakHour = db.prepare("SELECT bucket, sum(positions) positions FROM counted_selfplay_hours GROUP BY bucket ORDER BY positions DESC LIMIT 1");
+const activeDays = db.prepare(`SELECT count(DISTINCT bucket / ${day}) days FROM counted_selfplay_hours`);
 const topAccounts = db.prepare(`SELECT account, sum(games) games, sum(positions) positions, sum(rejected) rejected
-  FROM selfplay_hours WHERE bucket >= ? GROUP BY account ORDER BY positions DESC LIMIT 10`);
+  FROM counted_selfplay_hours WHERE bucket >= ? GROUP BY account ORDER BY positions DESC LIMIT 10`);
 
 /** Lifetime totals across every site using the Rookery server, from its public /api/stats. */
 function rookeryTotals(): Promise<unknown> {

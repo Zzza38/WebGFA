@@ -104,6 +104,7 @@ function playerButton(row) {
         isGuest ? h("span", { class: "in-tag in-tag-guest" }, "Guest") : null,
         isGuest ? h("span", { class: "in-mono" }, key.slice(6, 12)) : (row.name ?? key.slice(8)),
         row.admin ? h("span", { class: "in-tag" }, "Admin") : null,
+        row.test ? h("span", { class: "in-tag in-tag-muted", title: "Test account: hidden from analytics" }, "Test") : null,
         row.exists === false ? h("span", { class: "in-tag in-tag-muted" }, "Deleted") : null);
 }
 
@@ -633,6 +634,7 @@ function renderPlayer(d, map) {
     if (d.kind === "guest") tags.push(badge("Guest", "in-tag-guest"));
     else tags.push(badge("Account"));
     if (a?.admin) tags.push(badge("Admin"));
+    if (a?.test) tags.push(badge("Test account: hidden from analytics", "in-tag-muted"));
     if (a?.pending) tags.push(badge("Email not verified", "in-tag-muted"));
     if (d.deleted) tags.push(badge("Deleted account", "in-tag-muted"));
     const info = [];

@@ -194,7 +194,7 @@ function renderUsersTable(users) {
 
     tbody.innerHTML = sortUsers(users).map(user => `
         <tr>
-            <td><button type="button" class="in-link in-user" data-player="account:${escapeHtml(user.username)}" title="Open player analytics"><strong>${escapeHtml(user.username)}</strong></button></td>
+            <td><button type="button" class="in-link in-user" data-player="account:${escapeHtml(user.username)}" title="Open player analytics"><strong title="${escapeHtml(user.username)}">${escapeHtml(user.username)}</strong></button></td>
             <td>
                 <div class="password-container">
                     <span class="password-text" data-password="${escapeHtml(user.password)}">••••••••</span>
@@ -211,12 +211,14 @@ function renderUsersTable(users) {
             <td class="num">${user.playtimeMs ? window.WebGFA.formatPlaytime(user.playtimeMs) : '—'}</td>
             <td class="num">${user.lastPlayed ? formatDate(user.lastPlayed) : '—'}</td>
             <td class="num">${user.coins}</td>
-            <td>${escapeHtml(user.email) || '<span style="color: #666;">N/A</span>'}</td>
+            <td>${user.email ? `<span class="cell-truncate" title="${escapeHtml(user.email)}">${escapeHtml(user.email)}</span>` : '<span class="cell-empty">N/A</span>'}</td>
             <td>${user.creationDate ? formatDate(user.creationDate) : 'N/A'}</td>
             <td>
-                <button class="small-btn edit-user-btn" data-username="${escapeHtml(user.username)}">Edit</button>
-                <button class="small-btn coins-btn" data-username="${escapeHtml(user.username)}">Coins</button>
-                <button class="danger-btn delete-user-btn" data-username="${escapeHtml(user.username)}">Delete</button>
+                <div class="row-actions">
+                    <button class="small-btn edit-user-btn" data-username="${escapeHtml(user.username)}">Edit</button>
+                    <button class="small-btn coins-btn" data-username="${escapeHtml(user.username)}">Coins</button>
+                    <button class="danger-btn delete-user-btn" data-username="${escapeHtml(user.username)}">Delete</button>
+                </div>
             </td>
         </tr>
     `).join('');
@@ -264,17 +266,39 @@ function attachUserTableListeners() {
     });
 }
 
+function roles(permissions) {
+    return String(permissions || '').split(',').map(role => role.trim()).filter(Boolean);
+}
+
+function isTestAccount(permissions) {
+    return roles(permissions).some(role => role.toLowerCase() === 'test');
+}
+
+// Rebuilds the permission list from the form, keeping any other roles the account already has.
+function withRoles(permissions, { admin, test }) {
+    const kept = roles(permissions).filter(role => !['admin', 'test'].includes(role.toLowerCase()));
+    if (admin) kept.unshift('admin');
+    if (test) kept.push('test');
+    return kept.join(',');
+}
+
 function renderPermissionBadge(permissions) {
-    return permissions?.includes('admin')
+    const role = permissions?.includes('admin')
         ? '<span class="badge badge-admin">Admin</span>'
         : '<span class="badge badge-regular">Regular</span>';
+    return isTestAccount(permissions)
+        ? role + '<span class="badge badge-test" title="Test account: hidden from analytics">Test</span>'
+        : role;
 }
 
 async function createUser() {
     const username = document.getElementById('new-username').value.trim();
     const password = document.getElementById('new-password').value;
     const email = document.getElementById('new-email').value.trim();
-    const permissions = document.getElementById('new-permissions').value;
+    const permissions = withRoles('', {
+        admin: document.getElementById('new-permissions').value === 'admin',
+        test: document.getElementById('new-test').checked,
+    });
     const coins = parseInt(document.getElementById('new-coins').value) || 100;
 
     try {
@@ -306,6 +330,7 @@ function openEditUserModal(username) {
     document.getElementById('edit-username').value = username;
     document.getElementById('edit-username-display').textContent = username;
     document.getElementById('edit-permissions').value = user.permissions.includes('admin') ? 'admin' : '';
+    document.getElementById('edit-test').checked = isTestAccount(user.permissions);
     document.getElementById('edit-password').value = '';
     document.getElementById('edit-email').value = user.email || '';
     document.getElementById('current-coins-display').textContent = user.coins;
@@ -315,7 +340,10 @@ function openEditUserModal(username) {
 
 async function updateUser() {
     const username = document.getElementById('edit-username').value;
-    const permissions = document.getElementById('edit-permissions').value;
+    const permissions = withRoles(allUsers.find(u => u.username === username)?.permissions, {
+        admin: document.getElementById('edit-permissions').value === 'admin',
+        test: document.getElementById('edit-test').checked,
+    });
     const newPassword = document.getElementById('edit-password').value;
     const email = document.getElementById('edit-email').value.trim();
     const oldEmail = allUsers.find(u => u.username === username)?.email || '';

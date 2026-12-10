@@ -96,6 +96,17 @@ db.exec(`
     WHERE session_id IS NOT NULL AND session_id != ''
 `);
 
+// Accounts with the `test` role are the owner's own testing accounts. Nothing they do is recorded
+// for analytics, and these per-connection views leave out anything they did before the role was set.
+// Every analytics read goes through a counted_* view instead of the raw table.
+db.exec(`
+    CREATE TEMP VIEW IF NOT EXISTS test_players AS
+        SELECT username, 'account:' || username AS player_key FROM main.users
+        WHERE ',' || replace(permissions, ' ', '') || ',' LIKE '%,test,%';
+    CREATE TEMP VIEW IF NOT EXISTS counted_game_activity AS
+        SELECT * FROM main.user_game_activity WHERE player_key NOT IN (SELECT player_key FROM test_players);
+`);
+
 function removeRetiredPermission(permissions: string): string {
     return permissions.split(',').filter(role => role.trim().toLowerCase() !== 'prem').join(',');
 }
@@ -180,8 +191,8 @@ const statements = {
     getGamePopularity: db.prepare('SELECT * FROM game_popularity WHERE game_name = ?'),
     getAllGamePopularity: db.prepare(`
         SELECT game_popularity.*, COALESCE((
-            SELECT SUM(playtime_ms) FROM user_game_activity
-            WHERE user_game_activity.game_name = game_popularity.game_name
+            SELECT SUM(playtime_ms) FROM counted_game_activity
+            WHERE counted_game_activity.game_name = game_popularity.game_name
         ), 0) AS playtime_ms
         FROM game_popularity ORDER BY all_time DESC
     `),
@@ -245,6 +256,21 @@ export interface DbGamePopularity {
     all_time: number;
     monthly: number;
     weekly: number;
+}
+
+/** True when the comma-separated permissions include this role. */
+export function hasRole(user: Pick<DbUser, 'permissions'> | undefined | null, role: string): boolean {
+    return Boolean(user?.permissions?.split(',').some(entry => entry.trim().toLowerCase() === role));
+}
+
+/** Test accounts use the site like anyone else, but never show up in analytics. */
+export function isTestAccount(user: Pick<DbUser, 'permissions'> | undefined | null): boolean {
+    return hasRole(user, 'test');
+}
+
+/** Same check for an analytics player key ("account:<name>" or "guest:<hash>"). */
+export function isTestPlayer(player: string): boolean {
+    return player.startsWith('account:') && isTestAccount(statements.getUserByUsername.get(player.slice(8)) as DbUser | undefined);
 }
 
 // Helper functions
