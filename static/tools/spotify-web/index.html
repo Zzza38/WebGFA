@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="/tools/spotify/style.css">
+  <title>Spotify Web Player · WebGFA</title>
+  <style>
+    /* Once Spotify is open it covers the whole window, site chrome included. */
+    body.spw-playing { overflow: hidden; }
+    #spotify-frame {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      z-index: 2147483647;
+      background: #121212;
+    }
+  </style>
+</head>
+
+<body>
+  <script src="/assets/js/site.js"></script>
+
+  <header class="wg-masthead">
+    <div class="wg-shell wg-masthead__inner">
+      <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+      <nav class="wg-nav" aria-label="Site">
+        <a href="/">Catalog</a>
+        <a href="/settings/">Settings</a>
+        <a href="/login/">Login</a>
+        <a href="/account/">Account</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wg-shell wg-page sp-page">
+    <div class="wg-heading wg-rise">
+      <h1 class="wg-title">Spotify Web Player</h1>
+      <p>The real Spotify website, with your own Spotify account. It loads through WebGFA, so it works where
+        spotify.com is blocked. WebGFA never sees your Spotify password: the connection to Spotify is encrypted inside
+        your browser.</p>
+    </div>
+
+    <section class="wg-panel sp-gate wg-rise" id="gate" hidden>
+      <h2>Log in to listen</h2>
+      <p>The Spotify web player is only for people with a WebGFA account.</p>
+      <a class="wg-btn" href="/login/">Log in</a>
+    </section>
+
+    <section class="wg-panel sp-gate wg-rise" id="start" hidden>
+      <p class="sp-status" id="status" role="status">Starting Spotify…</p>
+      <div class="sp-actions">
+        <button class="wg-btn" id="open" type="button">Open Spotify</button>
+        <button class="wg-btn wg-btn--ghost" id="new-tab" type="button" hidden>Open in a new tab</button>
+        <a class="wg-btn wg-btn--ghost" href="/tools/spotify/">Back to WebGFA's Spotify</a>
+      </div>
+      <p class="sp-muted">Sign in with your Spotify email. "Continue with Google" and "Continue with Apple" don't
+        work here yet. Audio needs a browser with Widevine DRM, which Chrome, Edge and Firefox have.</p>
+    </section>
+  </main>
+
+  <script src="/tools/spotify-web/lib/scramjet.all.js"></script>
+  <script src="/tools/spotify-web/lib/baremux/index.js"></script>
+  <script src="./main.js"></script>
+</body>
+
+</html>
