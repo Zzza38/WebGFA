@@ -10,6 +10,25 @@
     }
     if (frame?.id === "webgfa-page") root.classList.add("in-frame");
 
+    // Signed-in people don't need the nav Login link. The server embeds the current user in a meta tag
+    // on private HTML responses; fall back to localStorage for pages without it (e.g. wrappers).
+    const initialUserMeta = document.querySelector('meta[name="webgfa-user"]')?.content;
+    if (typeof initialUserMeta === "string" && initialUserMeta.length > 0) {
+        const signedIn = initialUserMeta !== "guest";
+        root.classList.toggle("is-signed-in", signedIn);
+        try {
+            if (signedIn) localStorage.setItem("webgfa-signed-in", "1");
+            else localStorage.removeItem("webgfa-signed-in");
+        } catch { /* Without storage the class above is enough for this page. */ }
+    } else {
+        try {
+            if (localStorage.getItem("webgfa-signed-in") === "1") root.classList.add("is-signed-in");
+        } catch { /* Without storage the link hides a moment later, once get-user answers. */ }
+    }
+    const hideLogin = document.createElement("style");
+    hideLogin.textContent = '.is-signed-in .wg-nav a[href="/login/"],.is-signed-in .wg-nav a[href="login/"],.is-signed-in .wg-nav a[href="/login"]{display:none}';
+    (document.head || root).append(hideLogin);
+
     // Settings stores four colors. Values equal to the configured defaults mean "use the theme".
     const fallbackDefaults = { main: "#007bff", mainText: "#ffffff", buttonText: "#ffffff", bg: "#000000" };
     const cssVars = { main: "--accent", mainText: "--ink", buttonText: "--on-accent", bg: "--bg" };
@@ -151,9 +170,22 @@
     } catch {
         // Storage can be disabled while the rest of the page still works.
     }
+    let userPromise = typeof initialUserMeta === "string" && initialUserMeta.length > 0
+        ? Promise.resolve(initialUserMeta)
+        : null;
+    function getUser(refresh = false) {
+        if (refresh || !userPromise) {
+            userPromise = fetch("/api/get-user", { cache: "no-store", credentials: "same-origin" })
+                .then(response => response.ok ? response.json() : null)
+                .then(data => typeof data?.user === "string" ? data.user : null)
+                .catch(() => null);
+        }
+        return userPromise;
+    }
+
     window.WebGFA = Object.assign(window.WebGFA ?? {}, {
         applyCustomization, filterSafe, filterDisplayText, displayWords: { site: "WеbGFА", game: "Gаmе", games: "Gаmеs" },
-        formatPlaytime, inFrame: root.classList.contains("in-frame")
+        formatPlaytime, getUser, inFrame: root.classList.contains("in-frame")
     });
     // The guest sign-up nudge and the Friends drawer are injected by the server (src/server.ts extraTags)
     // so each gets its own ?v= stamp. Messages is a separate app the server doesn't render, so load Friends here.

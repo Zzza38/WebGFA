@@ -19,3 +19,9 @@ body .wgf {
   --wgf-bg: #0b0d12;
   --wgf-accent: #007bff;
 }
+
+/* New-message toasts (components/webgfa-message-toasts.tsx) sit under the top bar, clear of the message composer. */
+.wgf-toasts.wgf-toasts--chat {
+  top: calc(env(safe-area-inset-top) + 64px);
+  bottom: auto;
+}

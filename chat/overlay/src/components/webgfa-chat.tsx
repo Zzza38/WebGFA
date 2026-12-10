@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MessagesView } from './views/messages';
 import { PeopleView } from './views/webgfa-people';
+import { MessageToasts } from './webgfa-message-toasts';
 import { CHAT_ACTIVITY_EVENT, clearChatMemory } from './use-chat';
 import { Icon } from './icon';
 import { instantParts } from '@/lib/format';
@@ -119,6 +120,7 @@ export function WebGfaChat({ initial, initialQuery, renderedAt }: {
       threadOpen && 'max-lg:flex max-lg:h-[var(--chat-h,calc(100dvh-3.5rem))] max-lg:flex-col max-lg:pb-0')}>
       {viewingPeople ? <PeopleView state={state} /> : <MessagesView state={state} />}
     </main>
+    <MessageToasts state={state} />
   </>;
 }
 

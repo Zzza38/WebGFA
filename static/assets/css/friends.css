@@ -609,6 +609,28 @@
     gap: 6px;
 }
 
+/* save-sync.js's "load your saves?" panel uses the same corner; while it's open, toasts move to the top. */
+html:has(.wgs-panel) .wgf-toasts {
+    top: 76px;
+    bottom: auto;
+}
+
+/* New-message toasts (/assets/js/message-toasts.js and the in-app ones in Messages): click anywhere to open the chat. */
+.wgf-toast--message {
+    cursor: pointer;
+}
+
+.wgf-toast__preview {
+    margin: 2px 0 0;
+    color: var(--wgf-ink-2);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
 @media (max-width: 560px) {
     .wgf-toasts {
         right: 12px;

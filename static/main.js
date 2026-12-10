@@ -108,6 +108,7 @@ const gameTiles = new Map();
 const toolTiles = new Map();
 
 // ---------- Artwork manifest ----------
+const catalogMeta = document.querySelector('meta[name="webgfa-catalog"]')?.dataset ?? {};
 const ARTWORK_MANIFESTS = [
     { path: "/assets/json/catalog-imports.json", type: "game", sourceRecords: true },
     { path: "/assets/json/game-artwork-sources.json", type: "game", sourceRecords: true },
@@ -135,20 +136,45 @@ function artworkFor(name, type) {
 }
 
 async function loadArtwork() {
-    const manifests = await Promise.allSettled(ARTWORK_MANIFESTS.map(async ({ path, type, sourceRecords }) => {
-        const response = await fetch(path, { headers: { Accept: "application/json" } });
-        if (!response.ok) return [];
-        const data = await response.json();
-        if (!data || typeof data !== "object" || Array.isArray(data)) return [];
-        return Object.entries(data).flatMap(([label, value]) => {
-            const url = safeArtworkUrl(sourceRecords ? value?.image : value, sourceRecords || type === "tool");
-            return url ? [{ type, label, url }] : [];
-        });
-    }));
-    // The local manifest is last so a captured screenshot wins over a remote source.
-    for (const result of manifests) {
-        if (result.status !== "fulfilled") continue;
-        for (const { type, label, url } of result.value) artwork[type].set(label, url);
+    let loaded = false;
+    try {
+        const response = await fetch(catalogMeta.artwork || "/api/artwork", { headers: { Accept: "application/json" } });
+        if (response.ok) {
+            const data = await response.json();
+            const prefix = typeof data?.cdnPrefix === "string" ? data.cdnPrefix : "";
+            if (data?.game && typeof data.game === "object") {
+                for (const [label, value] of Object.entries(data.game)) {
+                    if (typeof value !== "string") continue;
+                    const resolved = /^(?:https?:|\/)/i.test(value) ? value : prefix + value;
+                    const url = safeArtworkUrl(resolved, true);
+                    if (url) artwork.game.set(label, url);
+                }
+                if (data.tool && typeof data.tool === "object") {
+                    for (const [label, value] of Object.entries(data.tool)) {
+                        const url = safeArtworkUrl(value, true);
+                        if (url) artwork.tool.set(label, url);
+                    }
+                }
+                loaded = true;
+            }
+        }
+    } catch { /* fall back to individual manifests below */ }
+    if (!loaded) {
+        const manifests = await Promise.allSettled(ARTWORK_MANIFESTS.map(async ({ path, type, sourceRecords }) => {
+            const response = await fetch(path, { headers: { Accept: "application/json" } });
+            if (!response.ok) return [];
+            const data = await response.json();
+            if (!data || typeof data !== "object" || Array.isArray(data)) return [];
+            return Object.entries(data).flatMap(([label, value]) => {
+                const url = safeArtworkUrl(sourceRecords ? value?.image : value, sourceRecords || type === "tool");
+                return url ? [{ type, label, url }] : [];
+            });
+        }));
+        // The local manifest is last so a captured screenshot wins over a remote source.
+        for (const result of manifests) {
+            if (result.status !== "fulfilled") continue;
+            for (const { type, label, url } of result.value) artwork[type].set(label, url);
+        }
     }
     for (const tile of gameTiles.values()) applyArtwork(tile, tile.querySelector('.tile-cover'));
     for (const tile of toolTiles.values()) applyArtwork(tile, tile.querySelector('.tile-cover'), "tool");
@@ -254,7 +280,7 @@ function sortGames(games, sortBy) {
 // Game Link Loading Code
 async function loadGames() {
     try {
-        const response = await fetch('/api/getGames');
+        const response = await fetch(catalogMeta.games || '/api/getGames');
         if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
         const { base } = await response.json();
         allGames = Object.entries(base).map(([name, link]) => ({ name, link }));
@@ -266,7 +292,7 @@ async function loadGames() {
 }
 async function loadTools() {
     try {
-        const response = await fetch('/api/getTools');
+        const response = await fetch(catalogMeta.tools || '/api/getTools');
         if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
         const toolsJSON = await response.json();
         const tools = toolsJSON.base;
@@ -438,6 +464,7 @@ searchInput.addEventListener('keydown', event => {
     }
 });
 reloadCustomization();
+feed.prefetch();
 Promise.allSettled([loadTools(), loadGames(), loadPopGames(), loadArtwork()])
     .then(() => feed.start())
     .finally(revealReadyTitle)

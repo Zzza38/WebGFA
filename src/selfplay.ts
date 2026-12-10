@@ -21,7 +21,7 @@ const PATHS = new Set([
 ]);
 
 // Only these request headers are forwarded upstream; nothing identifying WebGFA or its cookies goes along.
-const FORWARD = new Set(['authorization', 'content-type', 'content-length', 'accept', 'accept-encoding', 'range']);
+const FORWARD = new Set(['authorization', 'content-type', 'content-length', 'accept', 'accept-encoding', 'range', 'if-none-match', 'if-modified-since']);
 
 // Reads the small JSON result of an accepted upload as it streams past, for the admin panel's stats.
 // The WebGFA account comes from this site's own session cookie, which is never sent upstream.

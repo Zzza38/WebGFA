@@ -28,7 +28,8 @@ body {
 
 .toolbar {
     position: relative;
-    z-index: 1;
+    /* Above the announcement banner (z-index 5), so toolbar panels open over it. */
+    z-index: 6;
     display: grid;
     grid-template-columns: auto auto auto auto minmax(0, 1fr);
     grid-auto-flow: column;
@@ -257,77 +258,6 @@ iframe {
     text-overflow: ellipsis;
 }
 
-.report-panel fieldset {
-    margin: 0 0 12px;
-    padding: 0;
-    border: 0;
-}
-
-.report-panel legend,
-.report-note-label {
-    margin-bottom: 6px;
-    padding: 0;
-    color: var(--ink-3);
-    font: 500 10.5px/1.2 "Martian Mono", ui-monospace, monospace;
-    text-transform: uppercase;
-    letter-spacing: .04em;
-}
-
-.report-note-label {
-    display: block;
-}
-
-.report-note-label span {
-    text-transform: none;
-}
-
-.report-reasons {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
-}
-
-.report-reasons label {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-height: 32px;
-    padding: 0 8px;
-    border: 1px solid var(--line-2);
-    border-radius: 6px;
-    font-size: 13px;
-    cursor: pointer;
-}
-
-.report-reasons label:has(input:checked) {
-    border-color: var(--accent);
-    background: color-mix(in oklab, var(--accent), transparent 88%);
-}
-
-.report-reasons input {
-    margin: 0;
-    accent-color: var(--accent);
-}
-
-.report-panel textarea {
-    box-sizing: border-box;
-    width: 100%;
-    padding: 8px 10px;
-    border: 1px solid var(--line-2);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--ink);
-    font: inherit;
-    font-size: 13px;
-    resize: vertical;
-}
-
-.report-panel textarea:focus-visible,
-.report-reasons label:has(input:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-}
-
 .report-status {
     min-height: 18px;
     margin: 8px 0 4px;
@@ -343,32 +273,363 @@ iframe {
     color: #f87171;
 }
 
-.report-actions {
+/* Report a problem: header, reason cards, note and footer. */
+.report-dialog {
+    --report-pad: 18px;
+    --report-field: color-mix(in oklab, var(--raised), var(--bg) 45%);
     display: flex;
-    justify-content: flex-end;
-    gap: 6px;
+    flex-direction: column;
+    gap: 16px;
+    width: min(24rem, calc(100vw - 20px));
+    max-height: calc(100dvh - 72px);
+    padding: var(--report-pad);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 10px;
+    box-shadow: 0 24px 60px -16px #000d;
 }
 
-.toolbar .report-actions button {
-    width: auto;
-    height: 34px;
-    min-height: 34px;
-    padding: 0 12px;
+.report-dialog *,
+.report-dialog *::before,
+.report-dialog *::after {
+    box-sizing: border-box;
+}
+
+.report-dialog[hidden] {
+    display: none;
+}
+
+.report-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.report-badge {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    background: color-mix(in oklab, var(--accent), transparent 84%);
+    color: color-mix(in oklab, var(--accent), var(--ink) 45%);
+}
+
+.report-titles {
+    flex: 1;
+    min-width: 0;
+    padding-top: 1px;
+}
+
+.report-dialog h2 {
+    margin: 0;
+    font: 700 17px/1.2 "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+    letter-spacing: -.01em;
+}
+
+.report-dialog .report-page {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 4px 0 0;
+    color: var(--ink-2);
     font-size: 13px;
 }
 
-.toolbar .report-actions .report-send {
+.report-dialog .report-page.is-empty {
+    white-space: normal;
+}
+
+.report-kind {
+    flex: none;
+    padding: 2px 6px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    color: var(--ink-3);
+    font: 500 9.5px/1.3 "Martian Mono", ui-monospace, monospace;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.report-name {
+    overflow: hidden;
+    color: var(--ink);
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.toolbar .report-dialog .report-close {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+    margin: -4px -6px 0 0;
+    color: var(--ink-3);
+}
+
+.toolbar .report-dialog .report-close .toolbar-icon {
+    width: 16px;
+    height: 16px;
+}
+
+.report-fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.report-eyebrow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 8px;
+    padding: 0;
+    color: var(--ink-3);
+    font: 500 10.5px/1.3 "Martian Mono", ui-monospace, monospace;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.report-optional {
+    color: color-mix(in oklab, var(--ink-3), var(--raised) 30%);
+    font-size: 9.5px;
+    letter-spacing: .04em;
+}
+
+.report-reasons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: 8px;
+}
+
+.report-reason {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: 10px;
+    min-height: 80px;
+    padding: 10px 10px 11px 12px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: var(--report-field);
+    color: var(--ink-2);
+    cursor: pointer;
+    transition: border-color .15s, background-color .15s, color .15s;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.report-reason:hover {
+    border-color: color-mix(in oklab, var(--line-2), var(--ink) 18%);
+    background: var(--hover);
+    color: var(--ink);
+}
+
+/* The real radio stays in place for keyboards and screen readers, just invisible. */
+.toolbar .report-reason input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    border: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.report-reason-icon {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: var(--raised);
+    color: var(--ink-3);
+    transition: background-color .15s, color .15s;
+}
+
+.report-reason-icon .toolbar-icon {
+    width: 17px;
+    height: 17px;
+}
+
+.report-reason-dot {
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    border: 1.5px solid var(--line-2);
+    border-radius: 50%;
+    transition: border-color .15s, background-color .15s, box-shadow .15s;
+}
+
+.report-reason-text {
+    grid-column: 1 / -1;
+    align-self: end;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.report-reason:has(input:checked) {
+    border-color: var(--accent);
+    background: color-mix(in oklab, var(--accent), var(--raised) 86%);
+    color: var(--ink);
+}
+
+.report-reason:has(input:checked) .report-reason-icon {
+    background: color-mix(in oklab, var(--accent), transparent 78%);
+    color: color-mix(in oklab, var(--accent), var(--ink) 40%);
+}
+
+.report-reason:has(input:checked) .report-reason-dot {
+    border-color: var(--accent);
+    background: var(--accent);
+    box-shadow: inset 0 0 0 3px var(--raised);
+}
+
+.report-reason:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.toolbar .report-reason input:focus-visible {
+    outline: none;
+}
+
+.report-note-field .report-eyebrow {
+    cursor: default;
+}
+
+.report-dialog textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 84px;
+    max-height: 40vh;
+    padding: 10px 12px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: var(--report-field);
+    color: var(--ink);
+    font: 14px/1.45 "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+    resize: vertical;
+    transition: border-color .15s, box-shadow .15s;
+}
+
+.report-dialog textarea::placeholder {
+    color: var(--ink-3);
+}
+
+.report-dialog textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent), transparent 78%);
+}
+
+.report-dialog .report-status {
+    min-height: 0;
+    margin: 0;
+    padding: 9px 12px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: var(--report-field);
+    color: var(--ink-2);
+    font-size: 13px;
+}
+
+/* Empty, it takes no space, but stays in the page so screen readers still hear updates. */
+.report-dialog .report-status:empty {
+    margin-bottom: -16px;
+    padding: 0;
+    border: 0;
+}
+
+.report-dialog .report-status.is-done {
+    border-color: color-mix(in oklab, #4ade80, transparent 60%);
+    background: color-mix(in oklab, #4ade80, var(--raised) 88%);
+    color: #86efac;
+}
+
+.report-dialog .report-status.is-error {
+    border-color: color-mix(in oklab, #f87171, transparent 55%);
+    background: color-mix(in oklab, #f87171, var(--raised) 88%);
+    color: #fca5a5;
+}
+
+.report-dialog .report-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin: 0 calc(var(--report-pad) * -1) calc(var(--report-pad) * -1);
+    padding: 14px var(--report-pad) var(--report-pad);
+    border-top: 1px solid var(--line);
+}
+
+.toolbar .report-dialog .report-actions button {
+    width: auto;
+    height: 38px;
+    min-height: 38px;
+    padding: 0 16px;
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    color: var(--ink);
+    font-size: 13.5px;
+    font-weight: 650;
+}
+
+.toolbar .report-dialog .report-actions .report-cancel:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--line-2), var(--ink) 18%);
+}
+
+.toolbar .report-dialog .report-actions .report-send {
+    border-color: var(--accent);
     background: var(--accent);
     color: #fff;
 }
 
-.toolbar .report-actions .report-send:hover:not(:disabled) {
+.toolbar .report-dialog .report-actions .report-send:hover:not(:disabled) {
     background: color-mix(in oklab, var(--accent), #fff 12%);
     color: #fff;
 }
 
-.toolbar .report-actions .report-send:disabled {
-    opacity: .5;
+.toolbar .report-dialog .report-actions .report-send:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+.toolbar .report-dialog .report-actions button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+    .report-dialog {
+        --report-pad: 16px;
+        position: fixed;
+        inset: 58px 10px auto 10px;
+        width: auto;
+        max-height: calc(100dvh - 68px);
+    }
+
+    .report-dialog .report-actions button {
+        flex: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .report-reason,
+    .report-reason-icon,
+    .report-reason-dot,
+    .report-dialog textarea {
+        transition: none;
+    }
 }
 
 /* Save states panel: reuses the report panel's box. */

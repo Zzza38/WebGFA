@@ -1,5 +1,464 @@
 [
   {
+    "version": "2.0.74",
+    "date": "2026-12-10",
+    "note": "Loading your account saves no longer fails with a \"$scramjet\" database error."
+  },
+  {
+    "version": "2.0.73",
+    "date": "2026-12-10",
+    "note": "The Report a problem window has a cleaner design that fits phones better."
+  },
+  {
+    "version": "2.0.72",
+    "date": "2026-12-10",
+    "note": "You stay logged in after closing your browser, and the real Spotify keeps you signed in too."
+  },
+  {
+    "version": "2.0.71",
+    "date": "2026-12-10",
+    "note": "Messages works through the school launcher again, and new messages now pop up as a toast on any page."
+  },
+  {
+    "version": "2.0.70",
+    "date": "2026-12-10",
+    "notes": [
+      "Pages load faster on repeat visits and use much less data.",
+      "The home page loads its game artwork and recommendations faster and in smaller pieces.",
+      "Game pages and tools no longer download unused background scripts."
+    ]
+  },
+  {
+    "version": "2.0.69",
+    "date": "2026-12-10",
+    "notes": [
+      "TikTok is now the real TikTok website, with your own TikTok account. It replaces the old TikTok player.",
+      "Spotify loads a little faster."
+    ]
+  },
+  {
+    "version": "2.0.68",
+    "date": "2026-12-10",
+    "notes": [
+      "Renamed the Spotify tool that plays from YouTube Music to Fake Spotify.",
+      "Renamed Spotify Web Player to Spotify."
+    ]
+  },
+  {
+    "version": "2.0.67",
+    "date": "2026-12-10",
+    "note": "The Login link is hidden once you're signed in."
+  },
+  {
+    "version": "2.0.66",
+    "date": "2026-12-10",
+    "note": "Tools now have new thumbnails."
+  },
+  {
+    "version": "2.0.65",
+    "date": "2026-12-10",
+    "note": "Krillion's menus and modes open through the school launcher again."
+  },
+  {
+    "version": "2.0.64",
+    "date": "2026-12-10",
+    "commit": "b5fbffc317df643d58b8ca8c4b98f2d14853a1f6",
+    "note": "Apple and email sign-in now work in the real Spotify web player."
+  },
+  {
+    "version": "2.0.63",
+    "date": "2026-12-10",
+    "commit": "ad3ccd8e20b4a903478d7e649f31a8425b179e7a",
+    "note": "The real Spotify web player now works through the school launcher."
+  },
+  {
+    "version": "2.0.62",
+    "date": "2026-12-10",
+    "commit": "1414c8d6b0c325821eed98ce599db5d1a27569d8",
+    "note": "Added the real Spotify web player, which opens through the site."
+  },
+  {
+    "version": "2.0.61",
+    "date": "2026-12-10",
+    "commit": "95d7478a6b46cc5ac16a9b49eacb0ebe3ad97d9e",
+    "note": "Cloaked pages now add their frames only once the page is idle, so they load more smoothly."
+  },
+  {
+    "version": "2.0.60",
+    "date": "2026-12-09",
+    "commit": "3e920e480b1741e80be286233250fa1ae7ff71c1",
+    "note": "Spotify no longer matches a song to a different song that shares a few words."
+  },
+  {
+    "version": "2.0.59",
+    "date": "2026-12-09",
+    "commit": "cb44322157136891202a5c82c698bcfee0c3c160",
+    "note": "Spotify playlists now save four songs at a time."
+  },
+  {
+    "version": "2.0.58",
+    "date": "2026-12-09",
+    "commit": "a7b172a29469156e61318fd4909025fbeb9b2a0c",
+    "note": "The Spotify play button now matches the song that is playing."
+  },
+  {
+    "version": "2.0.57",
+    "date": "2026-12-09",
+    "commit": "18e4c868c82956cbc41373b0f13d101a13f25289",
+    "note": "The site now keeps its request log reliably, so restarts no longer erase records."
+  },
+  {
+    "version": "2.0.56",
+    "date": "2026-12-09",
+    "commit": "bd0a6a983abc38c51058163d7dda1657485015ae",
+    "note": "When two devices changed the same game, the save that changed most recently now wins instead of the one that uploaded last."
+  },
+  {
+    "version": "2.0.55",
+    "date": "2026-12-09",
+    "commit": "d96fc8dbd5cff3291b28f6ddd473d576433acf0f",
+    "note": "Test accounts no longer count in analytics, and the admin Users table is tidier."
+  },
+  {
+    "version": "2.0.54",
+    "date": "2026-12-09",
+    "commit": "62729e63320e02117015d8b6ee3ec20a3d5f2d4b",
+    "note": "The Friends drawer now lists everyone."
+  },
+  {
+    "version": "2.0.53",
+    "date": "2026-12-09",
+    "commit": "7869f1cc7e610a85ea2da1d77173ff153a22607d",
+    "note": "Krillion now loads through the school launcher."
+  },
+  {
+    "version": "2.0.52",
+    "date": "2026-12-09",
+    "commit": "a3a05bb47b4608c6ee55e6019ef89a17154caa14",
+    "note": "Added site announcements that show to everyone at the top of the page."
+  },
+  {
+    "version": "2.0.51",
+    "date": "2026-12-09",
+    "commit": "26955c4bbd8895416cd0df77b2bece42418a2317",
+    "notes": [
+      "Added save states, so you can save a game's progress under a name and go back to it later.",
+      "Added a full screen button to the game toolbar."
+    ]
+  },
+  {
+    "version": "2.0.50",
+    "date": "2026-12-09",
+    "commit": "b17ea36120712034fe9b46f158bf1ca9b8b3d852",
+    "note": "Added YouTube, TikTok and Spotify tools."
+  },
+  {
+    "version": "2.0.49",
+    "date": "2026-12-08",
+    "commit": "1739b58952ea52dadb2c6f4dd707eaab9c036112",
+    "note": "Doki Doki Literature Club no longer crashes while it loads."
+  },
+  {
+    "version": "2.0.48",
+    "date": "2026-12-08",
+    "commit": "010bb5cec615064880aa031dba77aac64cac7464",
+    "note": "Hid Krillion's Puffer Party, which can't run through the proxy."
+  },
+  {
+    "version": "2.0.47",
+    "date": "2026-12-08",
+    "commit": "fe02219bdecf917d41cb15da2e29144745e59be5",
+    "note": "Ren'Py games now load their artwork before the game starts."
+  },
+  {
+    "version": "2.0.46",
+    "date": "2026-12-08",
+    "commit": "1bda53128c455f128574a263f13a529e89f9080b",
+    "notes": [
+      "Brought back the last 4 Unity games.",
+      "Added Backwoods and NASCAR."
+    ]
+  },
+  {
+    "version": "2.0.45",
+    "date": "2026-12-07",
+    "commit": "4021d234d6af9856a75ba5a7336f2818c9f7bfb0",
+    "note": "Ads are now blocked in every game."
+  },
+  {
+    "version": "2.0.44",
+    "date": "2026-12-07",
+    "commit": "e5f76828136dfb748f66951723a1d0886bd01665",
+    "note": "Hid Nova Billiard."
+  },
+  {
+    "version": "2.0.43",
+    "date": "2026-12-07",
+    "commit": "600f358eed7bc0115469f8ec8d0e396cb9c5b793",
+    "note": "Brought back 10 more Unity games."
+  },
+  {
+    "version": "2.0.42",
+    "date": "2026-12-07",
+    "commit": "2e4ef111dc2d6fec7a7c628d87c0f308409a8a87",
+    "note": "Brought back 19 more Unity games."
+  },
+  {
+    "version": "2.0.41",
+    "date": "2026-12-07",
+    "commit": "7375fd1ecd29d05d47eb693489661ba3edab756b",
+    "note": "Brought back 12 Unity games."
+  },
+  {
+    "version": "2.0.40",
+    "date": "2026-12-07",
+    "commit": "80d9ac40d32eb67722c0d7c35ded53bbcee8e3ea",
+    "note": "Fixed Tomb of the Mask."
+  },
+  {
+    "version": "2.0.39",
+    "date": "2026-12-07",
+    "commit": "8a8e7cebe729b8a8b4f9698c90c72435a1fec105",
+    "note": "Friends and Messages stay signed in on every device."
+  },
+  {
+    "version": "2.0.38",
+    "date": "2026-12-07",
+    "commit": "22cee71305c3865bf3e08ed9062c82a1a9ce54f4",
+    "note": "The admin panel has a new Self-play tab."
+  },
+  {
+    "version": "2.0.37",
+    "date": "2026-12-07",
+    "commit": "c2bcac956694c6f408499477b331b43a67dd7a7c",
+    "note": "Level Devil now has a cover."
+  },
+  {
+    "version": "2.0.36",
+    "date": "2026-12-07",
+    "commit": "ab95765259113343146f81583c908cf1f460abfc",
+    "note": "The background chess practice now runs on the Rookery SDK."
+  },
+  {
+    "version": "2.0.35",
+    "date": "2026-12-07",
+    "commit": "ed4851773133d8bbfa0292ee5b16a02380f62447",
+    "note": "A single save that can't be backed up no longer causes every game save to be dropped."
+  },
+  {
+    "version": "2.0.34",
+    "date": "2026-12-07",
+    "commit": "6fe179eb5ee9e370b9f74f4aff8281d9c064129f",
+    "note": "The tab cloak icon now shows in the school launcher too."
+  },
+  {
+    "version": "2.0.33",
+    "date": "2026-12-07",
+    "commit": "c68b34b3ee2368059eacd3c3aff319fee8ca33d0",
+    "notes": [
+      "Added Level Devil.",
+      "Games in folders with spaces in the name now open."
+    ]
+  },
+  {
+    "version": "2.0.32",
+    "date": "2026-12-07",
+    "commit": "54ffe2b246de9175cd7b834520fde216ae4aabc8",
+    "note": "While a page is open, your browser now helps the Rookery chess bot practice in the background."
+  },
+  {
+    "version": "2.0.31",
+    "date": "2026-12-06",
+    "commit": "d15d1e73850367b728996f4b59e9fcce900b1c9a",
+    "note": "Doki Doki Literature Club now uses its title screen as its cover."
+  },
+  {
+    "version": "2.0.30",
+    "date": "2026-12-06",
+    "commit": "d895317ff7329bf98dd9aaeb78697c8d601da17b",
+    "note": "Added Doki Doki Literature Club."
+  },
+  {
+    "version": "2.0.29",
+    "date": "2026-12-06",
+    "commit": "0aee6453234b08e1473726b83dd4a29401e165df",
+    "note": "Removed the T3 Code tool."
+  },
+  {
+    "version": "2.0.28",
+    "date": "2026-12-05",
+    "commit": "e9ea9e330d312ba08654f9c8430b6665cef07937",
+    "note": "Game thumbnails now load from the faster download host too."
+  },
+  {
+    "version": "2.0.27",
+    "date": "2026-12-05",
+    "commit": "74e786beb9aaf1828170eb4a05e441754eb745f0",
+    "note": "Heavy game files now load from a faster download host first."
+  },
+  {
+    "version": "2.0.26",
+    "date": "2026-12-05",
+    "commit": "c4d9ed741f46f9baf4b55f26b504235ff3a59c77",
+    "note": "Roblox works through the school launcher and is hidden from everyone except admins."
+  },
+  {
+    "version": "2.0.25",
+    "date": "2026-12-05",
+    "commit": "b44cc3880b842b884d98246798495eac1642aa3b",
+    "note": "The school launcher now runs without needing a separate server, so it stays up more reliably."
+  },
+  {
+    "version": "2.0.24",
+    "date": "2026-12-04",
+    "commit": "a15aff51096dcfff8a15de5d82191b142984b140",
+    "note": "Admins can play Roblox through a Web Play proxy."
+  },
+  {
+    "version": "2.0.23",
+    "date": "2026-12-04",
+    "commit": "359eacfbd57e8ee162dd0139ac447f97f6b8ee2b",
+    "note": "Added a report button to the toolbar so you can flag broken games."
+  },
+  {
+    "version": "2.0.22",
+    "date": "2026-12-04",
+    "commit": "92bc289a9a46187b6c4eb1595ce349a0c0cc3137",
+    "note": "Tetris Rosy Retrospection now loads from a patched cartridge."
+  },
+  {
+    "version": "2.0.21",
+    "date": "2026-12-04",
+    "commit": "54c0dff50596cda256778ee5d20067b66a9e4776",
+    "note": "The rest of the Game Boy games load through backup mirrors too."
+  },
+  {
+    "version": "2.0.20",
+    "date": "2026-12-04",
+    "commit": "406397168270fb3d4438d342afc1ca7398f1d746",
+    "note": "Logging in on a new device no longer signs you out on your other devices."
+  },
+  {
+    "version": "2.0.19",
+    "date": "2026-12-04",
+    "commit": "65e828297a3bc65f0db8dd406bef1aa5142fa749",
+    "note": "Tetris, Super Mario Land and Pokemon Blue load through backup mirrors, so they start more reliably."
+  },
+  {
+    "version": "2.0.18",
+    "date": "2026-12-04",
+    "commit": "0f8bf959faaa3d2901a983d849caadcac3cbdaad",
+    "note": "Pokemon Yellow, Pokemon Red and Link's Awakening load through backup mirrors, so they start more reliably."
+  },
+  {
+    "version": "2.0.17",
+    "date": "2026-12-04",
+    "commit": "b32f43e7e2f804f8ece5edb9caf90a86f1a5e3a9",
+    "note": "Added Roblox, which opens its official Web Play beta."
+  },
+  {
+    "version": "2.0.16",
+    "date": "2026-12-04",
+    "commit": "76277a2179d92e53220b970b8fcec31da5b9d98a",
+    "note": "Geometry Dash loads through backup mirrors, so it starts more reliably."
+  },
+  {
+    "version": "2.0.15",
+    "date": "2026-12-04",
+    "commit": "49e36d1e22ab3a3485d4cf661581a9c575248840",
+    "note": "Geometry Dash now runs with a working version of the game."
+  },
+  {
+    "version": "2.0.14",
+    "date": "2026-12-04",
+    "commit": "d34a3ec224c38ac23f461b5ee76250026022f5ae",
+    "notes": [
+      "The signup and email-change code steps now remind you to check your spam folder.",
+      "The admin player panel shows the exact time someone was first seen."
+    ]
+  },
+  {
+    "version": "2.0.13",
+    "date": "2026-12-04",
+    "commit": "84ba73ed065ab33d9678a3a1368d21c940a896c2",
+    "note": "Admins get a T3 Code tool."
+  },
+  {
+    "version": "2.0.12",
+    "date": "2026-12-04",
+    "commit": "0e996936dd354d1ed8df98c265b8c1bfb95d76c9",
+    "notes": [
+      "Added Krillion.",
+      "Web SSH now fills in the host for you."
+    ]
+  },
+  {
+    "version": "2.0.11",
+    "date": "2026-12-04",
+    "commit": "9a7e52f36212c99f4b1bfd3c2608c37b550dee29",
+    "note": "Web SSH opens on its login form, so it works inside frames."
+  },
+  {
+    "version": "2.0.10",
+    "date": "2026-12-04",
+    "commit": "5cd278faf2d2e5789649d15902a698a63dc42bb5",
+    "note": "Admins get a Web SSH tool."
+  },
+  {
+    "version": "2.0.9",
+    "date": "2026-12-04",
+    "commit": "d34b79433748d80ae8cee1f40b78a3685d93472b",
+    "note": "The Save Data Manager now shows and manages saves one game at a time."
+  },
+  {
+    "version": "2.0.8",
+    "date": "2026-12-03",
+    "commit": "63ce2cec27e36743062a4fc624f0f766749cd952",
+    "note": "Added a panic key. Pick a key and a site in Settings, and pressing the key sends the whole tab there."
+  },
+  {
+    "version": "2.0.7",
+    "date": "2026-12-03",
+    "commit": "adb00ea394c56ef558948bc19b8051eeb8bb4fe9",
+    "note": "Friends moved out of Messages into a drawer you can open from any page."
+  },
+  {
+    "version": "2.0.6",
+    "date": "2026-12-03",
+    "commit": "12a2fbea9d29d6ca54ae00ce890d72070497bb3d",
+    "note": "The admin panel has a new analytics dashboard with game stats and player and game panels."
+  },
+  {
+    "version": "2.0.5",
+    "date": "2026-12-03",
+    "commit": "581dbe8fe4b63729d70cd5eeded00a6671dd2f4f",
+    "note": "Admins get new analytics data behind the upcoming dashboard."
+  },
+  {
+    "version": "2.0.4",
+    "date": "2026-12-03",
+    "commit": "921e7b37b4881044c0bdf7df6e61cd347f2e299d",
+    "note": "Playtime keeps counting when a game runs inside a school launcher frame."
+  },
+  {
+    "version": "2.0.3",
+    "date": "2026-12-03",
+    "commit": "716b784599ce0a91de5e2941bef4f4e287f41305",
+    "note": "The signup popup now updates right away instead of showing an old copy."
+  },
+  {
+    "version": "2.0.2",
+    "date": "2026-12-03",
+    "commit": "d94250532a9889a31ec0b80b8f96de952c3616c4",
+    "note": "Removed the Discord links from the site."
+  },
+  {
+    "version": "2.0.1",
+    "date": "2026-12-03",
+    "commit": "cecb74645907ee7c06122fb74e9989817c739860",
+    "note": "Player counts by time now show in your own time zone."
+  },
+  {
     "version": "2.0.0",
     "date": "2026-12-03",
     "commit": "14d184a88b0a137545b257b649ef31ef2f31d93f",

@@ -28,7 +28,8 @@ function openAboutBlank() {
     doc.head.append(viewport, favicon, styles);
 
     // The popup has no server-rendered HTML, so hand it this page's version-stamped Friends script URL.
-    const friendsSrc = document.querySelector('script[src*="/assets/js/friends.js"]')?.src;
+    const friendsSrc = document.querySelector('script[src*="/assets/js/friends.js"]')?.src
+        || (cloakAssets.friends ? new URL(cloakAssets.friends, location.href).href : null);
     if (friendsSrc) doc.documentElement.dataset.friendsSrc = friendsSrc;
     // The panic key must also work while focus is on the popup's toolbar.
     const panicSrc = document.querySelector('script[src*="/assets/js/panic-key.js"]')?.src;

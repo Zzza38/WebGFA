@@ -1,5 +1,5 @@
-// Scramjet's service worker for the Spotify web player (/tools/spotify-web/). Registered with scope /scramjet/,
-// so it only sees proxied pages under /scramjet/go/ and never the rest of the site.
+// Scramjet's service worker for the real Spotify and TikTok websites (/tools/spotify-web/, /tools/tiktok/).
+// Registered with scope /scramjet/, so it only sees proxied pages under /scramjet/go/ and never the rest of the site.
 //
 // It also runs on the S3 launcher's origin (s3/index.html), where every path is the bucket's and the launcher's
 // own worker fetches pages from the site. A worker script always comes from the network, never through another
@@ -62,7 +62,18 @@ const DISPATCH_WAIT_MS = 300;
 const MAX_REMEMBERED_RESPONSES = 200;
 const responseCookies = new Map();
 const bareFetch = scramjet.client.fetch.bind(scramjet.client);
+// Scramjet 1.1 needs the public suffix list for every request and keeps it for an hour. Without a fresh copy, each
+// request in flight downloads it again: TikTok's first page load fetched it 63 times at once (about 15 MB), and
+// every script waited about 12 seconds for that. Share one download per worker instead. Scramjet only reads text().
+const SUFFIX_LIST = "https://publicsuffix.org/list/public_suffix_list.dat";
+let suffixList = null;
 scramjet.client.fetch = async (url, init) => {
+  if (String(url) === SUFFIX_LIST) {
+    suffixList ??= bareFetch(url, init)
+      .then(response => response.ok ? response.text() : Promise.reject(new Error(`HTTP ${response.status}`)))
+      .catch(error => { suffixList = null; throw error; });
+    return new Response(await suffixList);
+  }
   const response = await bareFetch(url, init);
   const key = Object.keys(response.rawHeaders || {}).find(name => name.toLowerCase() === "set-cookie");
   if (key) {
@@ -84,6 +95,56 @@ scramjet.dispatch = (client, data) => {
   }
   return Promise.race([dispatch(client, data), sleep(DISPATCH_WAIT_MS)]);
 };
+
+// Scramjet 1.1 keeps its cookie jar in memory and loses it whenever the browser stops this worker, which it does
+// soon after the last Spotify tab closes. That signed everyone out of Spotify every time. Its own saving doesn't help:
+// it only saves after a page sets document.cookie, never for Set-Cookie headers (where Spotify's login cookie comes
+// from), and CookieStore.load() returns early when given the object it saved, so nothing is ever read back. This
+// keeps the jar in our own IndexedDB database instead: loaded before the first proxied request, saved after every
+// change.
+const JAR_DB = "webgfa-scramjet-cookies";
+function jarStore(mode) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(JAR_DB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("jar");
+    open.onsuccess = () => {
+      const tx = open.result.transaction("jar", mode);
+      tx.oncomplete = tx.onabort = () => open.result.close();
+      resolve(tx.objectStore("jar"));
+    };
+    open.onerror = () => reject(open.error);
+  });
+}
+const jarLoaded = (async () => {
+  const store = await jarStore("readonly");
+  const saved = await new Promise((resolve, reject) => {
+    const read = store.get("cookies");
+    read.onsuccess = () => resolve(read.result);
+    read.onerror = () => reject(read.error);
+  });
+  if (typeof saved !== "string") return;
+  // Anything a page set while the jar was loading is newer than the saved copy.
+  scramjet.cookieStore.cookies = { ...JSON.parse(saved), ...scramjet.cookieStore.cookies };
+})().catch(error => console.warn("Couldn't load saved cookies", error));
+let jarSaving = Promise.resolve();
+let jarDirty = false;
+function saveJar() {
+  if (jarDirty) return jarSaving;
+  jarDirty = true;
+  jarSaving = jarLoaded.then(async () => {
+    jarDirty = false;
+    const store = await jarStore("readwrite");
+    store.put(scramjet.cookieStore.dump(), "cookies");
+  }).catch(error => console.warn("Couldn't save cookies", error));
+  return jarSaving;
+}
+const setCookies = scramjet.cookieStore.setCookies.bind(scramjet.cookieStore);
+scramjet.cookieStore.setCookies = (...args) => {
+  const result = setCookies(...args);
+  saveJar();
+  return result;
+};
+
 const PROXY_PREFIX = "/scramjet/go/";
 const TRANSPORT = LIB + "libcurl/index.mjs";
 const WISP = (SITE ?? self.location.origin).replace(/^http/, "ws") + "/wisp/";
@@ -101,24 +162,26 @@ self.addEventListener("activate", event => event.waitUntil(self.clients.claim())
 
 // bare-mux keeps the transport (libcurl + this site's Wisp relay) in a SharedWorker that only lives while a page
 // holds it, and a new one starts with no transport. That happens on every page load here, because the setup page
-// navigates itself away, and again whenever the browser reopens a Spotify tab. So before proxying, ask the
+// navigates itself away, and again whenever the browser reopens a Spotify or TikTok tab. So before proxying, ask the
 // SharedWorker which transport it has, the way bare-mux does, and set it up again when it's empty.
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function withTimeout(promise, ms) {
   return Promise.race([promise, sleep(ms).then(() => null)]);
 }
 
-// Any page with bare-mux loaded answers "getPort" with a new port to the SharedWorker.
+// Any page with bare-mux loaded answers "getPort" with a new port to the SharedWorker. Returns null when there is no
+// page at all, and "busy" when pages exist but none answered in time.
 async function workerPort() {
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   if (!windows.length) return null;
-  return withTimeout(new Promise(resolve => {
+  const port = await withTimeout(new Promise(resolve => {
     for (const client of windows) {
       const channel = new MessageChannel();
       channel.port1.onmessage = event => { if (event.data instanceof MessagePort) resolve(event.data); };
       client.postMessage({ type: "getPort", port: channel.port2 }, [channel.port2]);
     }
   }), 1000);
+  return port ?? "busy";
 }
 
 function ask(port, message, ms) {
@@ -134,6 +197,10 @@ function ensureTransport() {
   if (Date.now() - checkedAt < 3000) return Promise.resolve(true);
   checking ??= (async () => {
     const port = await workerPort();
+    // A page that's busy running scripts (TikTok's, for seconds at a time while it starts) can't answer, but it is
+    // alive and so is its transport. Don't make every request wait a second for it, and don't send its popups to
+    // the setup page.
+    if (port === "busy") { checkedAt = Date.now(); return true; }
     if (!port) return false;
     const current = await ask(port, { type: "get" }, 1500);
     if (!current) return false;
@@ -152,17 +219,43 @@ function ensureTransport() {
   return checking;
 }
 
+// A proxied page opened in a window of its own rather than in a tool's frame: a sign-in popup (TikTok opens Google's
+// and Apple's in one). The tool pages only see their own frame, so tell them, and the one that opened it can explain
+// a sign-in that refuses proxies (see signInNotes in static/assets/js/scramjet-app.js).
+function proxiedUrl(href) {
+  try {
+    const url = new URL(href, self.location.href);
+    if (url.origin !== self.location.origin || !url.pathname.startsWith(PROXY_PREFIX)) return "";
+    return decodeURIComponent(url.pathname.slice(PROXY_PREFIX.length));
+  } catch { return ""; }
+}
+async function announceWindow(request) {
+  const message = { type: "webgfa-proxied-window", url: proxiedUrl(request.url), referrer: proxiedUrl(request.referrer) };
+  for (const client of await self.clients.matchAll({ type: "window", includeUncontrolled: true })) {
+    if (!new URL(client.url).pathname.startsWith(PROXY_PREFIX)) client.postMessage(message);
+  }
+}
+
+// The setup page for a proxied URL: TikTok's for tiktok.com, Spotify's for everything else.
+function toolPage(tail) {
+  let host = "";
+  try { host = new URL(decodeURIComponent(tail)).hostname; } catch { /* not a URL */ }
+  return /(^|\.)tiktok\.com$/.test(host) ? "/tools/tiktok/" : "/tools/spotify-web/";
+}
+
 async function handleRequest(event) {
   await scramjet.loadConfig();
   if (!scramjet.config || !scramjet.route(event)) return fetch(event.request);
+  await jarLoaded;
 
   const request = event.request;
   const ready = await ensureTransport();
-  // No page that could host bare-mux (a restored tab, say): go through the setup page, which comes back here.
+  // No page that could host bare-mux (a restored tab, say): go through the tool's setup page, which comes back here.
   if (!ready && request.mode === "navigate" && request.destination === "document") {
     const tail = new URL(request.url).pathname.slice(PROXY_PREFIX.length);
-    return Response.redirect("/tools/spotify-web/?to=" + encodeURIComponent(tail), 302);
+    return Response.redirect(toolPage(tail) + "?to=" + encodeURIComponent(tail), 302);
   }
+  if (request.mode === "navigate" && request.destination === "document") announceWindow(request).catch(() => {});
   return withPagePatch(request, await scramjet.fetch(event));
 }
 
@@ -195,4 +288,9 @@ async function withPagePatch(request, response) {
   });
 }
 
-self.addEventListener("fetch", event => event.respondWith(handleRequest(event)));
+self.addEventListener("fetch", event => {
+  const response = handleRequest(event);
+  event.respondWith(response);
+  // Keep the worker alive until cookies this response set are saved.
+  event.waitUntil(response.then(() => jarSaving, () => jarSaving));
+});

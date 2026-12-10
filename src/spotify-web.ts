@@ -1,7 +1,7 @@
-// Spotify's own web player (open.spotify.com) for signed-in users, through Scramjet. The browser does all of
-// the work: Scramjet's service worker rewrites Spotify's pages, and libcurl.js (TLS inside the page) sends the
-// traffic as raw TCP streams over one Wisp websocket. This server only relays those encrypted streams, so it
-// sees hostnames and never request contents, cookies or the user's Spotify login.
+// The real Spotify (open.spotify.com) and TikTok (www.tiktok.com) websites for signed-in users, through Scramjet.
+// The browser does all of the work: Scramjet's service worker rewrites their pages, and libcurl.js (TLS inside the
+// page) sends the traffic as raw TCP streams over one Wisp websocket. This server only relays those encrypted
+// streams, so it sees hostnames and never request contents, cookies or anyone's Spotify or TikTok login.
 //
 // The Wisp relay is not an open proxy: only signed-in WebGFA users may connect, only to the hosts below, only on
 // port 443, and never to private or loopback addresses. Denied hostnames are logged so the list can be tuned.
@@ -12,7 +12,8 @@
 //   /tools/spotify-web/lib/...  Scramjet, bare-mux and libcurl-transport bundles from node_modules. Outside the
 //                         worker's scope on purpose: bare-mux's SharedWorker must not load through that worker.
 //   /scramjet/go/<url>     proxied pages, answered by the service worker; the server only sends a fallback
-//   /tools/spotify-web/    the page that sets this up and shows Spotify in one full-window frame (static)
+//   /tools/spotify-web/, /tools/tiktok/  the pages that set this up and show Spotify or TikTok in one
+//                         full-window frame (static; both use static/assets/js/scramjet-app.js)
 import type { FastifyInstance } from "fastify";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
@@ -40,31 +41,49 @@ const SESSION_RECHECK_MS = 60_000;
 const DEBUG = process.env.WEBGFA_SPOTIFY_WEB_DEBUG === "1";
 
 // Exact hosts and whole domains (the domain and every subdomain). TLS is end to end, so a host is either fully
-// reachable or not at all: paths can't be limited. Seen in real traffic (December 2026): open.spotify.com,
-// open.spotifycdn.com, encore.scdn.co, i.scdn.co, mosaic.scdn.co, image-cdn-fa.spotifycdn.com,
-// pickasso.spotifycdn.com, api-partner.spotify.com, spclient.wg.spotify.com, gue1-spclient.spotify.com,
-// gue1-dealer.g2.spotify.com, apresolve.spotify.com, clienttoken.spotify.com, www.spotify.com,
-// accounts.spotify.com, accounts.scdn.co. Left out on purpose: cdn.cookielaw.org (cookie banner) and
-// *.ingest.sentry.io (error reports); the player works without them.
+// reachable or not at all: paths can't be limited. Denied hosts are logged (see logDenied), so a missing one shows
+// up in the server log.
+//
+// Spotify, seen in real traffic (December 2026): open.spotify.com, open.spotifycdn.com, encore.scdn.co, i.scdn.co,
+// mosaic.scdn.co, image-cdn-fa.spotifycdn.com, pickasso.spotifycdn.com, api-partner.spotify.com,
+// spclient.wg.spotify.com, gue1-spclient.spotify.com, gue1-dealer.g2.spotify.com, apresolve.spotify.com,
+// clienttoken.spotify.com, www.spotify.com, accounts.spotify.com, accounts.scdn.co. Left out on purpose:
+// cdn.cookielaw.org (cookie banner) and *.ingest.sentry.io (error reports); the player works without them.
+//
+// TikTok, seen in real traffic (December 2026). TikTok picks hosts by the region it sees, which is this server's
+// (US), so these are its US hosts. Left out: www.facebook.com (see connect.facebook.net below).
+//   tiktok.com      www (pages and APIs), login-us.www and login-eu.www (login), web-sg (settings),
+//                   webcast.us (LIVE), im-ws (messages websocket), v16/v19-webapp-prime.us (video files)
+//   tiktokcdn-us.com  lf16-tiktok-web (the web app's scripts and styles), lf16-cdn-tos and lf16-tiktok-common
+//                   (more scripts and fonts), p16/p19-common-sign (covers and avatars), v16m-webapp (video files)
+//   tiktokw.us      mssdk (TikTok's security SDK), verification (its captcha, which it does show through the
+//                   relay now and then), mcs (analytics), libraweb, www (APIs)
+//   tiktokv.us      mon16-normal-useast5 (monitoring), starling (translations)
+//   ttwstatic.com   sf16-website-login.neutral (login page scripts and fonts)
 const DOMAINS = [
   // Spotify: web player, APIs (spclient, api-partner), dealer websocket, login, images, audio and DRM licences
   "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net", "spotify.net", "pscdn.co",
   // Images on Apple's sign-in page (is1-ssl.mzstatic.com and its siblings)
   "mzstatic.com",
+  // TikTok: pages, APIs, login, scripts, images and video (see above)
+  "tiktok.com", "tiktokcdn-us.com", "tiktokw.us", "tiktokv.us", "ttwstatic.com",
 ];
 const HOSTS = [
   // Spotify audio served from Akamai (not seen logged out; playback needs a Spotify login)
   "audio-ak-spotify-com.akamaized.net", "audio-akp-spotify-com.akamaized.net", "audio4-ak-spotify-com.akamaized.net",
-  // reCAPTCHA Enterprise on the login and sign-up pages
+  // reCAPTCHA Enterprise on Spotify's login and sign-up pages
   "www.google.com", "www.gstatic.com",
   // "Continue with Google". Google refuses sign-in through any proxy ("This browser or app may not be secure"), so
-  // the setup page shows a note about the email-code way in instead (static/tools/spotify-web/main.js). Still
-  // allowed so the Google page loads and the note can show.
+  // the setup page shows a note pointing to email login instead (static/assets/js/scramjet-app.js). Still allowed
+  // so the Google page loads and the note can show.
   "accounts.google.com", "ssl.gstatic.com", "fonts.gstatic.com", "lh3.googleusercontent.com",
   // "Continue with Apple". Needs the cookie and sync-request fixes in static/scramjet/sw.js.
   "appleid.apple.com", "idmsa.apple.com", "appleid.cdn-apple.com", "www.apple.com",
   // Scramjet itself downloads the public suffix list (a static file) to tell same-site requests apart
   "publicsuffix.org",
+  // Facebook's JavaScript SDK, which TikTok's "Continue with Facebook" button needs to open its popup. The popup's
+  // facebook.com stays blocked; it opening is what shows the note pointing to email login (static/tools/tiktok/).
+  "connect.facebook.net",
 ];
 const HOST_SET = new Set(HOSTS);
 const MAX_DENIED_LOGGED = 500;
@@ -210,11 +229,18 @@ function dropEndedSessions() {
   }
 }
 
-// Inside the tool's own frame this must not load the tool again, or it would nest itself.
-const FALLBACK_PAGE = `<!doctype html><meta charset="utf-8"><title>Spotify</title>
-<p style="font:16px system-ui;color:#ccc">Spotify didn't load. Reload the page to try again.</p>
-<script>if (window.frameElement?.id !== "spotify-frame")
-  location.replace("/tools/spotify-web/?to=" + encodeURIComponent(location.pathname.slice(${JSON.stringify(PROXY_PREFIX.length)})));</script>`;
+// Inside a tool's own frame this must not load the tool again, or it would nest itself. Otherwise it goes to the
+// tool for the page's website: TikTok's for tiktok.com, Spotify's for everything else.
+const FALLBACK_PAGE = `<!doctype html><meta charset="utf-8"><title>Reload</title>
+<p style="font:16px system-ui;color:#ccc">This page didn't load. Reload the page to try again.</p>
+<script>(() => {
+  if (["spotify-frame", "tiktok-frame"].includes(window.frameElement?.id)) return;
+  const tail = location.pathname.slice(${JSON.stringify(PROXY_PREFIX.length)});
+  let host = "";
+  try { host = new URL(decodeURIComponent(tail)).hostname; } catch {}
+  const tool = /(^|\\.)tiktok\\.com$/.test(host) ? "/tools/tiktok/" : "/tools/spotify-web/";
+  location.replace(tool + "?to=" + encodeURIComponent(tail));
+})();</script>`;
 
 export function registerSpotifyWeb(app: FastifyInstance) {
   configureWisp();

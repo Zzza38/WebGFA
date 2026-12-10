@@ -131,7 +131,7 @@
 
     async function load() {
         try {
-            const response = await fetch(new URL("/api/announcements", home), { cache: "no-cache" });
+            const response = await fetch(new URL("/api/announcements", home));
             if (!response.ok) return;
             const { announcements } = await response.json();
             if (Array.isArray(announcements)) render(announcements);

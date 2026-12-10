@@ -7,10 +7,10 @@
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
   <link rel="stylesheet" href="/assets/css/webgfa.css">
   <link rel="stylesheet" href="/tools/spotify/style.css">
-  <title>Spotify Web Player · WebGFA</title>
+  <title>Spotify · WebGFA</title>
   <style>
     /* Once Spotify is open it covers the whole window, site chrome included. */
-    body.spw-playing { overflow: hidden; }
+    body.scramjet-open { overflow: hidden; }
     #spotify-frame {
       position: fixed;
       inset: 0;
@@ -59,7 +59,7 @@
 
   <main class="wg-shell wg-page sp-page">
     <div class="wg-heading wg-rise">
-      <h1 class="wg-title">Spotify Web Player</h1>
+      <h1 class="wg-title">Spotify</h1>
       <p>The real Spotify website, with your own Spotify account. It loads through WebGFA, so it works where
         spotify.com is blocked. WebGFA never sees your Spotify password: the connection to Spotify is encrypted inside
         your browser.</p>
@@ -76,7 +76,7 @@
       <div class="sp-actions">
         <button class="wg-btn" id="open" type="button">Open Spotify</button>
         <button class="wg-btn wg-btn--ghost" id="new-tab" type="button" hidden>Open in a new tab</button>
-        <a class="wg-btn wg-btn--ghost" href="/tools/spotify/">Back to WebGFA's Spotify</a>
+        <a class="wg-btn wg-btn--ghost" href="/tools/spotify/">Back to Fake Spotify</a>
       </div>
       <p class="sp-muted">Sign in with your email or with Apple. Google blocks signing in through a proxy, so if you
         use Google for Spotify, type your Gmail address instead and Spotify emails you a code. Audio needs a browser
@@ -88,14 +88,15 @@
         Spotify account still works: go back, type the Gmail address you use with Google into the Email box, and
         Spotify emails you a 6-digit code.</p>
       <div class="sp-actions">
-        <button class="wg-btn" id="google-back" type="button">Back to Spotify login</button>
-        <button class="wg-btn wg-btn--ghost" id="google-dismiss" type="button">Dismiss</button>
+        <button class="wg-btn" id="google-note-back" type="button">Back to Spotify login</button>
+        <button class="wg-btn wg-btn--ghost" id="google-note-dismiss" type="button">Dismiss</button>
       </div>
     </aside>
   </main>
 
   <script src="/tools/spotify-web/lib/scramjet.all.js"></script>
   <script src="/tools/spotify-web/lib/baremux/index.js"></script>
+  <script src="/assets/js/scramjet-app.js"></script>
   <script src="./main.js"></script>
 </body>
 
