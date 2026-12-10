@@ -49,15 +49,19 @@ const DEBUG = process.env.WEBGFA_SPOTIFY_WEB_DEBUG === "1";
 const DOMAINS = [
   // Spotify: web player, APIs (spclient, api-partner), dealer websocket, login, images, audio and DRM licences
   "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net", "spotify.net", "pscdn.co",
+  // Images on Apple's sign-in page (is1-ssl.mzstatic.com and its siblings)
+  "mzstatic.com",
 ];
 const HOSTS = [
   // Spotify audio served from Akamai (not seen logged out; playback needs a Spotify login)
   "audio-ak-spotify-com.akamaized.net", "audio-akp-spotify-com.akamaized.net", "audio4-ak-spotify-com.akamaized.net",
   // reCAPTCHA Enterprise on the login and sign-up pages
   "www.google.com", "www.gstatic.com",
-  // "Continue with Google". Google currently refuses this sign-in inside the proxy ("browser may not be secure").
+  // "Continue with Google". Google refuses sign-in through any proxy ("This browser or app may not be secure"), so
+  // the setup page shows a note about the email-code way in instead (static/tools/spotify-web/main.js). Still
+  // allowed so the Google page loads and the note can show.
   "accounts.google.com", "ssl.gstatic.com", "fonts.gstatic.com", "lh3.googleusercontent.com",
-  // "Continue with Apple". Its page loads but renders blank under Scramjet 1.1.
+  // "Continue with Apple". Needs the cookie and sync-request fixes in static/scramjet/sw.js.
   "appleid.apple.com", "idmsa.apple.com", "appleid.cdn-apple.com", "www.apple.com",
   // Scramjet itself downloads the public suffix list (a static file) to tell same-site requests apart
   "publicsuffix.org",
