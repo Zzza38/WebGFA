@@ -64,15 +64,29 @@
       const listener = doc.createElement("script");
       listener.textContent = tabListener;
       doc.body.append(listener);
-      const frame = doc.createElement("iframe");
-      frame.id = "site-frame";
-      frame.title = "Game library and navigation";
-      frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
-      frame.allowFullscreen = true;
-      doc.body.append(frame);
       status.textContent = "Starting the site…";
       worker.then(() => {
-        frame.src = destination;
+        // The tab gets no iframe yet: this script runs inside it, waits until it's idle plus one
+        // animation frame, and only then adds the site frame.
+        const boot = doc.createElement("script");
+        boot.textContent = `(() => {
+          const whenIdle = callback => "requestIdleCallback" in window
+            ? requestIdleCallback(callback, { timeout: 1000 })
+            : setTimeout(callback, 50);
+          const addFrame = () => {
+            const frame = document.createElement("iframe");
+            frame.id = "site-frame";
+            frame.title = "Game library and navigation";
+            frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+            frame.allowFullscreen = true;
+            frame.src = ${JSON.stringify(destination)};
+            document.body.append(frame);
+          };
+          const start = () => whenIdle(() => requestAnimationFrame(addFrame));
+          if (document.readyState === "complete") start();
+          else addEventListener("load", start, { once: true });
+        })();`;
+        doc.body.append(boot);
         status.textContent = "The site opened in a new tab.";
         location.replace("https://hwps.schoology.com");
       }, error => {

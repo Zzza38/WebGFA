@@ -145,7 +145,9 @@
             setInterval(load, REFRESH_MS);
             return;
         }
-        if (!document.getElementById("webgfa-page")) return; // a page with no masthead or toolbar
+        // Only the wrappers (the about:blank cloak and toolbar.html) get a toolbar later; anything else has nowhere to show it.
+        const wrapper = location.href === "about:blank" || location.pathname === "/toolbar.html";
+        if (!wrapper && !document.getElementById("webgfa-page")) return;
         const watcher = new MutationObserver(() => {
             if (!mountPoint()) return;
             watcher.disconnect();

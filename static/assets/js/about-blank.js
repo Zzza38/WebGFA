@@ -27,20 +27,6 @@ function openAboutBlank() {
     styles.href = new URL(cloakAssets.css || "/assets/css/about-blank.css", location.href).href;
     doc.head.append(viewport, favicon, styles);
 
-    const frame = doc.createElement("iframe");
-    frame.id = frameName;
-    frame.name = frameName;
-    frame.title = window.WebGFA?.filterSafe?.("WеbGFА page") ?? "WеbGFА page";
-    frame.src = location.href;
-
-    // Install the shared text filter before the popup toolbar is created.
-    const siteScript = doc.createElement("script");
-    siteScript.src = new URL("/assets/js/site.js", location.href).href;
-
-    // Run the navigation listener in the popup so it survives the opener's redirect.
-    const script = doc.createElement("script");
-    script.type = "module";
-    script.src = new URL(cloakAssets.nav || "/assets/js/about-blank-navigation.js", location.href).href;
     // The popup has no server-rendered HTML, so hand it this page's version-stamped Friends script URL.
     const friendsSrc = document.querySelector('script[src*="/assets/js/friends.js"]')?.src;
     if (friendsSrc) doc.documentElement.dataset.friendsSrc = friendsSrc;
@@ -62,22 +48,63 @@ function openAboutBlank() {
         const { imports } = JSON.parse(saveMap.textContent);
         map.textContent = JSON.stringify({ imports: Object.fromEntries(Object.entries(imports)
             .map(([from, to]) => [new URL(from, location.href).href, new URL(to, location.href).href])) });
-        const saveSync = doc.createElement("script");
-        saveSync.type = "module";
-        saveSync.src = saveSrc;
-        doc.head.append(map, saveSync);
+        doc.head.append(map);
     }
-    doc.body.append(frame, siteScript);
-    let toolbarStarted = false;
-    const startToolbar = () => {
-        if (toolbarStarted) return;
-        toolbarStarted = true;
-        doc.body.append(script);
-    };
-    siteScript.addEventListener("load", startToolbar, { once: true });
-    siteScript.addEventListener("error", startToolbar, { once: true });
+
+    // The popup gets no iframe yet. This script runs inside it (so it survives this tab's redirect),
+    // waits until the popup is idle plus one animation frame, then adds the page frame, and only then
+    // starts the scripts that look for it: save sync, then the shared text filter and the toolbar.
+    const boot = doc.createElement("script");
+    boot.textContent = `(${startCloak})(${JSON.stringify({
+        frameName,
+        title: window.WebGFA?.filterSafe?.("WеbGFА page") ?? "WеbGFА page",
+        src: location.href,
+        saveSrc: saveSrc && saveMap ? saveSrc : null,
+        siteSrc: new URL("/assets/js/site.js", location.href).href,
+        navSrc: new URL(cloakAssets.nav || "/assets/js/about-blank-navigation.js", location.href).href,
+    })})`;
+    doc.body.append(boot);
 
     location.replace("https://hwps.schoology.com");
+}
+
+// Runs in the popup, not here, so it must not use anything from this module's scope.
+function startCloak(options) {
+    const whenIdle = callback => "requestIdleCallback" in window
+        ? requestIdleCallback(callback, { timeout: 1000 })
+        : setTimeout(callback, 50);
+    const addFrame = () => {
+        const frame = document.createElement("iframe");
+        frame.id = options.frameName;
+        frame.name = options.frameName;
+        frame.title = options.title;
+        frame.allowFullscreen = true;
+        frame.src = options.src;
+        document.body.append(frame);
+        if (options.saveSrc) {
+            const saveSync = document.createElement("script");
+            saveSync.type = "module";
+            saveSync.src = options.saveSrc;
+            document.head.append(saveSync);
+        }
+        const siteScript = document.createElement("script");
+        siteScript.src = options.siteSrc;
+        let toolbarStarted = false;
+        const startToolbar = () => {
+            if (toolbarStarted) return;
+            toolbarStarted = true;
+            const nav = document.createElement("script");
+            nav.type = "module";
+            nav.src = options.navSrc;
+            document.body.append(nav);
+        };
+        siteScript.addEventListener("load", startToolbar, { once: true });
+        siteScript.addEventListener("error", startToolbar, { once: true });
+        document.body.append(siteScript);
+    };
+    const start = () => whenIdle(() => requestAnimationFrame(addFrame));
+    if (document.readyState === "complete") start();
+    else addEventListener("load", start, { once: true });
 }
 
 if (window === window.top || window.frameElement?.id === "webgfa-page") getTasteVisit();
