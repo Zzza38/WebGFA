@@ -36,7 +36,7 @@ function MessageButton({ state, member, compact }: { state: AppState; member: Me
  */
 function FindPeople() {
   return <Section id="find-title" title="Find people" icon="search">
-    <p className="text-sm text-muted-foreground">Search for people, check requests you sent, and manage who you blocked from the Friends panel. It opens from the Friends button on every page.</p>
+    <p className="text-sm text-muted-foreground">See everyone on WebGFA, search for people, check requests you sent, and manage who you blocked from the Friends panel. It opens from the Friends button on every page.</p>
     <div><Button size="sm" variant="primary" icon="userPlus" data-friends-open>Open Friends</Button></div>
   </Section>;
 }
