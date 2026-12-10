@@ -765,9 +765,13 @@ $("volume").addEventListener("input", () => {
 });
 
 audio.addEventListener("play", () => setPlaying(true));
+audio.addEventListener("playing", () => setPlaying(true));
 audio.addEventListener("pause", () => setPlaying(false));
 audio.addEventListener("ended", () => next({ auto: true }));
 audio.addEventListener("timeupdate", () => {
+    // Safari can deliver "play" while the loading spinner is still up, which setPlaying ignores,
+    // leaving ▶ on a playing song. Fix the button from the real state on every tick.
+    if ($("icon-load").hidden && $("icon-pause").hidden !== audio.paused) setPlaying(!audio.paused);
     if (player.seeking || !audio.duration) return;
     $("seek").value = String(Math.round((audio.currentTime / audio.duration) * 1000));
     setFill($("seek"), (audio.currentTime / audio.duration) * 100);
