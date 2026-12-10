@@ -64,7 +64,7 @@ function buildDialog(emailReady) {
             <form class="signup-modal__form" novalidate>
                 <div class="wg-field">
                     <label for="signup-username">Username</label>
-                    <input id="signup-username" name="username" autocomplete="username" required minlength="3" maxlength="30"
+                    <input id="signup-username" name="username" autocomplete="off" data-lpignore="true" data-1p-ignore required minlength="3" maxlength="30"
                         pattern="[A-Za-z0-9_\\-]{3,30}" spellcheck="false" autocapitalize="off" data-autofocus>
                 </div>
                 <div class="wg-field">

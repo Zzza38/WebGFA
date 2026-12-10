@@ -516,8 +516,9 @@
 
     function updateBadge() {
         const count = data?.incoming?.length ?? 0;
-        badge.hidden = count === 0;
-        badge.textContent = count > 9 ? "9+" : String(count);
+        // friends.css needs its .wgf-badge[hidden] rule for this to work: .wgf-badge sets display, which beats [hidden].
+        badge.hidden = count < 1;
+        badge.textContent = count < 1 ? "" : count > 9 ? "9+" : String(count);
         const label = count ? `Friends, ${count} new friend request${count === 1 ? "" : "s"}` : "Friends";
         trigger.setAttribute("aria-label", label);
         trigger.title = label;

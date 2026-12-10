@@ -56,11 +56,42 @@ window.scramjetApp = ({ name, home, domains, path, warmup, frameId, frameAllow =
     // site directly, and the Scramjet worker is told where the site is (see static/scramjet/sw.js).
     let site = location.origin;
 
+    // Scramjet's database ("$scramjet", version 1) only gets its tables when it's first created. If something
+    // recreated it without them (save sync restored it from a backup before it learned to skip it), every
+    // proxied page fails with "One of the specified object stores was not found", and Scramjet can't repair it
+    // because the version never changes. So delete a database that lacks any table; init() then builds a fresh
+    // one. Logins survive: Scramjet's cookies are kept in a separate database (static/scramjet/sw.js).
+    const SCRAMJET_STORES = ["config", "cookies", "publicSuffixList", "redirectTrackers", "referrerPolicies"];
+    async function repairScramjetDatabase() {
+        if (!indexedDB.databases || !(await indexedDB.databases()).some(entry => entry.name === "$scramjet")) return;
+        const broken = await new Promise(resolve => {
+            const open = indexedDB.open("$scramjet");
+            open.onupgradeneeded = () => { open.transaction.abort(); resolve(false); };
+            open.onerror = () => resolve(false);
+            open.onsuccess = () => {
+                const names = open.result.objectStoreNames;
+                const missing = SCRAMJET_STORES.some(store => !names.contains(store)) || open.result.version !== 1;
+                open.result.close();
+                resolve(missing);
+            };
+        });
+        if (!broken) return;
+        // The worker may hold the database open, which blocks the delete. It's registered again right after.
+        const registration = await navigator.serviceWorker.getRegistration("/scramjet/");
+        await registration?.unregister();
+        await new Promise(resolve => {
+            const removal = indexedDB.deleteDatabase("$scramjet");
+            removal.onsuccess = removal.onerror = () => resolve();
+            removal.onblocked = () => setTimeout(resolve, 3000);
+        });
+    }
+
     let starting = null;
     async function start() {
         status(`Starting ${name}…`);
         // init() creates Scramjet's IndexedDB tables. It has to run before the service worker starts, because
         // the worker opens the same database without creating them.
+        await repairScramjetDatabase();
         const { ScramjetController } = $scramjetLoadController();
         const scramjet = new ScramjetController({
             prefix: PREFIX,

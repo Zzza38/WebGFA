@@ -188,14 +188,14 @@ function renderUsersTable(users) {
     });
 
     if (users.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; padding: 20px;">No users found</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; padding: 20px;">No users found</td></tr>';
         return;
     }
 
     tbody.innerHTML = sortUsers(users).map(user => `
         <tr>
-            <td><button type="button" class="in-link in-user" data-player="account:${escapeHtml(user.username)}" title="Open player analytics"><strong title="${escapeHtml(user.username)}">${escapeHtml(user.username)}</strong></button></td>
             <td>
+                <button type="button" class="in-link in-user" data-player="account:${escapeHtml(user.username)}" title="Open player analytics"><strong title="${escapeHtml(user.username)}">${escapeHtml(user.username)}</strong></button>
                 <div class="password-container">
                     <span class="password-text" data-password="${escapeHtml(user.password)}">••••••••</span>
                     <button class="password-toggle" title="Show/Hide Password">

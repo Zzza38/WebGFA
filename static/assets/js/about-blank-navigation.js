@@ -777,3 +777,280 @@ document.body.append(friendsScript);
 const announcementsScript = document.createElement("script");
 announcementsScript.src = new URL("/assets/js/announcements.js" + new URL(import.meta.url).search, import.meta.url).href;
 document.body.append(announcementsScript);
+
+// First-visit tour: the first time someone sees this toolbar, thin lines point from each control to a short
+// label. It shows once (remembered in this origin's localStorage, so the cloak and the S3 launcher each keep
+// their own). Clicking anywhere, Escape or "Got it" closes it, and a click on a toolbar control still goes through.
+const tourKey = "webgfa-toolbar-tour-v1";
+const tourStops = [
+    { id: "nav", title: "Back · Home · Forward · Reload", hint: "Get around without leaving this tab",
+        targets: ["#page-back", "#page-home", "#page-forward", "#page-reload"] },
+    { id: "search", title: "Search games and apps", hint: "Type a name, or click for picks", targets: ["#catalog-search"] },
+    { id: "fullscreen", title: "Full screen", hint: "Just the game. Esc to exit", targets: ["#page-fullscreen"], cluster: true },
+    { id: "states", title: "Save states", hint: "Snapshot your progress, load it later", targets: ["#page-states"], cluster: true },
+    { id: "report", title: "Report a problem", hint: "Tell us when a game is broken", targets: ["#page-report"], cluster: true },
+    { id: "friends", title: "Friends", hint: "Friend requests and messages", targets: [".wgf-trigger--toolbar"], cluster: true },
+];
+let tourShown = false; // Covers browsers that block storage: at most once per toolbar page load.
+
+function tourSeen() {
+    try { return localStorage.getItem(tourKey) !== null; } catch { return false; }
+}
+
+function markTourSeen() {
+    try { localStorage.setItem(tourKey, String(Date.now())); } catch { /* storage blocked: tourShown covers it */ }
+}
+
+function showTour() {
+    if (tourShown || tourSeen() || document.fullscreenElement || !nav.getBoundingClientRect().width) return;
+    tourShown = true;
+    markTourSeen();
+
+    const root = document.createElement("div");
+    root.className = "tour is-entering";
+    root.setAttribute("role", "dialog");
+    root.setAttribute("aria-modal", "false");
+    root.setAttribute("aria-labelledby", "tour-title");
+    root.setAttribute("aria-describedby", "tour-text");
+    root.innerHTML = `
+        <div class="tour-scrim"></div>
+        <svg class="tour-lines" aria-hidden="true"></svg>
+        <ol class="tour-list" aria-label="Toolbar controls"></ol>
+        <div class="tour-card">
+            <h2 id="tour-title">Here's your toolbar</h2>
+            <p id="tour-text">It stays up top on every page. This tip only shows once.</p>
+            <button type="button" class="tour-done">Got it</button>
+        </div>`;
+    const lines = root.querySelector(".tour-lines");
+    const list = root.querySelector(".tour-list");
+    const card = root.querySelector(".tour-card");
+    const done = root.querySelector(".tour-done");
+    let listKey = "";
+    let frameRequest = 0;
+    const previousFocus = document.activeElement;
+
+    // Only point at controls people can see: not hidden, and not covered by something else.
+    const visible = element => {
+        if (!element || element.closest("[hidden]")) return false;
+        const rect = element.getBoundingClientRect();
+        if (!rect.width) return false;
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return Boolean(hit && element.contains(hit));
+    };
+    const px = value => Math.round(value) + .5; // 1px strokes land on whole device pixels.
+
+    function currentStops() {
+        return tourStops.flatMap(stop => {
+            const elements = stop.targets.map(selector => nav.querySelector(selector)).filter(visible);
+            if (!elements.length) return [];
+            const rects = elements.map(element => element.getBoundingClientRect());
+            const box = {
+                left: Math.min(...rects.map(rect => rect.left)), right: Math.max(...rects.map(rect => rect.right)),
+                top: Math.min(...rects.map(rect => rect.top)), bottom: Math.max(...rects.map(rect => rect.bottom)),
+            };
+            // Groups and the search box get an outline; single buttons are clear from the line alone.
+            return [{ ...stop, box, x: (box.left + box.right) / 2, outlined: elements.length > 1 || stop.id === "search" }];
+        });
+    }
+
+    function renderList(stops) {
+        const key = stops.map(stop => stop.id).join();
+        if (key === listKey) return;
+        listKey = key;
+        list.replaceChildren(...stops.map((stop, index) => {
+            const item = document.createElement("li");
+            item.className = "tour-stop";
+            item.dataset.stop = stop.id;
+            const number = Object.assign(document.createElement("span"), { className: "tour-num", textContent: String(index + 1) });
+            number.setAttribute("aria-hidden", "true");
+            const copy = document.createElement("span");
+            copy.className = "tour-copy";
+            copy.append(Object.assign(document.createElement("b"), { textContent: stop.title }),
+                Object.assign(document.createElement("small"), { textContent: stop.hint }));
+            item.append(number, copy);
+            return item;
+        }));
+    }
+
+    const ring = ({ box, outlined }) => !outlined ? "" : `<rect class="tour-ring" x="${px(box.left - 3)}" y="${px(box.top - 3)}" width="${Math.round(box.right - box.left + 5)}" height="${Math.round(box.bottom - box.top + 5)}" rx="9"/>`;
+    const overlaps = (a, b, pad = 8) => a.left < b.right + pad && b.left < a.right + pad && a.top < b.bottom + pad && b.top < a.bottom + pad;
+
+    // Labels sit under the toolbar with a line up to each control. Returns false when they don't fit.
+    function layoutCallouts(stops, width, height, toolbarBottom) {
+        root.classList.add("tour-callouts");
+        root.classList.remove("tour-list-mode");
+        if (list.parentElement !== root) root.insertBefore(list, card);
+        for (const item of list.children) item.style.left = item.style.top = "";
+        const items = new Map([...list.children].map(item => [item.dataset.stop, item]));
+        const size = id => ({ w: items.get(id).offsetWidth, h: items.get(id).offsetHeight });
+        const firstTop = Math.round(toolbarBottom + 30);
+        const rowGap = 12;
+        const placed = []; // { id, rect }
+        const obstacles = []; // Line segments, as thin rects.
+        const paths = [];
+        const edge = 10;
+
+        // Right-hand buttons: labels stack in a column to their left, joined by elbow lines that never cross.
+        const cluster = stops.filter(stop => stop.cluster);
+        const columnRight = Math.min(...cluster.map(stop => stop.box.left)) - 22;
+        let nextTop = firstTop;
+        cluster.forEach(stop => {
+            const { w, h } = size(stop.id);
+            const rect = { left: columnRight - w, top: nextTop, right: columnRight, bottom: nextTop + h };
+            nextTop = rect.bottom + rowGap;
+            const x = px(stop.x);
+            const y = px(rect.top + h / 2);
+            const r = Math.min(6, x - columnRight);
+            paths.push(`<path class="tour-line" pathLength="1" d="M${x} ${px(stop.box.bottom + 3)}V${y - r}Q${x} ${y} ${x - r} ${y}H${columnRight}"/>`,
+                `<circle class="tour-dot" cx="${columnRight}" cy="${y}" r="2.5"/>`);
+            obstacles.push({ left: x, right: x, top: stop.box.bottom, bottom: y }, { left: columnRight, right: x, top: y, bottom: y });
+            placed.push({ id: stop.id, rect });
+        });
+
+        // Back/home/forward/reload and search: a straight line down to the label's top edge.
+        for (const stop of stops.filter(stop => !stop.cluster)) {
+            const { w, h } = size(stop.id);
+            const x = stop.id === "search"
+                ? Math.min(stop.box.left + Math.min(200, (stop.box.right - stop.box.left) * .3), stop.box.right - 24)
+                : stop.x;
+            let spot;
+            // Try the top row, then just under each label already placed.
+            const tops = [firstTop, ...placed.map(other => other.rect.bottom + rowGap)].sort((a, b) => a - b);
+            for (const top of tops) {
+                if (spot) break;
+                for (const left of [stop.box.left, x - 26, x - w + 26]) {
+                    const rect = { left, top, right: left + w, bottom: top + h };
+                    const line = { left: x, right: x, top: stop.box.bottom, bottom: top };
+                    if (rect.left < edge || rect.right > width - edge || x < rect.left + 14 || x > rect.right - 14) continue;
+                    if (placed.some(other => overlaps(rect, other.rect) || overlaps(line, other.rect, 4))) continue;
+                    if (obstacles.some(other => overlaps(rect, other, 6))) continue;
+                    spot = rect;
+                    break;
+                }
+            }
+            if (!spot) return false;
+            paths.push(`<path class="tour-line" pathLength="1" d="M${px(x)} ${px(stop.box.bottom + 3)}V${Math.round(spot.top)}"/>`,
+                `<circle class="tour-dot" cx="${px(x)}" cy="${Math.round(spot.top)}" r="2.5"/>`);
+            obstacles.push({ left: x, right: x, top: stop.box.bottom, bottom: spot.top });
+            placed.push({ id: stop.id, rect: spot });
+        }
+
+        if (placed.some(({ rect }) => rect.left < edge || rect.right > width - edge)) return false;
+        const cardTop = Math.max(...placed.map(({ rect }) => rect.bottom)) + 30;
+        if (cardTop + card.offsetHeight > height - edge) return false;
+
+        for (const { id, rect } of placed) Object.assign(items.get(id).style, { left: `${rect.left}px`, top: `${rect.top}px` });
+        Object.assign(card.style, { left: `${Math.round((width - card.offsetWidth) / 2)}px`, top: `${cardTop}px` });
+        root.style.setProperty("--tour-card-top", `${cardTop}px`);
+        lines.innerHTML = stops.map(ring).join("") + paths.join("");
+        return true;
+    }
+
+    // Narrow screens: a numbered dot under each control, and the same numbers in a list on the card.
+    function layoutList(stops, width, toolbarBottom) {
+        root.classList.add("tour-list-mode");
+        root.classList.remove("tour-callouts");
+        if (list.parentElement !== card) card.insertBefore(list, done);
+        for (const item of list.children) item.style.left = item.style.top = "";
+        const markerY = Math.round(toolbarBottom + 20);
+        let previous = -Infinity;
+        const xs = stops.map(stop => (previous = Math.max(Math.round(stop.x), previous + 22)));
+        const overflow = Math.max(0, xs.at(-1) - (width - 14));
+        const markers = stops.map((stop, index) => {
+            const x = xs[index] - overflow;
+            const from = Math.round(stop.x);
+            const top = px(stop.box.bottom + 3);
+            const d = from === x ? `M${px(x)} ${top}V${markerY - 9}` : `M${px(from)} ${top}V${top + 4}L${px(x)} ${markerY - 9}`;
+            return `<path class="tour-line" pathLength="1" d="${d}"/>` +
+                `<g class="tour-marker"><circle cx="${px(x)}" cy="${markerY}" r="9"/><text x="${px(x)}" y="${markerY}">${index + 1}</text></g>`;
+        });
+        const cardTop = markerY + 22;
+        Object.assign(card.style, { left: `${Math.round((width - card.offsetWidth) / 2)}px`, top: `${cardTop}px` });
+        root.style.setProperty("--tour-card-top", `${cardTop}px`);
+        lines.innerHTML = stops.map(ring).join("") + markers.join("");
+    }
+
+    function layout() {
+        frameRequest = 0;
+        const width = document.documentElement.clientWidth;
+        const height = window.innerHeight;
+        const toolbarBottom = nav.getBoundingClientRect().bottom;
+        root.style.setProperty("--tour-top", `${toolbarBottom}px`);
+        // Hidden while measuring, so the tour's own card and backdrop never count as covering a control.
+        root.style.visibility = "hidden";
+        const stops = currentStops();
+        root.style.visibility = "";
+        lines.setAttribute("viewBox", `0 0 ${width} ${height}`);
+        lines.setAttribute("width", width);
+        lines.setAttribute("height", height);
+        renderList(stops);
+        if (width < 640 || !layoutCallouts(stops, width, height, toolbarBottom)) layoutList(stops, width, toolbarBottom);
+    }
+    const scheduleLayout = () => { frameRequest ||= requestAnimationFrame(layout); };
+
+    // The toolbar can change under the tour: the Friends button appears once sign-in is known, windows resize.
+    const resizeWatch = new ResizeObserver(scheduleLayout);
+    resizeWatch.observe(nav);
+    const mutationWatch = new MutationObserver(scheduleLayout);
+    mutationWatch.observe(nav, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
+    window.addEventListener("resize", scheduleLayout);
+
+    function close(restoreFocus) {
+        if (!root.isConnected) return;
+        cancelAnimationFrame(frameRequest);
+        resizeWatch.disconnect();
+        mutationWatch.disconnect();
+        window.removeEventListener("resize", scheduleLayout);
+        document.removeEventListener("pointerdown", onPointerDown, true);
+        document.removeEventListener("keydown", onKeyDown, true);
+        document.removeEventListener("focusin", onFocusIn, true);
+        document.removeEventListener("fullscreenchange", onFullscreen);
+        root.remove();
+        if (restoreFocus && previousFocus instanceof HTMLElement && previousFocus.isConnected && previousFocus !== document.body) {
+            previousFocus.focus({ preventScroll: true });
+        }
+    }
+    // A press on the toolbar closes the tour but isn't stopped, so the button still does its job.
+    function onPointerDown(event) { close(root.contains(event.target)); }
+    function onKeyDown(event) {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        close(true);
+    }
+    function onFocusIn(event) { if (!root.contains(event.target)) close(false); }
+    function onFullscreen() { close(false); }
+    done.addEventListener("click", () => close(true));
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("focusin", onFocusIn, true);
+    document.addEventListener("fullscreenchange", onFullscreen);
+
+    document.body.append(root);
+    layout();
+    done.focus({ preventScroll: true });
+    // Later layouts redraw the lines, so they only animate in the first time.
+    setTimeout(() => root.classList.remove("is-entering"), 700);
+}
+
+// Wait for the first page in the frame (so the toolbar has settled and sign-in has had a moment to show the
+// Friends button), then for the tab to be in front.
+function startTourWhenReady() {
+    if (tourSeen()) return;
+    let started = false;
+    const begin = () => {
+        if (started) return;
+        started = true;
+        setTimeout(function whenVisible() {
+            if (!document.hidden) return showTour();
+            document.addEventListener("visibilitychange", whenVisible, { once: true });
+        }, 900);
+    };
+    let loaded = false;
+    try {
+        loaded = frame.contentDocument?.readyState === "complete" && frame.contentDocument.location.href !== "about:blank";
+    } catch { /* cross-origin page: wait for its load event */ }
+    if (loaded) begin();
+    else frame.addEventListener("load", begin, { once: true });
+    setTimeout(begin, 6000);
+}
+startTourWhenReady();

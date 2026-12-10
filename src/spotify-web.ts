@@ -1,4 +1,5 @@
-// The real Spotify (open.spotify.com) and TikTok (www.tiktok.com) websites for signed-in users, through Scramjet.
+// The real Spotify (open.spotify.com), TikTok (www.tiktok.com), GeForce NOW (play.geforcenow.com) and Xbox Cloud
+// Gaming (www.xbox.com/play) websites for signed-in users, through Scramjet.
 // The browser does all of the work: Scramjet's service worker rewrites their pages, and libcurl.js (TLS inside the
 // page) sends the traffic as raw TCP streams over one Wisp websocket. This server only relays those encrypted
 // streams, so it sees hostnames and never request contents, cookies or anyone's Spotify or TikTok login.
@@ -14,6 +15,8 @@
 //   /scramjet/go/<url>     proxied pages, answered by the service worker; the server only sends a fallback
 //   /tools/spotify-web/, /tools/tiktok/  the pages that set this up and show Spotify or TikTok in one
 //                         full-window frame (static; both use static/assets/js/scramjet-app.js)
+//   /tools/geforce-now/    the same for GeForce NOW
+//   /tools/xbox/           the same for Xbox Cloud Gaming
 import type { FastifyInstance } from "fastify";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
@@ -60,6 +63,61 @@ const DEBUG = process.env.WEBGFA_SPOTIFY_WEB_DEBUG === "1";
 //                   relay now and then), mcs (analytics), libraweb, www (APIs)
 //   tiktokv.us      mon16-normal-useast5 (monitoring), starling (translations)
 //   ttwstatic.com   sf16-website-login.neutral (login page scripts and fonts)
+//
+// GeForce NOW (play.geforcenow.com, /tools/geforce-now/), seen in real traffic logged out and on the login pages
+// (December 2026). Only its pages, login and session APIs come through here. The game stream is WebRTC over UDP,
+// which the browser sends straight to NVIDIA's streaming servers, never through this relay.
+const GFN_DOMAINS = [
+  // play (the web app), pcs (settings), mes (messages)
+  "geforcenow.com",
+  // img (game art), prod.cloudmatchbeta (session API) and each region's session API (us-new-jersey.cloudmatchbeta
+  // and so on). A stream's signaling websocket (wss, port 443) goes to the streaming server's own host under this
+  // domain too; that part needs a GeForce NOW account, so it is from NVIDIA's web client code and open-source
+  // clients, not seen here.
+  "nvidiagrid.net",
+  // login and accounts: NVIDIA's login pages and token APIs
+  "nvgs.nvidia.com",
+  // hCaptcha on NVIDIA's login and sign-up pages (hcaptcha.com, api, newassets, <id>.w). Without it the email step
+  // says "Validator failed to load".
+  "hcaptcha.com",
+];
+const GFN_HOSTS = [
+  // www (the login hint frame at /auth/hints/), login (old login redirect), images (login page art)
+  "www.nvidia.com", "login.nvidia.com", "images.nvidia.com",
+  // GeForce NOW's app config and feature flags
+  "apps.gxn.nvidia.com", "gx-target-experiments-frontend-api.gx.nvidia.com", "gx-target-rconfig-frontend-api.gx.nvidia.com",
+  // The game library (GraphQL) and NVIDIA's cloud settings. Named in the web app's code and only used signed in.
+  "public.games.geforce.com", "api.gdn.nvidia.com",
+];
+// Xbox Cloud Gaming (www.xbox.com/play and play.xbox.com, /tools/xbox/), seen in real traffic logged out and on
+// Microsoft's login pages (December 2026). Only its pages, login and session APIs come through here. The game stream
+// is WebRTC over UDP, which the browser sends straight to Microsoft's streaming servers, never through this relay.
+// Left out: telemetry (browser.events.data.microsoft.com, dc.services.visualstudio.com, *.ingest.us.sentry.io,
+// uhf-exp-*.azurefd.net), www.microsoft.com (cart count and ad opt-out frames), cdnjs.cloudflare.com (jQuery for
+// Microsoft's hidden site header), df.cfp.microsoft.com and ms-sso.copilot*.com (login extras); the pages and the
+// login work without them.
+const XBOX_DOMAINS = [
+  // www (the old site and the sign-in redirect), play (the new web app), assets.play and assets-xbxweb (scripts)
+  "xbox.com",
+  // Xbox Live: sign-in tokens (user.auth, xsts.auth, sisu), profiles and friends, and the stream's session APIs
+  // (<region>.gssv-play-prod, where a game session is started and its WebRTC offer and ICE candidates are
+  // exchanged). Those need a signed-in account, so they come from the web app's code, not seen here.
+  "xboxlive.com",
+  // emerald, storepages and cms-assets: game details and art
+  "xboxservices.com",
+  // catalog: the game lists
+  "gamepass.com",
+];
+const XBOX_HOSTS = [
+  // Box art and screenshots
+  "store-images.s-microsoft.com", "store-images.microsoft.com",
+  // Microsoft account sign-in: the pages, their scripts, and the device check frame they load
+  "login.live.com", "login.microsoftonline.com", "logincdn.msftauth.net", "fpt.live.com",
+  // Microsoft's site header (sign-in state) and cookie consent, both loaded by the old site
+  "uhf.microsoft.com", "wcpstatic.microsoft.com",
+  // The home page's featured rows and their images
+  "arc.msn.com", "res.public.onecdn.static.microsoft",
+];
 const DOMAINS = [
   // Spotify: web player, APIs (spclient, api-partner), dealer websocket, login, images, audio and DRM licences
   "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net", "spotify.net", "pscdn.co",
@@ -67,6 +125,10 @@ const DOMAINS = [
   "mzstatic.com",
   // TikTok: pages, APIs, login, scripts, images and video (see above)
   "tiktok.com", "tiktokcdn-us.com", "tiktokw.us", "tiktokv.us", "ttwstatic.com",
+  // GeForce NOW (see GFN_DOMAINS above)
+  ...GFN_DOMAINS,
+  // Xbox Cloud Gaming (see XBOX_DOMAINS above)
+  ...XBOX_DOMAINS,
 ];
 const HOSTS = [
   // Spotify audio served from Akamai (not seen logged out; playback needs a Spotify login)
@@ -84,6 +146,10 @@ const HOSTS = [
   // Facebook's JavaScript SDK, which TikTok's "Continue with Facebook" button needs to open its popup. The popup's
   // facebook.com stays blocked; it opening is what shows the note pointing to email login (static/tools/tiktok/).
   "connect.facebook.net",
+  // GeForce NOW (see GFN_HOSTS above)
+  ...GFN_HOSTS,
+  // Xbox Cloud Gaming (see XBOX_HOSTS above)
+  ...XBOX_HOSTS,
 ];
 const HOST_SET = new Set(HOSTS);
 const MAX_DENIED_LOGGED = 500;
@@ -234,11 +300,15 @@ function dropEndedSessions() {
 const FALLBACK_PAGE = `<!doctype html><meta charset="utf-8"><title>Reload</title>
 <p style="font:16px system-ui;color:#ccc">This page didn't load. Reload the page to try again.</p>
 <script>(() => {
-  if (["spotify-frame", "tiktok-frame"].includes(window.frameElement?.id)) return;
+  if (["spotify-frame", "tiktok-frame", "geforce-now-frame", "xbox-frame"].includes(window.frameElement?.id)) return;
   const tail = location.pathname.slice(${JSON.stringify(PROXY_PREFIX.length)});
   let host = "";
   try { host = new URL(decodeURIComponent(tail)).hostname; } catch {}
-  const tool = /(^|\\.)tiktok\\.com$/.test(host) ? "/tools/tiktok/" : "/tools/spotify-web/";
+  let tool = /(^|\\.)tiktok\\.com$/.test(host) ? "/tools/tiktok/" : "/tools/spotify-web/";
+  // GeForce NOW: its own pages and NVIDIA's login pages
+  if (/(^|\\.)(geforcenow\\.com|nvidia\\.com)$/.test(host)) tool = "/tools/geforce-now/";
+  // Xbox Cloud Gaming: its own pages and Microsoft's login pages
+  if (/(^|\\.)(xbox\\.com|live\\.com|microsoftonline\\.com)$/.test(host)) tool = "/tools/xbox/";
   location.replace(tool + "?to=" + encodeURIComponent(tail));
 })();</script>`;
 

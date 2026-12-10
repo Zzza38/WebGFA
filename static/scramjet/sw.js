@@ -1,4 +1,6 @@
 // Scramjet's service worker for the real Spotify and TikTok websites (/tools/spotify-web/, /tools/tiktok/).
+// Also GeForce NOW (/tools/geforce-now/).
+// Also Xbox Cloud Gaming (/tools/xbox/).
 // Registered with scope /scramjet/, so it only sees proxied pages under /scramjet/go/ and never the rest of the site.
 //
 // It also runs on the S3 launcher's origin (s3/index.html), where every path is the bucket's and the launcher's
@@ -84,6 +86,40 @@ scramjet.client.fetch = async (url, init) => {
     if (responseCookies.size > MAX_REMEMBERED_RESPONSES) responseCookies.delete(responseCookies.keys().next().value);
   }
   return response;
+};
+
+// Xbox Cloud Gaming (play.xbox.com) answers a page request without client hints with a 15-byte placeholder and a
+// Critical-CH header naming the hints it needs. A browser then repeats the request with those hints, but it only
+// sends them to sites that asked, and here the browser only ever talks to this site, so the page stayed blank. Repeat
+// the request once with the missing hints filled in. The values are plain defaults: the page re-measures the window
+// once its scripts run.
+const CLIENT_HINT_DEFAULTS = {
+  "sec-ch-prefers-color-scheme": "dark",
+  "sec-ch-prefers-contrast": "no-preference",
+  "sec-ch-prefers-reduced-motion": "no-preference",
+  "sec-ch-prefers-reduced-transparency": "no-preference",
+  "sec-ch-forced-colors": "none",
+  "sec-ch-viewport-width": "1280",
+  "sec-ch-viewport-height": "720",
+  "sec-ch-dpr": "1",
+};
+const fetchWithoutHints = scramjet.client.fetch;
+scramjet.client.fetch = async (url, init) => {
+  const response = await fetchWithoutHints(url, init);
+  const critical = Object.entries(response.rawHeaders || {}).find(([name]) => name.toLowerCase() === "critical-ch")?.[1];
+  const method = (init?.method || "GET").toUpperCase();
+  if (!critical || (method !== "GET" && method !== "HEAD")) return response;
+  const headers = Object.fromEntries(new Headers(init?.headers || {}));
+  let added = false;
+  for (const hint of String(critical).split(",").map(name => name.trim().toLowerCase())) {
+    if (headers[hint] === undefined && CLIENT_HINT_DEFAULTS[hint] !== undefined) {
+      headers[hint] = CLIENT_HINT_DEFAULTS[hint];
+      added = true;
+    }
+  }
+  if (!added) return response;
+  response.body?.cancel().catch(() => {});
+  return fetchWithoutHints(url, { ...init, headers });
 };
 const dispatch = scramjet.dispatch.bind(scramjet);
 scramjet.dispatch = (client, data) => {
@@ -240,6 +276,10 @@ async function announceWindow(request) {
 function toolPage(tail) {
   let host = "";
   try { host = new URL(decodeURIComponent(tail)).hostname; } catch { /* not a URL */ }
+  // GeForce NOW: its own pages and NVIDIA's login pages
+  if (/(^|\.)(geforcenow\.com|nvidia\.com)$/.test(host)) return "/tools/geforce-now/";
+  // Xbox Cloud Gaming: its own pages and Microsoft's login pages
+  if (/(^|\.)(xbox\.com|live\.com|microsoftonline\.com)$/.test(host)) return "/tools/xbox/";
   return /(^|\.)tiktok\.com$/.test(host) ? "/tools/tiktok/" : "/tools/spotify-web/";
 }
 
