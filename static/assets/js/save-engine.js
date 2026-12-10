@@ -5,17 +5,18 @@
 // storage area of the current site address. The main site and the S3 launcher (which
 // serves the site on the bucket's own address) each have their own storage area, so each
 // one is a separate "device" here.
-import { captureGameDatabases, deleteGameRecords, restoreGameDatabases } from "./game-idb.js";
+import { captureGameDatabase, captureGameDatabases, deleteGameRecords, restoreGameDatabases } from "./game-idb.js";
 import {
     buildMatcher, cleanData, dataSize, describeUnit, emptyData, groupData, guessGame, hashData,
-    isEmptyData, isGameCookie, isGameStorageKey, listUnits, mergeData, omitUnits, pickUnits,
+    isEmptyData, isGameCookie, isGameStorageKey, listUnits, mergeData, omitUnits, parseUnitId, pickUnits,
 } from "./save-units.js";
 
-export { dataSize, describeUnit, hashData, isEmptyData, listUnits };
+export { captureGameDatabase, dataSize, describeUnit, hashData, isEmptyData, listUnits };
 
 const home = new URL("/", import.meta.url);
 const STATE_KEY = "webgfa.saves";
 const UNSORTED = "";
+export const UPLOAD_INTERVAL_MS = 60_000;
 export { UNSORTED };
 
 // ---------- Where am I? ----------
@@ -85,13 +86,55 @@ export function timeAgo(at) {
     return new Date(at).toLocaleDateString();
 }
 
+export function exactTime(at) {
+    if (!at) return "";
+    return new Date(at).toLocaleString(undefined, {
+        year: "numeric", month: "short", day: "numeric",
+        hour: "numeric", minute: "2-digit", second: "2-digit",
+    });
+}
+
 // ---------- Local memory ----------
 
 function blankState() {
     return {
-        v: 1, owners: {}, units: {}, synced: {}, linked: {}, answered: {}, log: {}, active: {},
-        baselineAt: 0, deviceId: crypto.randomUUID?.() ?? String(Math.random()).slice(2),
+        v: 1, owners: {}, units: {}, gameEvents: {}, synced: {}, linked: {}, answered: {}, log: {}, active: {},
+        baselineAt: 0, lastUploadAt: 0, uploadDueAt: 0, lastCheckAt: 0, writeSeq: 0,
+        deviceId: crypto.randomUUID?.() ?? String(Math.random()).slice(2),
     };
+}
+
+export function armUploadDue(state, now = Date.now()) {
+    const last = state.lastUploadAt ?? 0;
+    if (state.uploadDueAt && state.uploadDueAt > last) return state.uploadDueAt;
+    state.uploadDueAt = last && now - last < UPLOAD_INTERVAL_MS
+        ? last + UPLOAD_INTERVAL_MS
+        : now + UPLOAD_INTERVAL_MS;
+    return state.uploadDueAt;
+}
+
+const SUPPRESS_KEY = Symbol.for("webgfa.saves.suppressDepth");
+
+export function isWriteSuppressed() {
+    return (globalThis[SUPPRESS_KEY] ?? 0) > 0;
+}
+
+async function runSuppressed(work) {
+    globalThis[SUPPRESS_KEY] = (globalThis[SUPPRESS_KEY] ?? 0) + 1;
+    try {
+        return await work();
+    } finally {
+        globalThis[SUPPRESS_KEY] = Math.max(0, (globalThis[SUPPRESS_KEY] ?? 1) - 1);
+        if (globalThis[SUPPRESS_KEY] === 0 && typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+            window.dispatchEvent(new CustomEvent("webgfa:saves-suppressed-end"));
+        }
+    }
+}
+
+function emitSavesChanged(detail = {}) {
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+        window.dispatchEvent(new CustomEvent("webgfa:saves-changed", { detail }));
+    }
 }
 
 export function readState() {
@@ -153,13 +196,14 @@ export function captureQuick() {
 }
 
 export async function captureData() {
-    const quick = captureQuick();
     let databases = [];
     try {
         databases = await captureGameDatabases();
     } catch (error) {
         console.warn("Couldn't read game databases", error);
     }
+    // Capture localStorage and cookies after the async IndexedDB read so they aren't stale.
+    const quick = captureQuick();
     return cleanData({ ...quick, databases });
 }
 
@@ -198,8 +242,12 @@ export function loadCatalog() {
 }
 
 let matcherPromise;
+let cachedMatcher = null;
 export function loadMatcher() {
-    matcherPromise ??= loadCatalog().then(buildMatcher);
+    matcherPromise ??= loadCatalog().then(catalog => {
+        cachedMatcher = buildMatcher(catalog);
+        return cachedMatcher;
+    });
     return matcherPromise;
 }
 
@@ -286,12 +334,23 @@ export async function groupLocal(data, state = readState()) {
 }
 
 // Facts about one game's copy on this device.
-export function localInfo(state, data) {
+export function localInfo(state, data, game = undefined) {
     const units = listUnits(data);
     let newest = null;
+    let sharedNewest = null;
     for (const unit of units) {
         const seen = state.units[unit.id];
-        if (seen && (!newest || seen.at > newest.at)) newest = seen;
+        if (!seen) continue;
+        if (unit.shared) {
+            if (!sharedNewest || seen.at > sharedNewest.at) sharedNewest = seen;
+        } else if (!newest || seen.at > newest.at) {
+            newest = seen;
+        }
+    }
+    newest ??= sharedNewest;
+    if (game !== undefined) {
+        const event = state.gameEvents?.[game];
+        if (event && (!newest || event.at > newest.at)) newest = event;
     }
     return {
         hash: hashData(data), size: dataSize(data), count: units.length,
@@ -323,15 +382,18 @@ export async function assignUnits(unitIds, game) {
             state.owners[id] = owners[id] = { game, how: "manual", at };
             if (state.units[id]) state.units[id].at ||= at;
         }
-        addLog(state, game, `You sorted ${unitIds.length === 1 ? "1 item" : unitIds.length + " items"} into this game`);
+        armUploadDue(state, at);
+        addLog(state, game, `You sorted ${unitIds.length === 1 ? "1 item" : unitIds.length + " items"} into this game`, at);
     });
+    emitSavesChanged({ reason: "assign", game });
     if (await currentUser()) await api("/api/saves/owners", { owners }).catch(() => {});
 }
 
 // ---------- Watching for changes ----------
 
 // Game pages note which keys and databases they wrote, synchronously, in a small separate
-// entry. It survives the page closing, so the next scan anywhere can credit the right game.
+// entry. It survives the page closing, so the next scan anywhere can credit the right game
+// and preserve the exact millisecond of the mutation.
 const WRITES_KEY = "webgfa.saves.writes";
 const WRITES_TTL = 15 * 60_000;
 
@@ -339,54 +401,195 @@ function readWrites() {
     try { return JSON.parse(localStorage.getItem(WRITES_KEY) ?? "{}") ?? {}; } catch { return {}; }
 }
 
-export function noteRecentWrites(ids, game) {
+// `entries` may be an iterable of ids (strings) or a Map / iterable of [id, timestamp] pairs.
+export function noteRecentWrites(entries, game) {
     const now = Date.now();
-    const writes = Object.fromEntries(Object.entries(readWrites()).filter(([, entry]) => now - entry.at < WRITES_TTL));
-    for (const id of ids) writes[id] = { game, at: now };
+    const writes = Object.fromEntries(Object.entries(readWrites()).filter(([, entry]) => entry && now - entry.at < WRITES_TTL));
+    for (const item of entries) {
+        if (typeof item === "string") {
+            const prev = writes[item];
+            writes[item] = { game: game ?? prev?.game ?? null, at: now };
+        } else if (Array.isArray(item) && typeof item[0] === "string") {
+            const at = typeof item[1] === "number" && Number.isFinite(item[1]) ? item[1] : now;
+            const prev = writes[item[0]];
+            writes[item[0]] = { game: game ?? prev?.game ?? null, at };
+        }
+    }
     try { localStorage.setItem(WRITES_KEY, JSON.stringify(writes)); } catch { /* full storage */ }
 }
 
-function recentWriter(writes, unit) {
-    const entry = writes[unit.kind === "db" ? "db:" + unit.db : unit.kind + ":" + unit.name];
-    return entry && Date.now() - entry.at < WRITES_TTL ? entry.game : null;
+function writeKeyForUnit(unit) {
+    return unit.kind === "db" ? "db:" + unit.db : unit.kind + ":" + unit.name;
 }
 
-// Compares the current saves with what was seen last time. New or changed pieces get the
-// time, the site address, and (when known) the game that wrote them.
-export async function recordChanges(data, attribute, full = true) {
-    const units = listUnits(data);
-    const now = Date.now();
+function writeKeyForId(id) {
+    if (id.startsWith("db:")) {
+        const parsed = parseUnitId(id);
+        return parsed ? "db:" + parsed.db : null;
+    }
+    return id;
+}
+
+function recentWriteEntry(writes, key, now) {
+    if (!key) return null;
+    const entry = writes[key];
+    return entry && typeof entry.at === "number" && now - entry.at < WRITES_TTL ? entry : null;
+}
+
+function getUnitTime(unitTimes, id) {
+    if (!unitTimes) return null;
+    const value = unitTimes instanceof Map ? unitTimes.get(id) : (Object.hasOwn(unitTimes, id) ? unitTimes[id] : undefined);
+    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function inScope(id, scope) {
+    if (scope === "full") return true;
+    if (scope === "quick") return !id.startsWith("db:");
+    if (scope && typeof scope === "object" && typeof scope.db === "string") {
+        if (!id.startsWith("db:")) return false;
+        const parsed = parseUnitId(id);
+        return parsed?.kind === "db" && parsed.db === scope.db;
+    }
+    return false;
+}
+
+function unitStubFromId(id) {
+    const parsed = parseUnitId(id);
+    if (!parsed) return null;
+    if (parsed.kind === "db") {
+        return { id, kind: "db", db: parsed.db, store: parsed.store, group: parsed.group, name: parsed.db };
+    }
+    return { id, kind: parsed.kind, name: parsed.key };
+}
+
+function guessGameFromId(id, matcher) {
+    if (!matcher) return null;
+    const stub = unitStubFromId(id);
+    return stub ? guessGame(stub, matcher) : null;
+}
+
+// Compares the current saves with what was seen last time. New, changed, or deleted pieces get
+// their exact change time, the site address, and (when known) the game that wrote them.
+// `options` may be a boolean (true = "full", false = "quick") or
+// `{ scope?: "full" | "quick" | { db: string }, unitTimes?: Map<string, number> | Record<string, number>, detectedAt?: number, capturedSeq?: number, matcher?: Function }`.
+export async function recordChanges(data, attribute, options = true) {
+    const opts = typeof options === "boolean"
+        ? { scope: options ? "full" : "quick" }
+        : (options && typeof options === "object" ? options : { scope: "full" });
+    const scope = opts.scope ?? "full";
+    const unitTimes = opts.unitTimes ?? null;
+    const detectedAt = typeof opts.detectedAt === "number" && Number.isFinite(opts.detectedAt) && opts.detectedAt > 0
+        ? opts.detectedAt : null;
+    const capturedSeq = typeof opts.capturedSeq === "number" ? opts.capturedSeq : undefined;
+    const matcher = opts.matcher ?? cachedMatcher;
+
+    const rawUnits = listUnits(data);
+    const units = scope && typeof scope === "object" && typeof scope.db === "string"
+        ? rawUnits.filter(unit => unit.kind === "db" && unit.db === scope.db)
+        : rawUnits;
     const source = currentSource();
     const label = source.site;
     const changed = [];
-    const writes = readWrites();
-    await updateState(state => {
+    let aborted = false;
+
+    await withLock(() => {
+        const state = readState();
+        if (capturedSeq !== undefined && (state.writeSeq ?? 0) !== capturedSeq) {
+            aborted = true;
+            return;
+        }
+        const now = Date.now();
+        const fallbackAt = detectedAt ?? now;
+        const writes = readWrites();
         const firstRun = !state.baselineAt;
+        let dirty = false;
+        let latestLiveAt = 0;
+
         for (const unit of units) {
             const seen = state.units[unit.id];
             if (seen?.hash === unit.hash) continue;
-            const recent = recentWriter(writes, unit);
-            const game = firstRun ? null : attribute ? attribute(unit, recent) : recent;
-            state.units[unit.id] = { hash: unit.hash, at: firstRun ? 0 : now, src: label, from: "here" };
+
+            const explicitAt = getUnitTime(unitTimes, unit.id);
+            const recent = recentWriteEntry(writes, writeKeyForUnit(unit), now);
+            const recentFresh = recent && recent.at > (seen?.at ?? 0) ? recent : null;
+            const isLive = explicitAt !== null || Boolean(recentFresh);
+            const unitAt = explicitAt !== null
+                ? explicitAt
+                : recentFresh
+                    ? recentFresh.at
+                    : firstRun ? 0 : fallbackAt;
+
+            const recentGame = recent?.game ?? null;
+            const game = (firstRun && !isLive)
+                ? null
+                : attribute ? attribute(unit, recentGame) : recentGame;
+
+            state.units[unit.id] = { hash: unit.hash, at: unitAt, src: label, from: "here" };
             if (game !== null && state.owners[unit.id]?.how !== "manual") {
-                state.owners[unit.id] = { game, how: "seen", at: now };
+                state.owners[unit.id] = { game, how: "seen", at: unitAt || now };
                 state.ownersDirty = true;
             }
-            changed.push({ unit, game });
+            if (unitAt > latestLiveAt) latestLiveAt = unitAt;
+            changed.push({ unit, game, at: unitAt });
+            dirty = true;
         }
-        // A quick scan skips databases, so only a full scan may forget database pieces.
+
+        // Only forget units within the scanned scope.
         const present = new Set(units.map(unit => unit.id));
         for (const id of Object.keys(state.units)) {
-            if (!present.has(id) && (full || !id.startsWith("db:"))) delete state.units[id];
+            if (present.has(id) || !inScope(id, scope)) continue;
+            const prev = state.units[id];
+            delete state.units[id];
+            dirty = true;
+
+            const explicitAt = getUnitTime(unitTimes, id);
+            if (firstRun && !(prev?.at > 0) && explicitAt === null) continue;
+
+            const recent = recentWriteEntry(writes, writeKeyForId(id), now);
+            const recentFresh = recent && recent.at > (prev?.at ?? 0) ? recent : null;
+            const delAt = explicitAt !== null
+                ? explicitAt
+                : recentFresh
+                    ? recentFresh.at
+                    : fallbackAt;
+
+            let game = state.owners[id]?.game ?? null;
+            if (game === null) {
+                const stub = unitStubFromId(id);
+                const recentGame = recent?.game ?? null;
+                game = (attribute && stub ? attribute(stub, recentGame) : recentGame)
+                    ?? guessGameFromId(id, matcher);
+            }
+            const eventGame = game ?? UNSORTED;
+            state.gameEvents ??= {};
+            if (!state.gameEvents[eventGame] || delAt >= state.gameEvents[eventGame].at) {
+                state.gameEvents[eventGame] = { at: delAt, src: label, from: "here" };
+            }
+            if (delAt > latestLiveAt) latestLiveAt = delAt;
+            changed.push({ id, unit: null, game, at: delAt, deleted: true });
         }
-        state.baselineAt ||= now;
-        for (const { game } of changed) if (game !== null) addLog(state, game, `Changed while playing on ${label}`, now);
+
+        if (scope === "full" && !state.baselineAt) {
+            state.baselineAt = now;
+            dirty = true;
+        }
+        if (latestLiveAt > 0) {
+            armUploadDue(state, latestLiveAt);
+            dirty = true;
+        }
+
+        for (const item of changed) {
+            if (item.game !== null) addLog(state, item.game, `Changed while playing on ${label}`, item.at || now);
+        }
         // Log once per game per minute, not once per key.
         for (const game of Object.keys(state.log)) {
             const list = state.log[game];
-            if (list.length > 1 && list[0].text === list[1].text && list[0].at - list[1].at < 60_000) list.splice(1, 1);
+            if (list.length > 1 && list[0].text === list[1].text && Math.abs(list[0].at - list[1].at) < 60_000) list.splice(1, 1);
         }
+        if (dirty) writeState(state);
     });
+
+    if (!aborted && changed.length) emitSavesChanged({ reason: "record", changed });
     return changed;
 }
 
@@ -430,7 +633,7 @@ export async function uploadGames(entries, user) {
     const state = readState();
     const synced = state.synced[user] ?? {};
     const payload = entries.map(entry => ({
-        game: entry.game, data: entry.data, updatedAt: entry.updatedAt || Date.now(),
+        game: entry.game, data: entry.data, updatedAt: entry.updatedAt || 0,
         baseHash: synced[entry.game] ?? "", force: Boolean(entry.force),
     }));
     // Keep each request comfortably under the server's size limit.
@@ -576,55 +779,102 @@ export function defaultStateName(date = new Date()) {
 // `meta` = { from: "account" | "file" | "state", source, updatedAt, label }
 export async function applyGame(game, incoming, meta, user) {
     const clean = cleanData(incoming);
-    const state = readState();
-    const current = await captureData();
-    const groups = await groupLocal(current, state);
-    const mine = groups.get(game) ?? emptyData();
-    if (!isEmptyData(mine) && hashData(mine) !== hashData(clean)) {
+    const initialState = readState();
+    const initialCurrent = await captureData();
+    const initialGroups = await groupLocal(initialCurrent, initialState);
+    const initialMine = initialGroups.get(game) ?? emptyData();
+    if (!isEmptyData(initialMine) && hashData(initialMine) !== hashData(clean)) {
         try {
-            await createState({ user, game, name: `Before ${meta.label ?? "loading another copy"}`, data: mine, auto: true });
+            await createState({ user, game, name: `Before ${meta.label ?? "loading another copy"}`, data: initialMine, auto: true });
         } catch (error) {
             console.warn("Couldn't keep a backup snapshot", error);
             throw new Error("Couldn't keep a backup of this device's copy first, so nothing was changed. " + (error.message ?? ""));
         }
     }
-    const incomingIds = new Set(listUnits(clean).map(unit => unit.id));
-    const stale = omitUnits(mine, incomingIds);
-    await removeData(stale);
-    await writeData(clean);
-    const now = Date.now();
-    await updateState(next => {
-        for (const unit of listUnits(clean)) {
-            next.units[unit.id] = {
-                hash: unit.hash, at: meta.from === "account" ? meta.updatedAt || now : now,
-                src: meta.source?.site || null, from: meta.from,
-            };
-            // Unsorted pieces stay open to being sorted later by playing.
-            if (game === UNSORTED) {
-                if (next.owners[unit.id]?.how !== "manual") delete next.owners[unit.id];
-            } else if (next.owners[unit.id]?.game !== game) {
-                next.owners[unit.id] = { game, how: "seen", at: now };
-                next.ownersDirty = true;
+    const matcher = await loadMatcher();
+    await withLock(async () => {
+        const state = readState();
+        const current = await captureData();
+        const groups = groupData(current, ownerOf(state, matcher));
+        const mine = groups.get(game) ?? emptyData();
+        const incomingIds = new Set(listUnits(clean).map(unit => unit.id));
+        const stale = omitUnits(mine, incomingIds);
+        await runSuppressed(async () => {
+            state.writeSeq = (state.writeSeq ?? 0) + 1;
+            writeState(state);
+            let applied = false;
+            try {
+                await removeData(stale);
+                await writeData(clean);
+                applied = true;
+            } finally {
+                const next = readState();
+                next.writeSeq = (next.writeSeq ?? 0) + 1;
+                if (applied) {
+                    const now = Date.now();
+                    for (const unit of listUnits(clean)) {
+                        next.units[unit.id] = {
+                            hash: unit.hash,
+                            at: meta.from === "account" ? (meta.updatedAt || now) : now,
+                            src: meta.source?.site || null,
+                            from: meta.from,
+                        };
+                        // Unsorted pieces stay open to being sorted later by playing.
+                        if (game === UNSORTED) {
+                            if (next.owners[unit.id]?.how !== "manual") delete next.owners[unit.id];
+                        } else if (next.owners[unit.id]?.game !== game) {
+                            next.owners[unit.id] = { game, how: "seen", at: now };
+                            next.ownersDirty = true;
+                        }
+                    }
+                    for (const unit of listUnits(stale)) delete next.units[unit.id];
+                    if (next.gameEvents) delete next.gameEvents[game];
+                    if (meta.from === "account" && user) (next.synced[user] ??= {})[game] = hashData(clean);
+                    else if (meta.from !== "account") armUploadDue(next, now);
+                    next.baselineAt ||= now;
+                    const label = meta.from === "account" ? "Loaded from your account"
+                        : meta.from === "file" ? "Loaded from a file" : `Restored ${meta.label?.replace(/^restoring /, "") ?? "a save state"}`;
+                    addLog(next, game, label, now);
+                }
+                writeState(next);
             }
-        }
-        for (const unit of listUnits(stale)) delete next.units[unit.id];
-        if (meta.from === "account" && user) (next.synced[user] ??= {})[game] = hashData(clean);
-        const label = meta.from === "account" ? "Loaded from your account"
-            : meta.from === "file" ? "Loaded from a file" : `Restored ${meta.label?.replace(/^restoring /, "") ?? "a save state"}`;
-        addLog(next, game, label, now);
+        });
     });
+    emitSavesChanged({ reason: "apply", game });
 }
 
 export async function removeGameFromDevice(game, user) {
-    const current = await captureData();
-    const mine = (await groupLocal(current)).get(game);
-    if (!mine || isEmptyData(mine)) return;
-    await createState({ user, game, name: "Before deleting from this device", data: mine, auto: true });
-    await removeData(mine);
-    await updateState(state => {
-        for (const unit of listUnits(mine)) delete state.units[unit.id];
-        addLog(state, game, "Deleted from this device (a copy was kept as a save state)");
+    const initialCurrent = await captureData();
+    const initialMine = (await groupLocal(initialCurrent)).get(game);
+    if (!initialMine || isEmptyData(initialMine)) return;
+    await createState({ user, game, name: "Before deleting from this device", data: initialMine, auto: true });
+    const matcher = await loadMatcher();
+    await withLock(async () => {
+        const state = readState();
+        const current = await captureData();
+        const mine = groupData(current, ownerOf(state, matcher)).get(game);
+        if (!mine || isEmptyData(mine)) return;
+        await runSuppressed(async () => {
+            state.writeSeq = (state.writeSeq ?? 0) + 1;
+            writeState(state);
+            let removed = false;
+            try {
+                await removeData(mine);
+                removed = true;
+            } finally {
+                const next = readState();
+                next.writeSeq = (next.writeSeq ?? 0) + 1;
+                if (removed) {
+                    const now = Date.now();
+                    for (const unit of listUnits(mine)) delete next.units[unit.id];
+                    if (next.gameEvents) delete next.gameEvents[game];
+                    addLog(next, game, "Deleted from this device (a copy was kept as a save state)", now);
+                }
+                writeState(next);
+            }
+        });
     });
+    emitSavesChanged({ reason: "remove", game });
 }
 
 // ---------- Files ----------
@@ -666,9 +916,9 @@ export async function readExport(text) {
 
 // For each game: what this device has, what the account has, and what to do.
 //  same        both copies match
-//  upload      only this device changed since the last sync
-//  download    only the account changed since the last sync
-//  conflict    both changed, or this device never synced and they differ
+//  upload      only this device changed since the last sync, or this device was changed more recently
+//  download    only the account changed since the last sync, or the account was changed more recently
+//  conflict    both changed at the same time, or an untracked copy has unknown change time
 //  local-only  the account has no copy
 //  account-only this device has no copy
 export function compareGame({ local, account, base }) {
@@ -676,6 +926,10 @@ export function compareGame({ local, account, base }) {
         if (local.hash === account.hash) return "same";
         if (base === account.hash) return "upload";
         if (base === local.hash) return "download";
+        if (local.updatedAt > 0 && account.updatedAt > 0) {
+            if (local.updatedAt > account.updatedAt) return "upload";
+            if (account.updatedAt > local.updatedAt) return "download";
+        }
         return "conflict";
     }
     if (local) return "local-only";
@@ -683,13 +937,20 @@ export function compareGame({ local, account, base }) {
     return "none";
 }
 
-export async function snapshotOverview(user) {
-    const state = readState();
+export async function snapshotOverview(user, { record = true, attribute = null } = {}) {
+    const capturedSeq = readState().writeSeq ?? 0;
     const data = await captureData();
-    const groups = await groupLocal(data, state);
+    if (record) {
+        const matcher = await loadMatcher().catch(() => null);
+        await recordChanges(data, attribute, { scope: "full", capturedSeq, matcher });
+    }
+    let state = readState();
     const account = user ? await accountOverview() : null;
-    if (account?.owners && await pullOwners(account.owners)) return snapshotOverview(user);
-    return { state: readState(), data, groups, account };
+    if (account?.owners && await pullOwners(account.owners)) {
+        state = readState();
+    }
+    const groups = await groupLocal(data, state);
+    return { state, data, groups, account };
 }
 
 export { mergeData, pickUnits };

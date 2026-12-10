@@ -334,9 +334,12 @@ export function registerSaves(fastify: FastifyInstance) {
     return reply.header("Cache-Control", "private, no-store").send({ games: result });
   });
 
-  // Each upload names the account copy it was based on (baseHash). If the account changed
-  // since then, the upload is refused as a conflict unless the player chose to overwrite
-  // (force). Every overwrite of a different account copy keeps an automatic save state first.
+  // Each upload names the account copy it was based on (baseHash) and the exact timestamp
+  // the save actually changed (updatedAt, or 0 if unknown). If the account changed since
+  // baseHash, compare actual change timestamps unless the player chose to overwrite (force):
+  //  - older change -> "stale" (account keeps its newer copy)
+  //  - unknown or tied change time -> "conflict" (player decides)
+  //  - newer change -> replaces account copy after snapshotting it as an automatic save state
   fastify.post("/api/saves/upload", { bodyLimit: BODY_LIMIT }, async (request, reply) => {
     const username = requireUser(request, reply);
     if (!username) return;
@@ -363,23 +366,34 @@ export function registerSaves(fastify: FastifyInstance) {
         continue;
       }
       const hash = hashData(data);
-      const updatedAt = typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt)
-        ? Math.min(Math.max(0, Math.floor(raw.updatedAt)), now) || now : now;
+      const rawUpdatedAt = typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) && raw.updatedAt > 0
+        ? Math.min(Math.floor(raw.updatedAt), now) : 0;
       const baseHash = typeof raw.baseHash === "string" ? raw.baseHash : "";
       const force = raw.force === true;
       try {
         const outcome = db.transaction(() => {
           const existing = sql.getSave.get(username, game) as GameSaveRow | undefined;
           if (existing?.hash === hash) return { status: "same", ...summary(existing) };
-          if (existing && existing.hash !== baseHash && !force) {
-            return { status: "conflict", account: summary(existing) };
+          if (existing && existing.hash !== baseHash) {
+            if (!force) {
+              if (!rawUpdatedAt || rawUpdatedAt === existing.updated_at) {
+                return { status: "conflict", account: summary(existing) };
+              }
+              if (rawUpdatedAt < existing.updated_at) {
+                return { status: "stale", account: summary(existing) };
+              }
+              snapshotAccountCopy(username, existing, `Account copy before newer save from ${source.site || "another device"}`);
+            } else {
+              snapshotAccountCopy(username, existing, `Account copy before upload from ${source.site || "another device"}`);
+            }
           }
-          if (existing && force && existing.hash !== baseHash) {
-            snapshotAccountCopy(username, existing, `Account copy before upload from ${source.site || "another device"}`);
+          let storedUpdatedAt = rawUpdatedAt || now;
+          if (force && existing && storedUpdatedAt <= existing.updated_at) {
+            storedUpdatedAt = Math.max(now, existing.updated_at);
           }
           makeRoom(username, size - (existing?.size ?? 0));
           const row = {
-            username, game, data: text, hash, size, updated_at: updatedAt, uploaded_at: now, source: JSON.stringify(source),
+            username, game, data: text, hash, size, updated_at: storedUpdatedAt, uploaded_at: now, source: JSON.stringify(source),
           };
           sql.putSave.run(row);
           return { status: "saved", ...summary(row) };

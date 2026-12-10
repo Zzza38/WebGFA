@@ -1,5 +1,5 @@
 import * as engine from "/assets/js/save-engine.js";
-const { gameLabel, timeAgo } = engine;
+const { exactTime, gameLabel, timeAgo } = engine;
 
 const $ = id => document.getElementById(id);
 const grid = $("games");
@@ -115,7 +115,7 @@ async function load() {
     const names = new Set([...groups.keys(), ...accountGames.keys(), ...states.map(entry => entry.game)]);
     const games = [...names].map(game => {
         const data = groups.get(game);
-        const local = data ? engine.localInfo(state, data) : null;
+        const local = data ? engine.localInfo(state, data, game) : null;
         const remote = accountGames.get(game) ?? null;
         return {
             game, data, local, remote,
@@ -152,23 +152,36 @@ function verdictBadge(item) {
     }
 }
 
-function localLine(item) {
+function localLine(item, detailed = false) {
     if (!item.local) return "On this device: nothing saved";
     const { updatedAt, source, from } = item.local;
     if (!updatedAt) return "On this device: saved before tracking started";
+    const exact = detailed ? ` (${exactTime(updatedAt)})` : "";
     const where = from === "account" ? ` (loaded from your account${source ? `, made on ${source}` : ""})`
         : from === "file" ? " (loaded from a file)"
         : from === "state" ? " (restored from a save state)"
         : source ? ` (on ${source})` : "";
-    return `On this device: updated ${timeAgo(updatedAt)}${where}`;
+    return `On this device: updated ${timeAgo(updatedAt)}${exact}${where}`;
 }
 
-function accountLine(item) {
+function localTitle(item) {
+    return item.local?.updatedAt ? `Changed ${exactTime(item.local.updatedAt)}` : undefined;
+}
+
+function accountLine(item, detailed = false) {
     if (!model.user) return null;
     if (model.accountError) return "In your account: couldn't check";
     if (!item.remote) return "In your account: nothing saved";
+    const exact = detailed && item.remote.updatedAt ? ` (${exactTime(item.remote.updatedAt)})` : "";
     const where = sourceText(item.remote.source);
-    return `In your account: updated ${timeAgo(item.remote.updatedAt)}${where ? ` (from ${where})` : ""}`;
+    return `In your account: updated ${timeAgo(item.remote.updatedAt)}${exact}${where ? ` (from ${where})` : ""}`;
+}
+
+function accountTitle(item) {
+    if (!item.remote?.updatedAt) return undefined;
+    const parts = [`Changed ${exactTime(item.remote.updatedAt)}`];
+    if (item.remote.uploadedAt) parts.push(`Uploaded ${exactTime(item.remote.uploadedAt)}`);
+    return parts.join(" · ");
 }
 
 function cover(game, className = "sm-cover") {
@@ -252,7 +265,11 @@ function renderWhere() {
 
 function card(item) {
     const [badge, tone] = verdictBadge(item);
-    const lines = [localLine(item), accountLine(item)].filter(Boolean);
+    const acctText = accountLine(item);
+    const lines = [
+        { text: localLine(item), title: localTitle(item) },
+        acctText ? { text: acctText, title: accountTitle(item) } : null,
+    ].filter(Boolean);
     const size = Math.max(item.local?.size ?? 0, item.remote?.size ?? 0);
     const box = el("input", {
         type: "checkbox", class: "sm-card__check", checked: selected.has(item.game),
@@ -268,7 +285,7 @@ function card(item) {
         el("span", { class: "sm-card__body" },
             el("span", { class: "sm-card__title", text: gameLabel(item.game) }),
             el("span", { class: `sm-badge sm-badge--${tone}`, text: badge }),
-            ...lines.map(line => el("span", { class: "sm-card__line", text: line })),
+            ...lines.map(line => el("span", { class: "sm-card__line", text: line.text, title: line.title })),
             el("span", { class: "sm-card__meta", text: [formatSize(size), item.states.length ? plural(item.states.length, "save state") : ""].filter(Boolean).join(" · ") }),
         ));
     return el("article", { class: "wg-panel sm-card" + (selected.has(item.game) ? " is-selected" : "") }, box, open);
@@ -318,7 +335,10 @@ function renderDetails(game) {
             ? el("ul", { class: "sm-states" }, item.states.map(entry => el("li", {},
                 el("span", { class: "sm-states__text" },
                     el("b", { text: entry.name }),
-                    el("small", { text: [entry.auto ? "Automatic" : null, timeAgo(entry.createdAt), formatSize(entry.size), sourceText(entry.source)].filter(Boolean).join(" · ") })),
+                    el("small", {
+                        text: [entry.auto ? "Automatic" : null, timeAgo(entry.createdAt), formatSize(entry.size), sourceText(entry.source)].filter(Boolean).join(" · "),
+                        title: entry.createdAt ? exactTime(entry.createdAt) : undefined,
+                    })),
                 el("span", { class: "sm-states__actions" },
                     el("button", { class: "wg-btn wg-btn--sm", type: "button", disabled: busy, onclick: () => restoreState(game, entry) }, "Restore"),
                     el("button", { class: "wg-btn wg-btn--sm wg-btn--ghost", type: "button", disabled: busy, onclick: () => renameState(entry) }, "Rename"),
@@ -343,17 +363,20 @@ function renderDetails(game) {
 
     const history = item.log.length
         ? el("section", { class: "sm-section" }, el("h3", { text: "Recent history on this device" }),
-            el("ul", { class: "sm-log" }, item.log.map(entry => el("li", {}, el("span", { text: entry.text }), el("small", { text: timeAgo(entry.at) })))))
+            el("ul", { class: "sm-log" }, item.log.map(entry => el("li", {},
+                el("span", { text: entry.text }),
+                el("small", { text: timeAgo(entry.at), title: entry.at ? exactTime(entry.at) : undefined })))))
         : null;
 
+    const detailedAccount = accountLine(item, true);
     details.replaceChildren(
         el("header", { class: "sm-details__head" },
             cover(game, "sm-cover sm-cover--big"),
             el("div", {},
                 el("h2", { id: "details-title", text: gameLabel(game) }),
                 el("span", { class: `sm-badge sm-badge--${tone}`, text: badge }),
-                el("p", { text: localLine(item) }),
-                accountLine(item) && el("p", { text: accountLine(item) }),
+                el("p", { text: localLine(item, true), title: localTitle(item) }),
+                detailedAccount && el("p", { text: detailedAccount, title: accountTitle(item) }),
                 catalog[game] && el("a", { class: "sm-play", href: catalog[game] }, "Play")),
             el("button", { class: "sm-close", type: "button", "aria-label": "Close", onclick: () => details.close() }, "×")),
         actions,
@@ -387,10 +410,14 @@ function unitRow(game, unit) {
         say(`Moved to ${gameLabel(target)}.`);
         await refresh();
     } }, input, el("button", { class: "wg-btn wg-btn--sm wg-btn--ghost", type: "submit" }, game === engine.UNSORTED ? "Sort" : "Move"));
+    const unitAt = model.state.units[unit.id]?.at || 0;
     return el("li", { class: "sm-unit" },
         el("span", { class: "sm-unit__text" },
             el("b", { text: engine.describeUnit(unit) }),
-            el("small", { text: `${formatSize(unit.size)} · ${how === "unknown" ? "game unknown" : how}` })),
+            el("small", {
+                text: [formatSize(unit.size), how === "unknown" ? "game unknown" : how, unitAt ? `changed ${timeAgo(unitAt)}` : null].filter(Boolean).join(" · "),
+                title: unitAt ? `Changed ${exactTime(unitAt)}` : undefined,
+            })),
         form);
 }
 
@@ -435,11 +462,13 @@ async function uploadGames(games) {
             game: item.game, data: item.data, updatedAt: item.local.updatedAt, force: risky.includes(item),
         })), model.user);
         const values = Object.values(results);
+        const stale = Object.entries(results).filter(([, result]) => result.status === "stale").map(([game]) => game);
         const conflicts = Object.entries(results).filter(([, result]) => result.status === "conflict").map(([game]) => game);
         const tooBig = Object.entries(results).filter(([, result]) => result.status === "too-large").map(([game]) => game);
         const full = values.some(result => result.status === "full");
         const done = values.filter(result => result.status === "saved" || result.status === "same").length;
         const problems = [
+            stale.length && `${names(stale)} has a newer save in your account. Check it and try again if you still want to replace it.`,
             conflicts.length && `${names(conflicts)} changed in your account a moment ago. Check it and try again.`,
             tooBig.length && `${names(tooBig)} is over 10 MB, too big to upload. Export it as a file instead.`,
             full && "Your account save space is full. Delete old save states first.",
@@ -674,6 +703,7 @@ function softRefresh() {
     refreshTimer = setTimeout(refresh, 600);
 }
 window.addEventListener("storage", softRefresh);
+window.addEventListener("webgfa:saves-changed", softRefresh);
 window.addEventListener("focus", softRefresh);
 setInterval(softRefresh, 30_000);
 
