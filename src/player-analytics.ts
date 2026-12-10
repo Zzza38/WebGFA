@@ -13,6 +13,8 @@ db.exec(`
     PRIMARY KEY(bucket, player, game)
   );
   CREATE INDEX IF NOT EXISTS analytics_cooldown ON analytics_hours(player,game,counted_at) WHERE counted_at IS NOT NULL;
+  CREATE TEMP VIEW IF NOT EXISTS counted_hours AS
+    SELECT * FROM main.analytics_hours WHERE player NOT IN (SELECT player_key FROM test_players);
 `);
 db.prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES('analytics_since',?)").run(String(Date.now()));
 const since = Number((db.prepare("SELECT value FROM metadata WHERE key='analytics_since'").get() as {value:string}).value);
@@ -97,9 +99,9 @@ export function intervalReport(unit: Unit, now = Date.now(), before?: number, zo
     ranges.unshift([start, end]);
     end = start;
   }
-  const players = db.prepare("SELECT count(DISTINCT player) AS n FROM analytics_hours WHERE bucket>=? AND bucket<?");
+  const players = db.prepare("SELECT count(DISTINCT player) AS n FROM counted_hours WHERE bucket>=? AND bucket<?");
   const games = db.prepare(`SELECT game AS name,count(DISTINCT player) AS players,sum(plays) AS plays,sum(ms) AS playtimeMs
-    FROM analytics_hours WHERE bucket>=? AND bucket<? GROUP BY game ORDER BY players DESC,playtimeMs DESC,game`);
+    FROM counted_hours WHERE bucket>=? AND bucket<? GROUP BY game ORDER BY players DESC,playtimeMs DESC,game`);
   const links = catalog.games;
   const buckets = ranges.map(([start, stop]) => {
     const rows = games.all(start,stop) as {name:string;players:number;plays:number;playtimeMs:number}[];

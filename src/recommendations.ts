@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { db } from "./database.js";
+import { db, isTestPlayer } from "./database.js";
 
 const day = 86_400_000;
 type Lane = "favorite" | "linked" | "popular" | "wildcard" | "return";
@@ -71,6 +71,7 @@ export const recordChoice = db.transaction((player: string, name: string, group:
 });
 
 export function recordTool(player: string, name: string) {
+    if (isTestPlayer(player)) return;
     db.prepare(`INSERT INTO rec_tools VALUES (?,?,1,?)
         ON CONFLICT(player,name) DO UPDATE SET opens=opens+1,last_at=excluded.last_at
         WHERE excluded.last_at-last_at >= 60000`).run(player, name, Date.now());
@@ -103,7 +104,7 @@ function collectModel(now: number) {
     // Read a bounded window once for the whole site. Session rows are ordered by gameplay input,
     // so a loader that was opened and abandoned cannot teach the recommender anything.
     const sessions = db.prepare(`SELECT player,game,view,input_at,active_ms,next_view,switched_to
-        FROM taste_sessions WHERE input_at >= ? ORDER BY input_at DESC LIMIT 100000`)
+        FROM counted_taste_sessions WHERE input_at >= ? ORDER BY input_at DESC LIMIT 100000`)
         .all(now - 90 * day) as Session[];
     const lengths = new Map<string, number[]>();
     for (const row of sessions) {

@@ -4,9 +4,10 @@
 // - taste_sessions: one row per game page view (start time, first input, active ms)
 // - user_game_activity: all-time plays and focused playtime per player and game
 // - rec_* tables: recommendation feedback, impressions, lane choices and clicks
+// Reads go through the counted_* views, which leave out test accounts (see test_players in database.ts).
 import type { FastifyReply } from "fastify";
 import catalog from "./catalog.js";
-import { db, users } from "./database.js";
+import { db, hasRole, isTestAccount, users } from "./database.js";
 import { buildFeed, describeTaste } from "./recommendations.js";
 import { allowedTools } from "./recommendation-api.js";
 import { localMidnight, validTimeZone, zoneOffset } from "./player-analytics.js";
@@ -31,7 +32,7 @@ function since() {
 }
 
 function sessionsSince() {
-  return (db.prepare("SELECT min(started_at) AS t FROM taste_sessions").get() as { t: Num }).t;
+  return (db.prepare("SELECT min(started_at) AS t FROM counted_taste_sessions").get() as { t: Num }).t;
 }
 
 function readDays(q: Query, allowAll = false): number | "all" {
@@ -64,11 +65,11 @@ function slotsFor(ranges: Range[], from: number) {
   return ranges.map(([start, end]) => ({ start, end, available: end > from }));
 }
 
-// Groups analytics_hours rows into the given local days in SQL. `i` is the index into ranges.
+// Groups counted_hours rows into the given local days in SQL. `i` is the index into ranges.
 function byDay<T>(ranges: Range[], columns: string, where = "", params: Record<string, unknown> = {}, groupExtra = "") {
   return db.prepare(`WITH d(i, s, e) AS (
       SELECT CAST(key AS INTEGER), json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(@days))
-    SELECT d.i AS i, ${columns} FROM d JOIN analytics_hours a ON a.bucket >= d.s AND a.bucket < d.e
+    SELECT d.i AS i, ${columns} FROM d JOIN counted_hours a ON a.bucket >= d.s AND a.bucket < d.e
     ${where ? "AND " + where : ""} GROUP BY d.i${groupExtra}`).all({ ...params, days: JSON.stringify(ranges) }) as (T & { i: number })[];
 }
 
@@ -93,12 +94,12 @@ const validKey = (key: unknown): key is string =>
 
 function accountInfo(keys: string[]) {
   const names = keys.filter(k => k.startsWith("account:")).map(k => k.slice(8));
-  const map = new Map<string, { created: string | null; admin: boolean }>();
+  const map = new Map<string, { created: string | null; admin: boolean; test: boolean }>();
   for (let i = 0; i < names.length; i += 500) {
     const chunk = names.slice(i, i + 500);
     const rows = db.prepare(`SELECT username, creation_date, permissions FROM users WHERE username IN (${chunk.map(() => "?").join(",")})`)
       .all(...chunk) as { username: string; creation_date: string | null; permissions: string }[];
-    for (const r of rows) map.set(r.username, { created: r.creation_date, admin: r.permissions.split(",").some(p => p.trim() === "admin") });
+    for (const r of rows) map.set(r.username, { created: r.creation_date, admin: hasRole(r, "admin"), test: isTestAccount(r) });
   }
   return map;
 }
@@ -107,7 +108,8 @@ function describePlayers<T extends { player: string }>(rows: T[]) {
   const info = accountInfo(rows.map(r => r.player));
   return rows.map(r => {
     const label = playerLabel(r.player);
-    return { ...r, ...label, exists: label.kind === "guest" || info.has(label.name), admin: info.get(label.name)?.admin ?? false };
+    return { ...r, ...label, exists: label.kind === "guest" || info.has(label.name),
+      admin: info.get(label.name)?.admin ?? false, test: info.get(label.name)?.test ?? false };
   });
 }
 
@@ -116,12 +118,13 @@ function describePlayers<T extends { player: string }>(rows: T[]) {
 function periodTotals(start: number, end: number) {
   return db.prepare(`SELECT coalesce(sum(plays),0) AS plays, coalesce(sum(ms),0) AS ms, count(DISTINCT player) AS players,
       count(DISTINCT CASE WHEN player LIKE 'guest:%' THEN player END) AS guests, count(DISTINCT game) AS games
-    FROM analytics_hours WHERE bucket >= ? AND bucket < ?`).get(start, end) as
+    FROM counted_hours WHERE bucket >= ? AND bucket < ?`).get(start, end) as
     { plays: number; ms: number; players: number; guests: number; games: number };
 }
 
 function newAccounts(start: number, end: number) {
-  return (db.prepare("SELECT creation_date AS c FROM users WHERE creation_date >= ? AND creation_date < ?")
+  return (db.prepare(`SELECT creation_date AS c FROM users WHERE creation_date >= ? AND creation_date < ?
+      AND username NOT IN (SELECT username FROM test_players)`)
     .all(new Date(start).toISOString(), new Date(end).toISOString()) as { c: string }[]).map(r => Date.parse(r.c));
 }
 
@@ -129,7 +132,7 @@ function newAccounts(start: number, end: number) {
 // UTC hour and each hour is placed by its own local offset (correct on both sides of a DST change).
 function heatmap(zone: string, where: string, ...args: unknown[]) {
   const cells = Array.from({ length: 7 }, () => new Array(24).fill(0));
-  const rows = db.prepare(`SELECT bucket, sum(ms) AS ms FROM analytics_hours WHERE ${where} GROUP BY bucket`).all(...args) as
+  const rows = db.prepare(`SELECT bucket, sum(ms) AS ms FROM counted_hours WHERE ${where} GROUP BY bucket`).all(...args) as
     { bucket: number; ms: number }[];
   for (const r of rows) {
     const local = new Date(r.bucket + zoneOffset(r.bucket, zone));
@@ -157,16 +160,16 @@ export function overview(q: Query) {
       accounts: (r?.players ?? 0) - (r?.guests ?? 0), signups: signupDays[i] };
   });
   const games = db.prepare(`SELECT game AS name, sum(plays) AS plays, sum(ms) AS ms, count(DISTINCT player) AS players
-    FROM analytics_hours WHERE bucket >= ? AND bucket < ? GROUP BY game`).all(start, end) as
+    FROM counted_hours WHERE bucket >= ? AND bucket < ? GROUP BY game`).all(start, end) as
     { name: string; plays: number; ms: number; players: number }[];
   const topPlayers = describePlayers(db.prepare(`SELECT player, sum(plays) AS plays, sum(ms) AS ms, count(DISTINCT game) AS games, max(bucket) AS last
-    FROM analytics_hours WHERE bucket >= ? AND bucket < ? GROUP BY player ORDER BY ms DESC, plays DESC LIMIT 10`).all(start, end) as
+    FROM counted_hours WHERE bucket >= ? AND bucket < ? GROUP BY player ORDER BY ms DESC, plays DESC LIMIT 10`).all(start, end) as
     { player: string; plays: number; ms: number; games: number; last: number }[]);
   const totals = periodTotals(start, end);
   // Compare with the same number of local days just before, only when tracking covered most of them.
   const prevStart = localDays(days, zone, start - 1)[0][0];
   const previous = prevStart >= from - day ? periodTotals(prevStart, start) : null;
-  const accounts = (db.prepare("SELECT count(*) AS n FROM users").get() as { n: number }).n;
+  const accounts = (db.prepare("SELECT count(*) AS n FROM users WHERE username NOT IN (SELECT username FROM test_players)").get() as { n: number }).n;
   return {
     days, zone, since: from, sessionsSince: sessionsSince(), series,
     totals: { ...totals, accounts: totals.players - totals.guests, signups: signups.length, totalAccounts: accounts },
@@ -200,12 +203,12 @@ export function players(q: Query) {
   const params: Record<string, unknown> = { kind, like, limit: pageSize, offset: page * pageSize };
   if (days === "all") {
     source = `SELECT player_key AS p, sum(plays) AS plays, sum(playtime_ms) AS ms, count(*) AS games, max(last_counted_at) AS last
-      FROM user_game_activity GROUP BY player_key`;
+      FROM counted_game_activity GROUP BY player_key`;
   } else {
     const ranges = localDays(days, zone);
     Object.assign(params, { start: ranges[0][0], end: ranges.at(-1)![1] });
     source = `SELECT player AS p, sum(plays) AS plays, sum(ms) AS ms, count(DISTINCT game) AS games, max(bucket) AS last
-      FROM analytics_hours WHERE bucket >= @start AND bucket < @end GROUP BY player`;
+      FROM counted_hours WHERE bucket >= @start AND bucket < @end GROUP BY player`;
   }
   const rows = db.prepare(`SELECT p AS player, plays, ms, games, last, count(*) OVER () AS total
     FROM (${source}) ${filters} ORDER BY ${sort} ${dir}, player LIMIT @limit OFFSET @offset`).all(params) as
@@ -241,10 +244,10 @@ export function games(q: Query) {
     e.url ??= r.url;
   }
   for (const r of db.prepare(`SELECT game_name, count(*) AS players, sum(plays) AS plays, sum(playtime_ms) AS ms, max(last_counted_at) AS last
-    FROM user_game_activity GROUP BY game_name`).all() as { game_name: string; players: number; plays: number; ms: number; last: number }[]) {
+    FROM counted_game_activity GROUP BY game_name`).all() as { game_name: string; players: number; plays: number; ms: number; last: number }[]) {
     Object.assign(entry(r.game_name), { players: r.players, plays: r.plays, ms: r.ms, last: r.last });
   }
-  for (const r of db.prepare(`SELECT game, count(*) AS n, avg(active_ms) AS avg, max(last_at) AS last FROM taste_sessions
+  for (const r of db.prepare(`SELECT game, count(*) AS n, avg(active_ms) AS avg, max(last_at) AS last FROM counted_taste_sessions
     WHERE input_at IS NOT NULL AND active_ms > 0 GROUP BY game`).all() as { game: string; n: number; avg: number; last: number }[]) {
     const e = entry(r.game);
     e.sessions = r.n;
@@ -252,7 +255,7 @@ export function games(q: Query) {
     e.last = Math.max(e.last ?? 0, r.last);
   }
   for (const r of db.prepare(`SELECT game, sum(plays) AS plays, sum(ms) AS ms, count(DISTINCT player) AS players
-    FROM analytics_hours WHERE bucket >= ? AND bucket < ? GROUP BY game`).all(start, end) as
+    FROM counted_hours WHERE bucket >= ? AND bucket < ? GROUP BY game`).all(start, end) as
     { game: string; plays: number; ms: number; players: number }[]) {
     Object.assign(entry(r.game), { windowPlays: r.plays, windowMs: r.ms, windowPlayers: r.players });
   }
@@ -274,10 +277,10 @@ export function game(q: Query) {
   const from = since();
   const ranges = localDays(days, zone);
   const totals = db.prepare(`SELECT count(*) AS players, coalesce(sum(plays),0) AS plays, coalesce(sum(playtime_ms),0) AS ms,
-      max(last_counted_at) AS last FROM user_game_activity WHERE game_name = ?`).get(name) as { players: number; plays: number; ms: number; last: Num };
+      max(last_counted_at) AS last FROM counted_game_activity WHERE game_name = ?`).get(name) as { players: number; plays: number; ms: number; last: Num };
   const pop = db.prepare("SELECT url, all_time AS allTime, monthly, weekly FROM game_popularity WHERE game_name = ?").get(name) as
     { url: string; allTime: number; monthly: number; weekly: number } | undefined;
-  const durations = (db.prepare(`SELECT active_ms AS ms FROM taste_sessions WHERE game = ? AND input_at IS NOT NULL AND active_ms > 0
+  const durations = (db.prepare(`SELECT active_ms AS ms FROM counted_taste_sessions WHERE game = ? AND input_at IS NOT NULL AND active_ms > 0
     ORDER BY active_ms`).all(name) as { ms: number }[]).map(r => r.ms);
   const sessions = {
     count: durations.length,
@@ -292,13 +295,13 @@ export function game(q: Query) {
   });
   if (!totals.players && !pop && !durations.length && !daily.size && !Object.hasOwn(catalog.games, name)) return null;
   const topPlayers = describePlayers(db.prepare(`SELECT player_key AS player, plays, playtime_ms AS ms, last_counted_at AS last
-    FROM user_game_activity WHERE game_name = ? ORDER BY playtime_ms DESC, plays DESC LIMIT 25`).all(name) as
+    FROM counted_game_activity WHERE game_name = ? ORDER BY playtime_ms DESC, plays DESC LIMIT 25`).all(name) as
     { player: string; plays: number; ms: number; last: number }[]);
   const recent = describePlayers(db.prepare(`SELECT player, started_at AS started, input_at AS input, active_ms AS ms, last_at AS lastAt
-    FROM taste_sessions WHERE game = ? AND input_at IS NOT NULL ORDER BY input_at DESC LIMIT 30`).all(name) as
+    FROM counted_taste_sessions WHERE game = ? AND input_at IS NOT NULL ORDER BY input_at DESC LIMIT 30`).all(name) as
     { player: string; started: number; input: number; ms: number; lastAt: number }[]);
   const alsoPlayed = db.prepare(`SELECT b.game_name AS name, count(*) AS shared, sum(b.playtime_ms) AS ms
-    FROM user_game_activity a JOIN user_game_activity b ON b.player_key = a.player_key AND b.game_name <> a.game_name
+    FROM counted_game_activity a JOIN counted_game_activity b ON b.player_key = a.player_key AND b.game_name <> a.game_name
     WHERE a.game_name = ? GROUP BY b.game_name ORDER BY shared DESC, ms DESC LIMIT 10`).all(name) as { name: string; shared: number; ms: number }[];
   return {
     name, url: catalog.games[name] ?? pop?.url ?? null, inCatalog: Object.hasOwn(catalog.games, name), days, zone, since: from,
@@ -318,16 +321,16 @@ export function player(q: Query) {
   const label = playerLabel(key);
   const user = label.kind === "account" ? users.get(label.name) : undefined;
   const gameRows = db.prepare(`SELECT game_name AS name, plays, playtime_ms AS ms, last_counted_at AS last
-    FROM user_game_activity WHERE player_key = ? ORDER BY playtime_ms DESC, plays DESC`).all(key) as
+    FROM counted_game_activity WHERE player_key = ? ORDER BY playtime_ms DESC, plays DESC`).all(key) as
     { name: string; plays: number; ms: number; last: number }[];
   const sessionStats = new Map((db.prepare(`SELECT game, count(*) AS n, sum(active_ms) AS active, max(last_at) AS last
-    FROM taste_sessions WHERE player = ? AND input_at IS NOT NULL GROUP BY game`).all(key) as
+    FROM counted_taste_sessions WHERE player = ? AND input_at IS NOT NULL GROUP BY game`).all(key) as
     { game: string; n: number; active: number; last: number }[]).map(r => [r.game, r]));
   const span = db.prepare(`SELECT min(started_at) AS first, max(last_at) AS last, count(*) AS views,
-      count(input_at) AS played, coalesce(sum(active_ms),0) AS active FROM taste_sessions WHERE player = ?`).get(key) as
+      count(input_at) AS played, coalesce(sum(active_ms),0) AS active FROM counted_taste_sessions WHERE player = ?`).get(key) as
     { first: Num; last: Num; views: number; played: number; active: number };
   // Buckets are whole hours; counted_at holds the exact time a play was counted, so prefer that.
-  const firstRow = db.prepare("SELECT min(counted_at) AS exact, min(bucket) AS hour FROM analytics_hours WHERE player = ?").get(key) as { exact: Num; hour: Num };
+  const firstRow = db.prepare("SELECT min(counted_at) AS exact, min(bucket) AS hour FROM counted_hours WHERE player = ?").get(key) as { exact: Num; hour: Num };
   const firstHour = firstRow.hour;
   const exactTimes = [span.first, firstRow.exact].filter((t): t is number => t !== null);
   const firstSeen = exactTimes.length ? Math.min(...exactTimes) : firstHour;
@@ -343,7 +346,7 @@ export function player(q: Query) {
   return {
     key, ...label, zone, since: from, sessionsSince: sessionsSince(),
     account: user ? {
-      username: user.username, email: user.email, created: user.creation_date, admin: isAdmin, coins: user.coins,
+      username: user.username, email: user.email, created: user.creation_date, admin: isAdmin, test: isTestAccount(user), coins: user.coins,
       signedIn: Boolean(user.session_id), pending: Boolean(user.creation_id?.startsWith("signup:")),
     } : null,
     deleted: label.kind === "account" && !user,
@@ -363,13 +366,14 @@ export function player(q: Query) {
 function taste(key: string, isAdmin: boolean) {
   const profile = describeTaste(key, catalog.games);
   const impressions = db.prepare(`SELECT name, count(*) AS shown, min(at) AS first, max(at) AS last FROM rec_impressions
-    WHERE player = ? GROUP BY name ORDER BY last DESC LIMIT 40`).all(key) as { name: string; shown: number; first: number; last: number }[];
-  const playedAfter = new Set((db.prepare(`SELECT DISTINCT i.name FROM rec_impressions i JOIN taste_sessions t
+    WHERE player = ? AND player NOT IN (SELECT player_key FROM test_players) GROUP BY name ORDER BY last DESC LIMIT 40`).all(key) as { name: string; shown: number; first: number; last: number }[];
+  const playedAfter = new Set((db.prepare(`SELECT DISTINCT i.name FROM rec_impressions i JOIN counted_taste_sessions t
     ON t.player = i.player AND t.game = i.name AND t.input_at >= i.at WHERE i.player = ?`).all(key) as { name: string }[]).map(r => r.name));
   const clicks = db.prepare(`SELECT name, lane, grp AS "group", from_search AS fromSearch, at FROM rec_clicks
-    WHERE player = ? ORDER BY at DESC LIMIT 40`).all(key) as { name: string; lane: string; group: string; fromSearch: number; at: number }[];
+    WHERE player = ? AND player NOT IN (SELECT player_key FROM test_players) ORDER BY at DESC LIMIT 40`).all(key) as { name: string; lane: string; group: string; fromSearch: number; at: number }[];
   const clickSince = (db.prepare("SELECT min(at) AS t FROM rec_clicks").get() as { t: Num }).t;
-  const tools = db.prepare("SELECT name, opens, last_at AS last FROM rec_tools WHERE player = ? ORDER BY opens DESC").all(key);
+  const tools = db.prepare(`SELECT name, opens, last_at AS last FROM rec_tools
+    WHERE player = ? AND player NOT IN (SELECT player_key FROM test_players) ORDER BY opens DESC`).all(key);
   let feed: { name: string; reason: string; lane: string; source?: string }[] = [];
   try {
     const built = buildFeed(key, catalog.games, allowedTools(isAdmin), String(Math.floor(Date.now() / hour)));
@@ -390,7 +394,7 @@ export function playerSessions(q: Query) {
   const size = 30;
   const rows = db.prepare(`SELECT game AS name, started_at AS started, input_at AS input, active_ms AS ms, last_at AS lastAt,
       switched_to AS switchedTo, count(*) OVER () AS total
-    FROM taste_sessions WHERE player = ? ${all ? "" : "AND input_at IS NOT NULL"}
+    FROM counted_taste_sessions WHERE player = ? ${all ? "" : "AND input_at IS NOT NULL"}
     ORDER BY started_at DESC LIMIT ? OFFSET ?`).all(key, size, page * size) as
     { name: string; started: number; input: Num; ms: number; lastAt: number; switchedTo: string | null; total: number }[];
   return { page, pageSize: size, total: rows[0]?.total ?? 0, rows: rows.map(({ total, ...r }) => withUrl(r)) };
@@ -400,7 +404,7 @@ export function playerSessions(q: Query) {
 export function accountTotals() {
   const rows = db.prepare(`SELECT substr(player_key, 9) AS username, sum(plays) AS plays, sum(playtime_ms) AS ms,
       count(*) AS games, max(last_counted_at) AS last
-    FROM user_game_activity WHERE player_key LIKE 'account:%' GROUP BY player_key`).all() as
+    FROM counted_game_activity WHERE player_key LIKE 'account:%' GROUP BY player_key`).all() as
     { username: string; plays: number; ms: number; games: number; last: number }[];
   return new Map(rows.map(r => [r.username, r]));
 }

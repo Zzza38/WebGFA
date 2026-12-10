@@ -19,6 +19,7 @@ import { fileURLToPath } from "url";
 
 // Database
 import {
+  isTestAccount,
   users,
 } from "./database.js";
 import { playerKey, recordGameView, recordGameActivity } from "./game-activity.js";
@@ -396,7 +397,8 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
       return reply.header("Cache-Control", "private, no-store").redirect(visible[title]);
     }
     serveHtmlFile(reqPath, request, reply, player);
-    await handleStatistics(request, user ?? "guest", sessionId);
+    // The admin panel's request log is analytics too, so test accounts stay out of it.
+    if (!isTestAccount(account)) await handleStatistics(request, user ?? "guest", sessionId);
   }
 }
 

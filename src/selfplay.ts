@@ -1,6 +1,6 @@
 import { request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { users } from './database.js';
+import { isTestAccount, users } from './database.js';
 import { recordBatch, runnerId } from './selfplay-stats.js';
 
 // Background chess self-play (static/selfplay/bg.js) runs the Rookery SDK, which talks to the Rookery
@@ -37,7 +37,9 @@ function tapUpload(req: FastifyRequest, res: IncomingMessage) {
     try {
       const result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       const uid = /(?:^|;\s*)uid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
-      const account = uid && !uid.startsWith('GUEST-ACCOUNT-') ? users.getBySessionId(decodeURIComponent(uid))?.username : undefined;
+      const user = uid && !uid.startsWith('GUEST-ACCOUNT-') ? users.getBySessionId(decodeURIComponent(uid)) : undefined;
+      if (isTestAccount(user)) return;
+      const account = user?.username;
       recordBatch(runnerId(req.headers.authorization), account ?? 'guest', result);
     } catch (error) {
       req.log.warn({ err: error }, 'Could not record a self-play upload');

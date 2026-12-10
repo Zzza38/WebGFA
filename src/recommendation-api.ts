@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import catalog, { gamesFor } from "./catalog.js";
 import { playerKey } from "./game-activity.js";
-import { db, users } from "./database.js";
+import { db, isTestAccount, users } from "./database.js";
 import { buildFeed, mergePreferences, recordChoice, recordFeedback, recordImpressions, recordTool } from "./recommendations.js";
 import { mergeTasteActivity } from "./taste-activity.js";
 
@@ -34,6 +34,8 @@ export function handleRecommendations(req: FastifyRequest, reply: FastifyReply) 
     const feed = buildFeed(player, games, tools, seed, params.getAll("avoid").slice(0, 32));
     return reply.send(params.get("parts") === "search" ? { search: feed.search } : feed);
   }
+  // Test accounts get the normal feed, but their clicks and impressions are never stored.
+  if (isTestAccount(user)) return reply.code(204).send();
   const data = (req.body ?? {}) as Record<string, unknown>;
   const isGame = (name: unknown): name is string => typeof name === "string" && Object.hasOwn(games, name);
   const isTool = (name: unknown): name is string => typeof name === "string" && Object.hasOwn(tools, name);
