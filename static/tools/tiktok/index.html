@@ -3,11 +3,46 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
   <link rel="stylesheet" href="/assets/css/webgfa.css">
-  <link rel="stylesheet" href="./style.css">
   <title>TikTok · WebGFA</title>
+  <style>
+    .tt-gate { display: grid; justify-items: start; gap: 10px; }
+    .tt-status { min-height: 1.5em; margin: 8px 0 16px; font-size: 14px; color: var(--ink-2); }
+    .tt-status[data-tone="error"] { color: var(--danger); }
+    .tt-muted { font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+    .tt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; }
+    /* Once TikTok is open it covers the whole window, site chrome included. */
+    body.scramjet-open { overflow: hidden; }
+    #tiktok-frame {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      z-index: 2147483646;
+      background: #000;
+    }
+    /* Shown over TikTok on a sign-in page that refuses proxies (see main.js). */
+    .tt-note {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      width: min(560px, calc(100% - 32px));
+      box-sizing: border-box;
+      z-index: 2147483647;
+      padding: 16px 18px;
+      border-radius: 12px;
+      background: #252525;
+      color: #fff;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, .5);
+      font: 15px/1.45 system-ui, sans-serif;
+    }
+    .tt-note[hidden] { display: none; }
+    .tt-note p { margin: 0 0 12px; }
+  </style>
 </head>
 
 <body>
@@ -25,10 +60,12 @@
     </div>
   </header>
 
-  <main class="wg-shell wg-page" id="tt">
+  <main class="wg-shell wg-page">
     <div class="wg-heading wg-rise">
       <h1 class="wg-title">TikTok</h1>
-      <p>Paste a TikTok link or type an @username to browse someone's videos. Swipe or use the arrow keys to move through them. Every video you watch stays saved on this device, so rewatching is instant.</p>
+      <p>The real TikTok website, with your own TikTok account. It loads through WebGFA, so it works where tiktok.com
+        is blocked. WebGFA never sees your TikTok password: the connection to TikTok is encrypted inside your
+        browser.</p>
     </div>
 
     <section class="wg-panel tt-gate wg-rise" id="gate" hidden>
@@ -37,59 +74,32 @@
       <a class="wg-btn" href="/login/">Log in</a>
     </section>
 
-    <div id="app" hidden>
-      <form class="tt-open wg-rise" style="--i: 1" id="open-form">
-        <input id="open-input" class="wg-input" type="text" placeholder="TikTok link or @username" aria-label="TikTok link or @username" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="500">
-        <button class="wg-btn" type="submit">Open</button>
-      </form>
-      <div class="tt-chips" id="recent" aria-label="Recent profiles"></div>
-      <p class="tt-status" id="status" role="status"></p>
+    <section class="wg-panel tt-gate wg-rise" id="start" hidden>
+      <p class="tt-status" id="status" role="status">Starting TikTok…</p>
+      <div class="tt-actions">
+        <button class="wg-btn" id="open" type="button">Open TikTok</button>
+        <button class="wg-btn wg-btn--ghost" id="new-tab" type="button" hidden>Open in a new tab</button>
+      </div>
+      <p class="tt-muted">Log in with your email or username and password, or with a code sent to your phone. Google
+        and Facebook don't let you sign in through a proxy, so use one of those instead.</p>
+    </section>
 
-      <section class="tt-profile" id="profile-section" hidden aria-labelledby="profile-name">
-        <div class="tt-profile__head">
-          <div class="tt-avatar" id="profile-avatar" aria-hidden="true"></div>
-          <div class="tt-profile__text">
-            <h2 id="profile-name"></h2>
-            <p class="tt-muted" id="profile-handle"></p>
-            <p class="tt-profile__stats" id="profile-stats"></p>
-            <p class="tt-profile__bio" id="profile-bio"></p>
-          </div>
-          <button class="wg-btn wg-btn--ghost wg-btn--sm tt-profile__close" id="profile-close" type="button">Close</button>
-        </div>
-        <div class="tt-grid" id="profile-grid"></div>
-        <p class="tt-status" id="profile-status" role="status"></p>
-        <button class="wg-btn wg-btn--ghost tt-more" id="profile-more" type="button" hidden>Load more</button>
-      </section>
-
-      <section id="library-section" aria-labelledby="library-title">
-        <div class="tt-section-head">
-          <h2 class="tt-section-title" id="library-title">On this device</h2>
-          <p class="tt-muted" id="storage"></p>
-          <div class="tt-section-actions">
-            <button class="wg-btn wg-btn--sm" id="play-saved" type="button" hidden>Play all</button>
-            <button class="wg-btn wg-btn--ghost wg-btn--sm" id="clear" type="button" hidden>Remove all</button>
-          </div>
-        </div>
-        <div class="tt-grid" id="library"></div>
-        <p class="tt-muted" id="library-empty">Nothing saved yet. Videos land here after you watch them.</p>
-      </section>
-    </div>
+    <aside class="tt-note" id="oauth-note" role="alert" hidden>
+      <p><strong>This sign-in doesn't work here.</strong> Google and Facebook block sign-in through proxies like
+        this one, so close that window. Your TikTok account still works: log in with your email or username and
+        password, or with a code sent to your phone. If you've never set a TikTok password, use "Forgot password?"
+        to make one.</p>
+      <div class="tt-actions">
+        <button class="wg-btn" id="oauth-note-back" type="button">Back to TikTok login</button>
+        <button class="wg-btn wg-btn--ghost" id="oauth-note-dismiss" type="button">Dismiss</button>
+      </div>
+    </aside>
   </main>
 
-  <div class="tt-feed" id="feed" hidden role="dialog" aria-modal="true" aria-label="Video feed" tabindex="-1">
-    <div class="tt-slides" id="slides"></div>
-    <button class="tt-close" id="feed-close" type="button" aria-label="Close feed">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-    </button>
-    <div class="tt-nav">
-      <button class="tt-navbtn" id="feed-prev" type="button" aria-label="Previous video">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
-      </button>
-      <button class="tt-navbtn" id="feed-next" type="button" aria-label="Next video">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-      </button>
-    </div>
-  </div>
-  <script src="main.js" type="module"></script>
+  <script src="/tools/spotify-web/lib/scramjet.all.js"></script>
+  <script src="/tools/spotify-web/lib/baremux/index.js"></script>
+  <script src="/assets/js/scramjet-app.js"></script>
+  <script src="./main.js"></script>
 </body>
+
 </html>

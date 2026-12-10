@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { db, isTestPlayer } from "./database.js";
+import { db, isTestPlayer, metadata } from "./database.js";
 
 const day = 86_400_000;
 type Lane = "favorite" | "linked" | "popular" | "wildcard" | "return";
@@ -40,6 +40,22 @@ db.exec(`
     );
     CREATE INDEX IF NOT EXISTS rec_clicks_player ON rec_clicks(player, at DESC);
 `);
+
+// The Spotify tools were renamed on 2026-12-10: "Spotify" (YouTube Music audio) became "Fake Spotify", and
+// "Spotify Web Player" (the real one) became "Spotify". Move the saved tool history to the new names once, in
+// this order. A marker keeps a second start from turning the new "Spotify" rows into "Fake Spotify".
+if (!metadata.get("renamed-spotify-tools")) {
+    db.transaction(() => {
+        for (const [from, to] of [["Spotify", "Fake Spotify"], ["Spotify Web Player", "Spotify"]]) {
+            // Merge when the new name already has a row for that player instead of failing on the primary key.
+            db.prepare(`INSERT INTO rec_tools SELECT player,?,opens,last_at FROM rec_tools WHERE name=?
+                ON CONFLICT(player,name) DO UPDATE SET opens=opens+excluded.opens,last_at=max(last_at,excluded.last_at)`).run(to, from);
+            db.prepare("DELETE FROM rec_tools WHERE name=?").run(from);
+            db.prepare("UPDATE rec_clicks SET name=? WHERE name=?").run(to, from);
+        }
+        metadata.set("renamed-spotify-tools", new Date().toISOString());
+    })();
+}
 
 export function recordFeedback(player: string, action: "similar" | "source", game: string, source: string) {
     const subject = action === "source" ? source : game;

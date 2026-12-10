@@ -52,15 +52,31 @@ nav.innerHTML = `
             aria-haspopup="dialog" aria-expanded="false" aria-controls="report-panel">
             <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>
         </button>
-        <form id="report-panel" class="report-panel" role="dialog" aria-labelledby="report-heading" hidden>
-            <h2 id="report-heading">Report a problem</h2>
-            <p class="report-page"></p>
-            <fieldset>
-                <legend>What's wrong?</legend>
+        <form id="report-panel" class="report-panel report-dialog" role="dialog"
+            aria-labelledby="report-heading" aria-describedby="report-page" hidden>
+            <div class="report-head">
+                <span class="report-badge" aria-hidden="true">
+                    <svg class="toolbar-icon" viewBox="0 0 24 24"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>
+                </span>
+                <div class="report-titles">
+                    <h2 id="report-heading">Report a problem</h2>
+                    <p class="report-page" id="report-page"></p>
+                </div>
+                <button type="button" class="report-close" aria-label="Close" title="Close (Esc)">
+                    <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+            </div>
+            <fieldset class="report-fieldset">
+                <legend class="report-eyebrow">What's wrong?</legend>
                 <div class="report-reasons"></div>
             </fieldset>
-            <label class="report-note-label" for="report-note">Anything else? <span>(optional)</span></label>
-            <textarea id="report-note" maxlength="1000" rows="3" placeholder="What happened, or what you clicked"></textarea>
+            <div class="report-note-field">
+                <label class="report-eyebrow" for="report-note">
+                    <span class="report-note-title">Anything else?</span>
+                    <span class="report-optional">Optional</span>
+                </label>
+                <textarea id="report-note" maxlength="1000" rows="3" placeholder="What happened, or what you clicked"></textarea>
+            </div>
             <p class="report-status" role="status"></p>
             <div class="report-actions">
                 <button type="button" class="report-cancel">Cancel</button>
@@ -400,46 +416,89 @@ const reportPage = reportPanel.querySelector(".report-page");
 const reportNote = reportPanel.querySelector("#report-note");
 const reportStatus = reportPanel.querySelector(".report-status");
 const reportSend = reportPanel.querySelector(".report-send");
+const reportNoteTitle = reportPanel.querySelector(".report-note-title");
 const reportReasons = ["Won't load", "Crashes or freezes", "Controls don't work", "No sound", "Wrong language", "Something else"];
+// Stroke icons drawn on the toolbar's 24px grid, one per reason.
+const reportIcons = {
+    "Won't load": '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
+    "Crashes or freezes": '<path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.2m0 2.8h.01"/>',
+    "Controls don't work": '<path d="M7 8h10a4.5 4.5 0 0 1 4.4 5.4l-.5 2.6a2.6 2.6 0 0 1-4.6 1.1L14.6 15H9.4l-1.7 2.1a2.6 2.6 0 0 1-4.6-1.1l-.5-2.6A4.5 4.5 0 0 1 7 8z"/><path d="M8 10.5v3m-1.5-1.5h3m5.5-.6h.01m2 2h.01"/>',
+    "No sound": '<path d="M11 5 6.5 9H3.5v6h3l4.5 4z"/><path d="m15.5 9.5 5 5m0-5-5 5"/>',
+    "Wrong language": '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.5 5.2 3.5 8.5s-1.1 6.2-3.5 8.5c-2.4-2.3-3.5-5.2-3.5-8.5s1.1-6.2 3.5-8.5z"/>',
+    "Something else": '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4m0 2.7h.01"/>',
+};
 reportPanel.querySelector(".report-reasons").replaceChildren(...reportReasons.map((reason, index) => {
     const label = document.createElement("label");
+    label.className = "report-reason";
     const input = document.createElement("input");
     Object.assign(input, { type: "radio", name: "report-reason", value: reason, required: true, checked: index === 0 });
-    label.append(input, document.createTextNode(reason));
+    const icon = document.createElement("span");
+    icon.className = "report-reason-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = `<svg class="toolbar-icon" viewBox="0 0 24 24">${reportIcons[reason] ?? reportIcons["Something else"]}</svg>`;
+    const dot = document.createElement("span");
+    dot.className = "report-reason-dot";
+    dot.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.className = "report-reason-text";
+    text.textContent = reason;
+    label.append(input, icon, dot, text);
     return label;
 }));
 let reportTarget;
+
+// "Something else" needs the note to make sense, so the note asks for it directly.
+function updateReportNote() {
+    const other = new FormData(reportPanel).get("report-reason") === "Something else";
+    reportNoteTitle.textContent = other ? "What's going on?" : "Anything else?";
+    reportNote.placeholder = other ? "Tell us what's wrong" : "What happened, or what you clicked";
+}
+reportPanel.querySelector(".report-reasons").addEventListener("change", updateReportNote);
 
 function currentReportTarget() {
     const location = frame.contentDocument?.location;
     if (!location || location.href === "about:blank") return undefined;
     const url = new URL(location.href);
     const label = pageLabels.get(pageKey(url) + url.hash) ?? pageLabels.get(pageKey(url));
-    const title = (label ?? frame.contentDocument.title.trim()) || url.pathname;
-    return { url: url.pathname + url.search, title: title.replace(/^.*?→s*/, "") };
+    const title = ((label ?? frame.contentDocument.title.trim()) || url.pathname).trim();
+    const kind = title.includes("→") ? title.slice(0, title.indexOf("→")).trim() : filterSafe("Page");
+    return { url: url.pathname + url.search, title: title.replace(/^.*?→\s*/, ""), kind };
 }
 
-function closeReport() {
+function closeReport(returnFocus = false) {
+    if (reportPanel.hidden) return;
+    const hadFocus = reportPanel.contains(document.activeElement);
     reportPanel.hidden = true;
     reportButton.setAttribute("aria-expanded", "false");
+    if (returnFocus === true || hadFocus) reportButton.focus();
 }
 
 function openReport() {
     reportTarget = currentReportTarget();
-    reportPage.textContent = reportTarget ? reportTarget.title : "Open a game first, then report it here.";
+    reportPage.classList.toggle("is-empty", !reportTarget);
+    if (reportTarget) {
+        const kind = Object.assign(document.createElement("span"), { className: "report-kind", textContent: reportTarget.kind });
+        const name = Object.assign(document.createElement("span"), { className: "report-name", textContent: reportTarget.title });
+        name.title = reportTarget.title;
+        reportPage.replaceChildren(kind, name);
+    } else {
+        reportPage.textContent = "Open a game first, then report it here.";
+    }
     reportSend.disabled = !reportTarget;
     reportStatus.textContent = "";
     reportStatus.className = "report-status";
     reportNote.value = "";
+    updateReportNote();
     reportPanel.hidden = false;
     reportButton.setAttribute("aria-expanded", "true");
     reportPanel.querySelector("input:checked")?.focus();
 }
 
 reportButton.addEventListener("click", () => reportPanel.hidden ? openReport() : closeReport());
-reportPanel.querySelector(".report-cancel").addEventListener("click", closeReport);
-reportPanel.addEventListener("keydown", event => {
-    if (event.key === "Escape") { event.preventDefault(); closeReport(); reportButton.focus(); }
+reportPanel.querySelector(".report-cancel").addEventListener("click", () => closeReport(true));
+reportPanel.querySelector(".report-close").addEventListener("click", () => closeReport(true));
+nav.querySelector(".report").addEventListener("keydown", event => {
+    if (event.key === "Escape" && !reportPanel.hidden) { event.preventDefault(); closeReport(true); }
 });
 document.addEventListener("pointerdown", event => {
     if (!reportPanel.hidden && !nav.querySelector(".report").contains(event.target)) closeReport();

@@ -346,7 +346,7 @@ function processAlive(pid: number): boolean {
 // Gives this process its own folder under root. Jobs live in memory, so a folder whose process has exited
 // can never be served again and gets deleted. Folders of processes still running (a second instance, a test
 // server) are left alone.
-export function claimWorkDir(root: string): string {
+function claimWorkDir(root: string): string {
   fs.mkdirSync(root, { recursive: true });
   for (const name of fs.readdirSync(root)) {
     const pid = Number(name);

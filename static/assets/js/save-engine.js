@@ -282,13 +282,36 @@ export async function gameForUrl(url) {
 let artworkPromise;
 export function loadArtwork() {
     artworkPromise ??= (async () => {
+        const art = new Map();
+        const addUrl = (name, value) => {
+            if (typeof value !== "string") return;
+            try {
+                const url = new URL(value, home);
+                if (url.origin === home.origin || url.protocol === "https:") art.set(name, url.href);
+            } catch { /* skip bad links */ }
+        };
+        const endpoint = document.querySelector('meta[name="webgfa-artwork"]')?.content || "/api/artwork";
+        try {
+            const response = await fetch(new URL(endpoint, home), { headers: { Accept: "application/json" } });
+            if (response.ok) {
+                const data = await response.json();
+                const prefix = typeof data?.cdnPrefix === "string" ? data.cdnPrefix : "";
+                if (data?.game && typeof data.game === "object") {
+                    for (const [name, value] of Object.entries(data.game)) {
+                        if (typeof value !== "string") continue;
+                        const resolved = /^(?:https?:|\/)/i.test(value) ? value : prefix + value;
+                        addUrl(name, resolved);
+                    }
+                    return art;
+                }
+            }
+        } catch { /* fall back to individual manifests below */ }
         const manifests = [
             ["/assets/json/catalog-imports.json", true],
             ["/assets/json/game-artwork-sources.json", true],
             ["/assets/json/game-artwork.json", false],
             ["/assets/json/game-artwork-cdn.json", true],
         ];
-        const art = new Map();
         const results = await Promise.allSettled(manifests.map(async ([path, records]) => {
             const response = await fetch(new URL(path, home));
             if (!response.ok) return [];
@@ -298,13 +321,7 @@ export function loadArtwork() {
         // The CDN copies come last so they win, then the local screenshots, same as the homepage.
         for (const result of results) {
             if (result.status !== "fulfilled") continue;
-            for (const [name, value] of result.value) {
-                if (typeof value !== "string") continue;
-                try {
-                    const url = new URL(value, home);
-                    if (url.origin === home.origin || url.protocol === "https:") art.set(name, url.href);
-                } catch { /* skip bad links */ }
-            }
+            for (const [name, value] of result.value) addUrl(name, value);
         }
         return art;
     })();
@@ -329,7 +346,9 @@ export function howKnown(state, matcher, unit) {
 }
 
 export async function groupLocal(data, state = readState()) {
-    const matcher = await loadMatcher();
+    if (isEmptyData(data)) return new Map();
+    const needsMatcher = listUnits(data).some(unit => !state.owners[unit.id]);
+    const matcher = needsMatcher ? await loadMatcher() : null;
     return groupData(data, ownerOf(state, matcher));
 }
 
@@ -597,6 +616,16 @@ export async function recordChanges(data, attribute, options = true) {
 
 let userPromise;
 export function currentUser(refresh = false) {
+    if (window.WebGFA?.getUser) {
+        return window.WebGFA.getUser(refresh).then(user => typeof user === "string" && user !== "guest" ? user : null);
+    }
+    if (!refresh && !userPromise) {
+        const meta = document.querySelector('meta[name="webgfa-user"]')?.content;
+        if (typeof meta === "string" && meta.length > 0) {
+            userPromise = Promise.resolve(meta !== "guest" ? meta : null);
+            return userPromise;
+        }
+    }
     if (refresh) userPromise = undefined;
     userPromise ??= fetch(new URL("/api/get-user", home)).then(response => response.ok ? response.json() : null)
         .then(data => typeof data?.user === "string" && data.user !== "guest" ? data.user : null).catch(() => null);
@@ -938,10 +967,13 @@ export function compareGame({ local, account, base }) {
 }
 
 export async function snapshotOverview(user, { record = true, attribute = null } = {}) {
-    const capturedSeq = readState().writeSeq ?? 0;
+    const initialState = readState();
+    const capturedSeq = initialState.writeSeq ?? 0;
     const data = await captureData();
     if (record) {
-        const matcher = await loadMatcher().catch(() => null);
+        const hasUnowned = listUnits(data).some(unit => !initialState.owners[unit.id])
+            || Object.keys(initialState.units ?? {}).some(id => !initialState.owners[id]);
+        const matcher = hasUnowned ? await loadMatcher().catch(() => null) : null;
         await recordChanges(data, attribute, { scope: "full", capturedSeq, matcher });
     }
     let state = readState();

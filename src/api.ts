@@ -1,3 +1,4 @@
+import { SESSION_COOKIE } from "./session-cookie.js";
 import { intervalReport, validTimeZone } from "./player-analytics.js";
 import { selfplayReport } from "./selfplay-stats.js";
 import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
@@ -8,20 +9,52 @@ import { addGameReport, gameReports, reportReasons, resolveGameReport } from "./
 import { activeAnnouncements, allAnnouncements, endAnnouncement, postAnnouncement } from "./announcements.js";
 
 import { createHash, randomInt, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { emailAvailable, sendAccountLink, sendEmailChangeCode, sendEmailChangedNotice, sendSignupCode } from "./account-email.js";
 import path from "path";
 import fs from "fs";
 
+const apiDir = path.dirname(fileURLToPath(import.meta.url));
+const apiStaticDir = path.resolve(apiDir, "../static");
+
 const webgfaConfig = (
   await import(`../config.json`, { with: { type: "json" } })
 ).default;
-import games, { gamesFor } from "./catalog.js";
+import games, { gamesFor, gamesPayload } from "./catalog.js";
+import { getArtworkBundle } from "./artwork.js";
 import { allowedTools, inheritGuestTaste } from "./recommendation-api.js";
 import { importLegacyBackup, legacyAccountBackup } from "./saves.js";
 
 function isAdmin(user: DbUser | undefined) {
   return Boolean(user?.permissions?.split(",").some(role => role.trim() === "admin"));
 }
+
+function sendJsonWithEtag(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  json: string,
+  etag: string,
+  cacheControl: string,
+) {
+  reply.header("Cache-Control", cacheControl).header("ETag", etag);
+  const inm = request.headers["if-none-match"];
+  const bare = etag.startsWith("W/") ? etag.slice(2) : etag;
+  if (typeof inm === "string" && (inm === etag || inm === bare || inm === `W/${bare}`)) {
+    return reply.code(304).send();
+  }
+  return reply.type("application/json; charset=utf-8").send(json);
+}
+
+export function toolsPayload(admin: boolean): { json: string; version: string; etag: string } {
+  const json = JSON.stringify({ base: allowedTools(admin) });
+  const version = (admin ? "a-" : "u-") + createHash("sha256").update(json).digest("base64url").slice(0, 10);
+  return { json, version, etag: `W/"t-${version}"` };
+}
+
+let popCache: Record<"admin" | "user", { at: number; json: string; etag: string } | null> = {
+  admin: null,
+  user: null,
+};
 
 
 const retiredMessageRoutes = new Set([
@@ -125,7 +158,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       (sessionId.includes("GUEST-ACCOUNT") ? "guest" : null);
 
     const isPublicCatalogRequest = request.method === "GET" &&
-      ["getGames", "getTools", "getPopGames"].includes(service);
+      ["getGames", "getTools", "getPopGames", "artwork", "announcements", "game-report-reasons"].includes(service);
     if (!sessionUser && !isPublicCatalogRequest) {
       return reply.code(401).send("User does not exist");
     }
@@ -296,7 +329,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
             balance: initialCoins,
           });
         }).immediate();
-        reply.cookie("uid", newSessionId, { path: "/", httpOnly: true, secure: true });
+        reply.cookie("uid", newSessionId, SESSION_COOKIE);
         return reply.send("Account Created!");
       },
       "create-account": async () => {
@@ -412,11 +445,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         }).immediate();
 
         if (!currentUser?.permissions?.includes("admin"))
-          reply.cookie("uid", newSessionId, {
-            path: "/",
-            httpOnly: true,
-            secure: true,
-          });
+          reply.cookie("uid", newSessionId, SESSION_COOKIE);
         return reply.code(200).send("Account Created!");
       },
       "request-email-change": async () => {
@@ -920,6 +949,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
               : gameStats.weekly,
         };
         gamePopularity.upsert(updates);
+        popCache = { admin: null, user: null };
 
         reply.send({ success: true });
       },
@@ -937,7 +967,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
             path.resolve(__dirname, "../logs/webgfa.csv"),
             "utf8",
           );
-          reply.type("text/csv").send(csv);
+          reply.header("Cache-Control", "private, no-store").type("text/csv").send(csv);
         } catch (error) {
           const err = error as NodeJS.ErrnoException;
           if (err.code === "ENOENT") {
@@ -947,17 +977,27 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         }
       },
       "get-user": async () => {
-        reply.send({ user });
+        reply.header("Cache-Control", "private, no-store").send({ user });
       },
       announcements: async () => {
-        reply.header("Cache-Control", "public, max-age=60").send({ announcements: activeAnnouncements() });
+        const json = JSON.stringify({ announcements: activeAnnouncements() });
+        const etag = `W/"ann-${createHash("sha256").update(json).digest("base64url").slice(0, 12)}"`;
+        sendJsonWithEtag(request, reply, json, etag, "public, max-age=60");
+      },
+      artwork: async () => {
+        const bundle = getArtworkBundle(apiStaticDir);
+        const reqVersion = (request.query as Record<string, string> | undefined)?.v;
+        const cc = reqVersion === bundle.version
+          ? "public, max-age=31536000, immutable"
+          : "public, max-age=300, stale-while-revalidate=3600";
+        sendJsonWithEtag(request, reply, bundle.json, bundle.etag, cc);
       },
       "admin-announcements": async () => {
         if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
         reply.header("Cache-Control", "private, no-store").send({ announcements: allAnnouncements() });
       },
       "game-report-reasons": async () => {
-        reply.send({ reasons: reportReasons });
+        reply.header("Cache-Control", "public, max-age=86400").send({ reasons: reportReasons });
       },
       "game-reports": async () => {
         if (!getCurrentUser()?.permissions?.split(",").some(role => role.trim() === "admin")) {
@@ -975,33 +1015,52 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         if (user === "guest")
           return reply.code(403).send("Forbidden for guests");
         // Saves now live per game (src/saves.ts). Old clients get them merged into one backup.
-        reply.send({ data: legacyAccountBackup(user) });
+        reply.header("Cache-Control", "private, no-store").send({ data: legacyAccountBackup(user) });
       },
 
       getGames: async () => {
-        reply.header("Cache-Control", "no-store").send({ base: gamesFor(isAdmin(getCurrentUser())) });
+        const payload = gamesPayload(isAdmin(getCurrentUser()));
+        const reqVersion = (request.query as Record<string, string> | undefined)?.v;
+        const cc = reqVersion === payload.version
+          ? "private, max-age=3600"
+          : "private, no-cache";
+        sendJsonWithEtag(request, reply, payload.json, payload.etag, cc);
       },
       getTools: async () => {
-        const base = allowedTools(isAdmin(getCurrentUser()));
-        reply.send({ base });
+        const payload = toolsPayload(isAdmin(getCurrentUser()));
+        const reqVersion = (request.query as Record<string, string> | undefined)?.v;
+        const cc = reqVersion === payload.version
+          ? "private, max-age=3600"
+          : "private, no-cache";
+        sendJsonWithEtag(request, reply, payload.json, payload.etag, cc);
       },
       getPopGames: async () => {
-        // Convert SQLite format to old JSON format for API compatibility
-        refreshPopularityPeriods();
-        const allGames = gamePopularity.getAll();
-        const availableGames = gamesFor(isAdmin(getCurrentUser()));
-        const popObj: Record<string, any> = {};
-        for (const game of allGames) {
-          if (!Object.hasOwn(availableGames, game.game_name)) continue;
-          popObj[game.game_name] = {
-            allTime: game.all_time,
-            monthly: game.monthly,
-            weekly: game.weekly,
-            playtimeMs: game.playtime_ms,
-            url: availableGames[game.game_name],
-          };
+        const admin = isAdmin(getCurrentUser());
+        const key = admin ? "admin" : "user";
+        const now = Date.now();
+        let entry = popCache[key];
+        if (!entry || now - entry.at > 15_000) {
+          // Convert SQLite format to old JSON format for API compatibility
+          refreshPopularityPeriods();
+          const allGames = gamePopularity.getAll();
+          const availableGames = gamesFor(admin);
+          const popObj: Record<string, any> = {};
+          for (const game of allGames) {
+            if (!Object.hasOwn(availableGames, game.game_name)) continue;
+            popObj[game.game_name] = {
+              allTime: game.all_time,
+              monthly: game.monthly,
+              weekly: game.weekly,
+              playtimeMs: game.playtime_ms,
+              url: availableGames[game.game_name],
+            };
+          }
+          const json = JSON.stringify(popObj);
+          const etag = `W/"pop-${createHash("sha256").update(json).digest("base64url").slice(0, 12)}"`;
+          entry = { at: now, json, etag };
+          popCache[key] = entry;
         }
-        reply.header("Cache-Control", "no-store").send(popObj);
+        sendJsonWithEtag(request, reply, entry.json, entry.etag, "private, max-age=60");
       },
       "has-email": async () => {
         return reply.code(503).send("Email service down");
@@ -1020,7 +1079,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         const coins = currentUser?.coins ?? 100;
         const history = coinHistory.get(user);
 
-        reply.send({
+        reply.header("Cache-Control", "private, no-store").send({
           balance: coins,
           history: history.slice(0, 10), // Last 10 transactions (already ordered DESC)
         });
@@ -1050,7 +1109,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           saveDataSize: u.save_data.length,
         }));
 
-        reply.send({ users: allUsers });
+        reply.header("Cache-Control", "private, no-store").send({ users: allUsers });
       },
       "admin-get-user-details": async () => {
         // Admin-only
@@ -1084,7 +1143,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         }
 
         // Return full user object (except password)
-        reply.send({
+        reply.header("Cache-Control", "private, no-store").send({
           username: targetUser,
           permissions: u.permissions || "",
           email: u.email || "",
@@ -1133,7 +1192,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         const lastMonthReset = metadata.get("popularity_month_reset") || "";
         const lastWeekReset = metadata.get("popularity_week_reset") || "";
 
-        reply.send({
+        reply.header("Cache-Control", "private, no-store").send({
           stats,
           lastUpdated: { month: lastMonthReset, week: lastWeekReset },
         });
@@ -1196,7 +1255,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           };
         }
 
-        reply.type("application/json").send({
+        reply.header("Cache-Control", "private, no-store").type("application/json").send({
           users: usersObj,
           messages: messagesObj,
           gamePopularity: popObj,
@@ -1206,8 +1265,10 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
 
     if (request.method === "POST" && postHandler) {
       await postHandler();
+      return reply;
     } else if (request.method === "GET" && getHandler) {
       await getHandler();
+      return reply;
     } else {
       console.error(`Invalid service: ${service}`);
       return reply.code(400).send("Invalid service / method for service");
@@ -1216,6 +1277,4 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
     console.error("API error:", error);
     return reply.code(500).send("Server error");
   }
-  if (!reply.raw.headersSent)
-    return reply.code(202).send("Status code not set, contact owner.");
 }

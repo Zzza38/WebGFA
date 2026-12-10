@@ -24,8 +24,10 @@ export function isGameCookie(key, value) {
 }
 
 export function isGameDatabase(name) {
-    // UnityCache stores downloaded builds. Unity player saves live in IDBFS.
-    return typeof name === "string" && name !== "UnityCache" && !/^webgfa|^webgpt/i.test(name);
+    // UnityCache stores downloaded builds. Unity player saves live in IDBFS. "$scramjet" and bare-mux's database
+    // belong to the Scramjet proxy behind the Spotify and TikTok tools: proxy settings, not game progress, and a
+    // restore into them fails because their stores are created by Scramjet, not by the backup.
+    return typeof name === "string" && name !== "UnityCache" && !/^webgfa|^webgpt|^\$scramjet|^bare-?mux/i.test(name);
 }
 
 export function emptyData() {

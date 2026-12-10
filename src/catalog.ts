@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import base from "../games.json" with { type: "json" };
 
@@ -7,6 +8,8 @@ const unavailableFile = new URL("../data/unavailable-games.json", import.meta.ur
 let lastCheck = 0;
 let signature: string | undefined;
 let links: Record<string, string> = {};
+let publicLinks: Record<string, string> = {};
+let cachedPayloads: Record<"admin" | "user", { json: string; version: string; etag: string }> | null = null;
 
 function readGames() {
   if (Date.now() - lastCheck < 2000) return links;
@@ -32,6 +35,8 @@ function readGames() {
   }
   signature = nextSignature;
   links = next;
+  publicLinks = Object.fromEntries(Object.entries(next).filter(([name]) => !adminOnlyGames.has(name)));
+  cachedPayloads = null;
   return links;
 }
 
@@ -39,9 +44,24 @@ function readGames() {
 export const adminOnlyGames = new Map([["Roblox", "/games/roblox/"]]);
 
 export function gamesFor(admin: boolean): Record<string, string> {
-  const all = readGames();
-  if (admin) return all;
-  return Object.fromEntries(Object.entries(all).filter(([name]) => !adminOnlyGames.has(name)));
+  readGames();
+  return admin ? links : publicLinks;
+}
+
+export function gamesPayload(admin: boolean): { json: string; version: string; etag: string } {
+  readGames();
+  if (!cachedPayloads) {
+    const build = (tag: string, map: Record<string, string>) => {
+      const json = JSON.stringify({ base: map });
+      const version = tag + "-" + crypto.createHash("sha256").update(json).digest("base64url").slice(0, 10);
+      return { json, version, etag: `W/"g-${version}"` };
+    };
+    cachedPayloads = {
+      admin: build("a", links),
+      user: build("u", publicLinks),
+    };
+  }
+  return admin ? cachedPayloads.admin : cachedPayloads.user;
 }
 
 export default { get games() { return readGames(); }, tools: base.tools };

@@ -32,7 +32,22 @@ export function handleRecommendations(req: FastifyRequest, reply: FastifyReply) 
     const params = new URL(req.url, "http://localhost").searchParams;
     const seed = (params.get("seed") || String(Math.floor(Date.now() / 3600000))).slice(0, 120);
     const feed = buildFeed(player, games, tools, seed, params.getAll("avoid").slice(0, 32));
-    return reply.send(params.get("parts") === "search" ? { search: feed.search } : feed);
+    const parts = params.get("parts");
+    if (parts === "search") return reply.send({ search: feed.search });
+    if (parts === "resume") {
+      return reply.send({ favorites: feed.favorites, discoveries: feed.discoveries, grid: [], search: feed.search, played: feed.played });
+    }
+    const offset = Math.max(0, Number.parseInt(params.get("offset") || "0", 10) || 0);
+    const rawLimit = params.get("limit");
+    const limit = rawLimit !== null ? Math.max(0, Number.parseInt(rawLimit, 10) || 0) : null;
+    if (parts === "grid") {
+      const slice = limit !== null ? feed.grid.slice(offset, offset + limit) : feed.grid.slice(offset);
+      return reply.send({ grid: slice, gridTotal: feed.grid.length });
+    }
+    if (limit !== null) {
+      return reply.send({ ...feed, grid: feed.grid.slice(offset, offset + limit), gridTotal: feed.grid.length });
+    }
+    return reply.send(feed);
   }
   // Test accounts get the normal feed, but their clicks and impressions are never stored.
   if (isTestAccount(user)) return reply.code(204).send();

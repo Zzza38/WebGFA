@@ -110,11 +110,16 @@
         return unwrap(response);
     }
 
-    async function signedInUser() {
+    async function signedInUser(refresh = false) {
         try {
-            const response = await fetch(href("/api/get-user"), { cache: "no-store", credentials: "same-origin" });
-            if (!response.ok) return null;
-            const { user } = await response.json();
+            let user;
+            if (window.WebGFA?.getUser) {
+                user = await window.WebGFA.getUser(refresh);
+            } else {
+                const response = await fetch(href("/api/get-user"), { cache: "no-store", credentials: "same-origin" });
+                if (!response.ok) return null;
+                ({ user } = await response.json());
+            }
             return user && user !== "guest" ? user : null;
         } catch {
             return null;
@@ -638,17 +643,32 @@
         peopleError = "";
         clearTimeout(pollTimer);
         close();
+        WebGFA.messageToasts?.stop();
         toasts.replaceChildren();
         trigger.hidden = true;
         updateBadge();
-        start();
+        start(true);
+    }
+
+    // New-message toasts (message-toasts.js). The server adds that script to its pages for signed-in people; the
+    // about:blank toolbar has no server-rendered page, so it loads the script here. Either way it reuses this account.
+    function startMessageToasts() {
+        if (WebGFA.messageToasts) {
+            WebGFA.messageToasts.start(me);
+            return;
+        }
+        if (!toolbar) return;
+        const messageToasts = document.createElement("script");
+        messageToasts.src = href("/assets/js/message-toasts.js" + (version ? "?v=" + version : ""));
+        messageToasts.addEventListener("load", () => { if (me) WebGFA.messageToasts?.start(me); }, { once: true });
+        document.body.append(messageToasts);
     }
 
     let starting = null;
-    function start() {
+    function start(forceRefresh = false) {
         if (me) return Promise.resolve(me);
         starting ??= (async () => {
-            const name = await signedInUser();
+            const name = await signedInUser(forceRefresh);
             if (!name) return null;
             try {
                 const session = await query_("session");
@@ -658,6 +678,7 @@
                 return null;
             }
             trigger.hidden = false;
+            startMessageToasts();
             await refresh().catch(() => {});
             poll();
             return me;
@@ -679,7 +700,7 @@
     });
     // The toolbar outlives logins inside its frame, so check again when a guest's page changes.
     frame?.addEventListener("load", () => {
-        if (!me) start();
+        if (!me) start(true);
     });
 
     WebGFA.friends = { open, close, refresh };

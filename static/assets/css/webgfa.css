@@ -3,8 +3,9 @@
  * Every first-party page imports this before its own stylesheet.
  * Settings customization overrides --accent, --ink, --on-accent and --bg
  * through /assets/js/site.js. Everything else derives from those four.
+ * Fonts (Bricolage Grotesque & Martian Mono) are preconnected and loaded
+ * non-blocking from <head> by src/server.ts.
  */
-@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Martian+Mono:wght@400;500;600&display=swap");
 
 :root {
     color-scheme: dark;

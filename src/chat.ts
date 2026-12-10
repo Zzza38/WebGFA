@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { LAUNCHER_ORIGIN } from './launcher.js';
 
 export function registerChat(app: FastifyInstance, root: string) {
   const dir = path.join(root, '.webgfa-chat');
@@ -64,6 +65,14 @@ export function registerChat(app: FastifyInstance, root: string) {
     }
     const https = req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
     headers['x-webgfa-origin'] = (https ? 'https://' : 'http://') + req.headers.host;
+    // The S3 launcher's service worker fetches every request cross-origin (src/launcher.ts), so the browser
+    // marks them Sec-Fetch-Site: cross-site with the launcher's Origin. Messages refuses both to stop CSRF.
+    // WebGFA already trusts that origin with credentialed CORS on every API, so present its requests to
+    // Messages as same-origin ones. Only a page on the launcher origin can send that Origin header.
+    if (req.headers.origin === LAUNCHER_ORIGIN) {
+      headers.origin = headers['x-webgfa-origin'];
+      headers['sec-fetch-site'] = 'same-origin';
+    }
     headers['x-webgfa-bridge'] = secret;
     const session = req.cookies.uid;
     if (session && !session.startsWith('GUEST-ACCOUNT-')) headers['x-webgfa-session'] = session;

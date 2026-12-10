@@ -4,7 +4,8 @@ const formatDate = new Intl.DateTimeFormat(undefined, {
 });
 
 async function displayReleases() {
-    const response = await fetch("releases.json");
+    const releasesUrl = document.querySelector('meta[name="webgfa-releases"]')?.content || "releases.json";
+    const response = await fetch(releasesUrl);
     if (!response.ok) throw new Error("Could not load release history");
     const releases = await response.json();
     const fragment = document.createDocumentFragment();

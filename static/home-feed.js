@@ -38,6 +38,10 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
     let batch = returning && typeof state.batch === 'string' ? state.batch : batchId();
     let rendered = 0;
     let feed;
+    let gridTotal = 0;
+    let gridOffset = 0;
+    let gridLoading = null;
+    let prefetched = null;
     let games;
     let tools;
     let ready = false;
@@ -189,12 +193,45 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
         return wrapper;
     }
 
+    async function loadMoreGrid() {
+        if (!feed || gridOffset >= gridTotal) return;
+        if (gridLoading) return gridLoading;
+        const activeBatch = batch;
+        const params = new URLSearchParams({ seed: activeBatch, home: 'true', parts: 'grid', offset: String(gridOffset), limit: '180' });
+        gridLoading = (async () => {
+            try {
+                const response = await fetch('/api/recommendations?' + params, { cache: 'no-store' });
+                if (!response.ok) return;
+                const data = await response.json();
+                if (batch !== activeBatch || !Array.isArray(data?.grid)) return;
+                gridOffset += data.grid.length;
+                if (typeof data.gridTotal === 'number') gridTotal = data.gridTotal;
+                const existing = new Set([...feed.favorites, ...feed.discoveries, ...feed.grid].map(i => i.kind + ':' + i.name));
+                for (const item of data.grid) {
+                    if (available(item) && !existing.has(item.kind + ':' + item.name)) {
+                        existing.add(item.kind + ':' + item.name);
+                        feed.grid.push(item);
+                    }
+                }
+                if (!data.grid.length) gridOffset = gridTotal;
+                if (profile) store(snapshotKey, { batch, feed, gridTotal, gridOffset });
+            } catch { /* keep current grid */ } finally {
+                gridLoading = null;
+                more.hidden = rendered >= feed.grid.length && gridOffset >= gridTotal;
+            }
+        })();
+        return gridLoading;
+    }
+
     function appendGrid(amount) {
         if (!feed) return;
         const next = feed.grid.slice(rendered, rendered + amount);
         grid.append(...next.map(item => card(item, 'grid')));
         rendered += next.length;
-        more.hidden = rendered >= feed.grid.length;
+        more.hidden = rendered >= feed.grid.length && gridOffset >= gridTotal;
+        if (rendered + PAGE_SIZE >= feed.grid.length && gridOffset < gridTotal) {
+            loadMoreGrid();
+        }
     }
 
     function render(count = PAGE_SIZE) {
@@ -263,18 +300,45 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
         return result;
     }
 
+    function prefetch() {
+        if (prefetched) return;
+        const saved = returning ? stored(snapshotKey) : null;
+        const canResume = Boolean(returning && saved?.batch === batch && Array.isArray(saved?.feed?.grid) && saved.feed.grid.length > 0);
+        const params = new URLSearchParams({ seed: batch, home: 'true' });
+        if (canResume) params.set('parts', 'resume');
+        else params.set('limit', '108');
+        const promise = fetch('/api/recommendations?' + params, { cache: 'no-store' })
+            .then(response => {
+                if (!response.ok) throw new Error('Feed unavailable');
+                return response.json();
+            });
+        // Prevent unhandled rejection if start() never consumes it.
+        promise.catch(() => {});
+        prefetched = { seed: batch, resumeOnly: canResume, promise };
+    }
+
     async function load({ refresh = false, resume = false } = {}) {
         const id = ++requestId;
         const old = feed;
         const nextBatch = refresh || !resume ? batchId() : batch;
+        const resumeWithGrid = Boolean(resume && old?.grid?.length);
         const params = new URLSearchParams({ seed: nextBatch, home: 'true' });
         if (refresh) for (const item of old?.discoveries ?? []) params.append('avoid', item.name);
+        if (resumeWithGrid) params.set('parts', 'resume');
+        else params.set('limit', '108');
         refreshButton.disabled = true;
         const status = byId('feed-status');
         try {
-            const response = await fetch('/api/recommendations?' + params, { cache: 'no-store' });
-            if (!response.ok) throw new Error('Feed unavailable');
-            const data = await response.json();
+            let data;
+            const pendingFetch = prefetched;
+            prefetched = null;
+            if (!refresh && pendingFetch && pendingFetch.seed === nextBatch && pendingFetch.resumeOnly === resumeWithGrid) {
+                data = await pendingFetch.promise;
+            } else {
+                const response = await fetch('/api/recommendations?' + params, { cache: 'no-store' });
+                if (!response.ok) throw new Error('Feed unavailable');
+                data = await response.json();
+            }
             if (id !== requestId) return;
             const fresh = checked(data);
             if (resume && old) {
@@ -287,6 +351,9 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
                 fresh.discoveries = retained;
                 fresh.grid = old.grid.filter(item => !retained.some(pick => pick.name === item.name));
                 fresh.favorites = old.favorites.length ? old.favorites : fresh.favorites;
+            } else {
+                gridOffset = Array.isArray(data.grid) ? data.grid.length : 0;
+                gridTotal = typeof data.gridTotal === 'number' ? data.gridTotal : gridOffset;
             }
             const occupied = new Set([...fresh.favorites, ...fresh.discoveries].map(i => i.kind + ':' + i.name));
             fresh.grid = fresh.grid.filter(i => !occupied.has(i.kind + ':' + i.name));
@@ -294,7 +361,7 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
             feed = fresh;
             batch = nextBatch;
             if (!resume) seen.clear();
-            if (profile) store(snapshotKey, { batch, feed });
+            if (profile) store(snapshotKey, { batch, feed, gridTotal, gridOffset });
             status.textContent = feed.grid.length || feed.discoveries.length || feed.favorites.length ? '' : 'No games available yet.';
         } catch {
             if (id !== requestId) return;
@@ -319,7 +386,11 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
         if (returning) {
             const saved = stored(snapshotKey);
             if (saved?.batch === batch) {
-                try { feed = checked(saved.feed); } catch { /* Request a fresh copy. */ }
+                try {
+                    feed = checked(saved.feed);
+                    gridTotal = typeof saved.gridTotal === 'number' ? saved.gridTotal : feed.grid.length;
+                    gridOffset = typeof saved.gridOffset === 'number' ? saved.gridOffset : feed.grid.length;
+                } catch { /* Request a fresh copy. */ }
             }
         }
         await load({ resume: Boolean(returning) });
@@ -329,11 +400,17 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
         savePosition();
         if ('IntersectionObserver' in window) {
             new IntersectionObserver(entries => {
-                if (entries.some(entry => entry.isIntersecting) && !more.hidden) appendGrid(PAGE_SIZE);
+                if (entries.some(entry => entry.isIntersecting) && !more.hidden) {
+                    if (rendered >= feed.grid.length && gridOffset < gridTotal) loadMoreGrid().then(() => appendGrid(PAGE_SIZE));
+                    else appendGrid(PAGE_SIZE);
+                }
             }, { root: feedScroll, rootMargin: '450px 0px' }).observe(more);
         }
     }
-    more.addEventListener('click', () => appendGrid(PAGE_SIZE));
+    more.addEventListener('click', () => {
+        if (rendered >= feed.grid.length && gridOffset < gridTotal) loadMoreGrid().then(() => appendGrid(PAGE_SIZE));
+        else appendGrid(PAGE_SIZE);
+    });
     refreshButton.addEventListener('click', async () => {
         if (!ready) return;
         await load({ refresh: true });
@@ -384,5 +461,5 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
         if (event.persisted) location.reload();
         else enter();
     });
-    return { start, updatePanels };
+    return { prefetch, start, updatePanels };
 }

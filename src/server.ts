@@ -4,6 +4,7 @@
 
 // Server
 import Fastify, { FastifyReply, FastifyRequest } from "fastify";
+import fastifyCompress from "@fastify/compress";
 import fastifyStatic from "@fastify/static";
 import fastifyCookie from "@fastify/cookie";
 import fastifyFormbody from "@fastify/formbody";
@@ -28,7 +29,8 @@ import { recordTool } from "./recommendations.js";
 import { handleRecommendations } from "./recommendation-api.js";
 
 // API
-import { handleApiRequest } from "./api.js";
+import { handleApiRequest, toolsPayload } from "./api.js";
+import { getArtworkBundle } from "./artwork.js";
 import { registerChat } from "./chat.js";
 import { registerSaves } from "./saves.js";
 import { registerWebSsh } from "./webssh.js";
@@ -37,8 +39,8 @@ import { shieldGamePage } from "./ad-shield.js";
 import { registerSelfplay } from "./selfplay.js";
 import { registerRobloxWebPlay } from "./roblox.js";
 import { registerLauncher } from "./launcher.js";
+import { SESSION_COOKIE } from "./session-cookie.js";
 import { registerYouTube } from "./youtube.js";
-import { registerTikTok } from "./tiktok.js";
 import { registerSpotify } from "./spotify.js";
 import { registerSpotifyWeb } from "./spotify-web.js";
 
@@ -62,7 +64,7 @@ if (!fs.existsSync("../config.json")) {
 const webgfaConfig = (
   await import(`../config.json`, { with: { type: "json" } })
 ).default;
-import games, { adminOnlyGames, gamesFor } from "./catalog.js";
+import games, { adminOnlyGames, gamesFor, gamesPayload } from "./catalog.js";
 import { emailAvailable } from "./account-email.js";
 webgfaConfig["client-config"].email.enabled = emailAvailable(webgfaConfig.features.login);
 
@@ -96,30 +98,28 @@ const HTTP_PORT: number = Number(
 );
 
 const extraTags = [
-  // autoload scripts for cloaking, saving, and particles
+  // autoload scripts for cloaking and saving
   "<script src='/assets/js/about-blank.js' type='module'></script>",
   "<script src='/assets/js/save-sync.js' type='module'></script>",
-  "<script src='/assets/js/particles.js'></script>",
 
   // client config
   `<script> const config = JSON.parse('${JSON.stringify(webgfaConfig["client-config"])}')</script>`,
 
-  // guest sign-up popup; runs after the config above and skips pages without the site nav
-  "<script src='/assets/js/account-nudge.js' defer></script>",
-
-  // Friends button, drawer and request toasts; skips pages without the site nav or game toolbar
-  "<link rel='stylesheet' href='/assets/css/friends.css'>",
-  "<script src='/assets/js/friends.js' defer></script>",
-
-  // Admin announcements banner; shows under the site nav or the game toolbar, nowhere else
-  "<script src='/assets/js/announcements.js' defer></script>",
-
-  // particles div
-  "<div id='particles-js' style='position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;'></div>",
-
   // Background chess self-play: one CPU worker, elected to a single instance per origin by a Web Lock.
   "<script src='/selfplay/bg.js' type='module'></script>",
 ];
+
+const GOOGLE_FONTS_URL = "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Martian+Mono:wght@400;500;600&display=swap";
+const GOOGLE_FONTS_TAGS =
+  `<link rel="preconnect" href="https://fonts.googleapis.com">` +
+  `<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>` +
+  `<link rel="preload" as="style" href="${GOOGLE_FONTS_URL}" onload="this.onload=null;this.rel='stylesheet'">` +
+  `<noscript><link rel="stylesheet" href="${GOOGLE_FONTS_URL}"></noscript>`;
+
+const mediaAssetExt = /\.(?:woff2?|ttf|otf|eot|png|jpe?g|webp|gif|svg|ico|avif|mp3|ogg|wav|mp4|webm)$/i;
+const jsonAssetExt = /\.json$/i;
+const staticNoSessionExt = /\.(?:m?js|css|json|png|jpe?g|webp|gif|svg|ico|avif|woff2?|ttf|otf|eot|wasm|mp3|ogg|wav|mp4|webm|map|txt|data|unityweb|pck|bin|dat)$/i;
+const publicNoSessionPaths = new Set(["/api/artwork", "/api/announcements", "/api/game-report-reasons"]);
 
 const excludedTags = {};
 
@@ -145,13 +145,36 @@ function lookupGame(url: string) {
 // First, so CORS and the redirect rewrite cover every response, including the bundle mirror redirects.
 registerLauncher(fastify);
 
+// Origin compression for text/JSON/HTML/JS/CSS/WASM responses (skips SSE and already-compressed media).
+// Awaited so its onSend hook attaches to all routes registered synchronously below (e.g. /api/*).
+await fastify.register(fastifyCompress, {
+  global: true,
+  threshold: 1024,
+  encodings: ["br", "gzip", "deflate"],
+});
+
 // Static file serving for non html files
 const staticRoot = path.join(__dirname, "../static");
-fastify.register(fastifyStatic, {
+await fastify.register(fastifyStatic, {
   root: staticRoot,
   prefix: "/",
   decorateReply: true,
   index: false,
+  cacheControl: false,
+  etag: true,
+  lastModified: true,
+  setHeaders(res, filePath) {
+    const reqUrl = (res as { req?: { url?: string } }).req?.url || "";
+    if (/[?&]v=[0-9a-zA-Z_-]+(?:&|$)/.test(reqUrl)) {
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    } else if (mediaAssetExt.test(filePath)) {
+      res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+    } else if (jsonAssetExt.test(filePath)) {
+      res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+    } else {
+      res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");
+    }
+  },
 });
 
 // The bundled Run 3 build blocks startup if these optional images are missing.
@@ -294,7 +317,6 @@ registerKrillion(fastify);
 registerSelfplay(fastify);
 registerRobloxWebPlay(fastify);
 registerYouTube(fastify, path.resolve(__dirname, ".."));
-registerTikTok(fastify, path.resolve(__dirname, ".."));
 registerSpotify(fastify, path.resolve(__dirname, ".."));
 registerSpotifyWeb(fastify);
 registerWebSsh(fastify, Number(webgfaConfig.ports.webssh) || 2222);
@@ -398,9 +420,10 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
       }
       return reply.header("Cache-Control", "private, no-store").redirect(visible[title]);
     }
-    serveHtmlFile(reqPath, request, reply, player);
+    serveHtmlFile(reqPath, request, reply, player, user, admin);
     // The admin panel's request log is analytics too, so test accounts stay out of it.
     if (!isTestAccount(account)) await handleStatistics(request, user ?? "guest", sessionId);
+    return reply;
   }
 }
 
@@ -416,7 +439,7 @@ async function handleLogin(request: FastifyRequest, reply: FastifyReply) {
       username === "guest" ? "GUEST-ACCOUNT-" + generateUID() : generateUID();
     users.setSessionId(username, uid);
     // Only set cookie after DB write succeeds
-    reply.cookie("uid", uid, { httpOnly: true, secure: true });
+    reply.cookie("uid", uid, SESSION_COOKIE);
     return reply.code(200).send("Login successful");
   }
 
@@ -427,21 +450,20 @@ async function handleGuestSession(
   request: FastifyRequest,
   reply: FastifyReply,
 ) {
+  const pathname = request.url.split("?")[0];
+  if (publicNoSessionPaths.has(pathname) || (!pathname.startsWith("/api/") && staticNoSessionExt.test(pathname))) {
+    return;
+  }
   const sessionID = String(request.cookies?.uid || "NO-SESSION-ID");
   const isGuest = sessionID.startsWith("GUEST-ACCOUNT-");
-  const isUser = users.sessionExists(sessionID);
+  const isUser = !isGuest && users.sessionExists(sessionID);
 
   if (isGuest || isUser) return; // already fine, continue chain
   // Create a new guest ID
   const newUID = "GUEST-ACCOUNT-" + generateUID();
 
   request.cookies.uid = newUID;
-  reply.setCookie("uid", newUID, {
-    httpOnly: true,
-    secure: true,
-    sameSite: "lax",
-    path: "/",
-  });
+  reply.setCookie("uid", newUID, SESSION_COOKIE);
 }
 
 function requestPlayer(request: FastifyRequest) {
@@ -637,12 +659,16 @@ function stampedAsset(urlPath: string) {
   }
 }
 
-// Save sync is split into ES modules that import each other by plain URL. Browsers apply an
+// Save sync and shared ES modules import each other by plain URL. Browsers apply an
 // import map to those imports, so each one loads under its own modification-time stamp.
-const saveModules = ["save-sync.js", "save-engine.js", "save-units.js", "game-idb.js"].map(name => "/assets/js/" + name);
-function saveImportMap() {
-  const imports = Object.fromEntries(saveModules.map(url => [url, stampedAsset(url)]));
+const saveModules = ["save-sync.js", "save-engine.js", "save-units.js", "game-idb.js", "taste-visit.js"].map(name => "/assets/js/" + name);
+function saveImportMap(extraModules: string[] = []) {
+  const imports = Object.fromEntries([...saveModules, ...extraModules].map(url => [url, stampedAsset(url)]));
   return `<script type="importmap" data-webgfa-saves>${JSON.stringify({ imports })}</script>`;
+}
+
+function escapeAttr(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function versionAssets(html: string, pagePath: string, staticDir: string): string {
@@ -664,6 +690,8 @@ function serveHtmlFile(
   request: FastifyRequest,
   reply: FastifyReply,
   player: string,
+  user: string | undefined,
+  admin: boolean,
 ) {
   const staticDir = path.resolve(__dirname, "../static");
   try {
@@ -686,9 +714,8 @@ function serveHtmlFile(
 
     // Admin page protection
     if (normalizedPath.startsWith("/admin/")) {
-      const user = request.cookies.uid ? users.getBySessionId(request.cookies.uid) : undefined;
-      if (!user || user.username === "guest" || !user.permissions?.includes("admin")) {
-        return reply.code(403).sendFile("403.html");
+      if (!user || user === "guest" || !admin) {
+        return reply.code(403).header("Cache-Control", "private, no-store").sendFile("403.html");
       }
     }
 
@@ -696,10 +723,24 @@ function serveHtmlFile(
     // Game pages: ad SDKs are stubbed and ad scripts from known ad hosts never load (src/ad-shield.ts).
     // WEBGFA_AD_SHIELD=off turns it off without a code change.
     if (normalizedPath.startsWith("/games/") && process.env.WEBGFA_AD_SHIELD !== "off") html = shieldGamePage(html);
+
+    const signedIn = Boolean(user) && user !== "guest";
+    const headExtras: string[] = [];
+    if (html.includes("/assets/css/webgfa.css") && !html.includes("fonts.googleapis.com")) {
+      headExtras.push(GOOGLE_FONTS_TAGS);
+    }
     if (normalizedPath === "/index.html") {
       const key = crypto.createHash("sha256").update(player).digest("base64url");
-      html = html.replace(/<head>/i, `<head><meta name="webgfa-player" content="${key}">`);
-      reply.header("Cache-Control", "private, no-store");
+      const artVersion = getArtworkBundle(staticDir).version;
+      const gamesVersion = gamesPayload(admin).version;
+      const toolsVersion = toolsPayload(admin).version;
+      headExtras.push(
+        `<link rel="preconnect" href="https://cdn.ziona.dev">`,
+        `<meta name="webgfa-player" content="${key}">`,
+        `<meta name="webgfa-catalog" data-games="/api/getGames?v=${gamesVersion}" data-tools="/api/getTools?v=${toolsVersion}" data-artwork="/api/artwork?v=${artVersion}">`,
+      );
+    } else if (normalizedPath === "/changeLog/index.html") {
+      headExtras.push(`<meta name="webgfa-releases" content="${stampedAsset("/changeLog/releases.json")}">`);
     }
     if (!isPrefetch(request) && (normalizedPath.startsWith("/tools/") || normalizedPath === "/admin/index.html")) {
       const tool = Object.entries(games.tools).find(([name, route]) =>
@@ -716,22 +757,51 @@ function serveHtmlFile(
       });
     });
 
+    if (!imported) {
+      const hasNav = html.includes("wg-nav");
+      const hasMasthead = html.includes("wg-masthead");
+      const isToolbar = normalizedPath === "/toolbar.html";
+      const hasFriendsDrawer = html.includes("data-friends-drawer");
+      if (hasNav && !signedIn) {
+        filteredTags.push("<script src='/assets/js/account-nudge.js' defer></script>");
+      }
+      if (hasNav || hasFriendsDrawer || isToolbar) {
+        filteredTags.push("<link rel='stylesheet' href='/assets/css/friends.css'>");
+        filteredTags.push("<script src='/assets/js/friends.js' defer></script>");
+      }
+      if (hasMasthead || isToolbar) {
+        filteredTags.push("<script src='/assets/js/announcements.js' defer></script>");
+      }
+      const artVersion = getArtworkBundle(staticDir).version;
+      headExtras.push(`<meta name="webgfa-artwork" content="/api/artwork?v=${artVersion}">`);
+    }
+    headExtras.push(`<meta name="webgfa-user" content="${escapeAttr(user ?? "guest")}">`);
+
+    if (headExtras.length && /<head>/i.test(html)) {
+      html = html.replace(/<head>/i, `<head>${headExtras.join("")}`);
+    }
+
     // The panic key has to work on every page, imported games included.
     filteredTags.unshift(`<script src="${stampedAsset("/assets/js/panic-key.js")}"></script>`);
+    // New-message toasts, on every page a signed-in person opens (imported games too). Guests never get the script.
+    if (signedIn) {
+      filteredTags.push(`<script src="${stampedAsset("/assets/js/message-toasts.js")}" defer data-autostart></script>`);
+    }
     // The about:blank cloak builds its popup in script, so hand it stamped URLs for the toolbar files.
-    if (!imported) filteredTags.unshift(`<meta name="webgfa-cloak-assets" data-nav="${stampedAsset("/assets/js/about-blank-navigation.js")}" data-css="${stampedAsset("/assets/css/about-blank.css")}">`);
+    if (!imported) {
+      filteredTags.unshift(`<meta name="webgfa-cloak-assets" data-nav="${stampedAsset("/assets/js/about-blank-navigation.js")}" data-css="${stampedAsset("/assets/css/about-blank.css")}" data-friends="${stampedAsset("/assets/js/friends.js")}">`);
+    }
 
     const game = normalizedPath.startsWith("/games/") && lookupGame(request.url);
     // The save modules import each other; this map gives those imports stamped URLs too.
     // It goes first so it is in place before any module script starts loading.
-    if (!imported || game) filteredTags.unshift(saveImportMap());
+    if (!imported || game) filteredTags.unshift(saveImportMap(normalizedPath === "/index.html" ? ["/home-feed.js"] : []));
     if (game) {
       try {
         const view = recordGameView(player, ...game);
         // Tells save-sync.js which game owns the saves this page writes.
         filteredTags.push(`<script type="module" src="${stampedAsset("/assets/js/save-sync.js")}" data-save-game="${encodeURIComponent(game[0])}"></script>`);
         filteredTags.push(`<script type="module" src="${stampedAsset("/assets/js/game-activity.js")}" data-game="${encodeURIComponent(game[0])}" data-view="${view}"></script>`);
-        reply.header("Cache-Control", "private, no-store");
       } catch (error) {
         request.log.warn({ err: error }, "Unable to record game activity");
       }
@@ -751,7 +821,19 @@ function serveHtmlFile(
     }
     if (!imported) html = versionAssets(html, normalizedPath, staticDir);
 
-    reply.header("Content-Type", "text/html").send(html);
+    const noStore = normalizedPath === "/index.html" || Boolean(game) || normalizedPath.startsWith("/admin/");
+    if (noStore) {
+      reply.header("Cache-Control", "private, no-store");
+    } else {
+      const etag = `W/"html-${crypto.createHash("sha256").update(html).digest("base64url").slice(0, 16)}"`;
+      reply.header("Cache-Control", "private, no-cache").header("ETag", etag);
+      const inm = request.headers["if-none-match"];
+      if (typeof inm === "string" && (inm === etag || inm === etag.slice(2))) {
+        return reply.code(304).send();
+      }
+    }
+
+    reply.header("Content-Type", "text/html; charset=utf-8").send(html);
   } catch (error) {
     const err = error as NodeJS.ErrnoException;
 

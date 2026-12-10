@@ -7,12 +7,24 @@
 
     let user;
     try {
-        const response = await fetch("/api/get-user", { cache: "no-store", credentials: "same-origin" });
-        if (!response.ok) return;
-        ({ user } = await response.json());
+        if (window.WebGFA?.getUser) {
+            user = await window.WebGFA.getUser();
+            if (!user) return;
+        } else {
+            const response = await fetch("/api/get-user", { cache: "no-store", credentials: "same-origin" });
+            if (!response.ok) return;
+            ({ user } = await response.json());
+        }
     } catch {
         return;
     }
+    // The Login link is hidden by a rule in site.js whenever this class is on. Remember the answer for the next page.
+    const signedIn = Boolean(user) && user !== "guest";
+    document.documentElement.classList.toggle("is-signed-in", signedIn);
+    try {
+        if (signedIn) localStorage.setItem("webgfa-signed-in", "1");
+        else localStorage.removeItem("webgfa-signed-in");
+    } catch { /* The class above is enough for this page. */ }
     if (user !== "guest") return;
 
     // Without account email the popup can't verify anyone, so it points at the regular pages instead.
