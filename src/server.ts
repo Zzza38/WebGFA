@@ -35,6 +35,7 @@ import { registerChat } from "./chat.js";
 import { registerSaves } from "./saves.js";
 import { registerWebSsh } from "./webssh.js";
 import { registerKrillion } from "./krillion.js";
+import { registerHappyWheelsProxy } from "./hw-proxy.js";
 import { shieldGamePage } from "./ad-shield.js";
 import { registerSelfplay } from "./selfplay.js";
 import { registerRobloxWebPlay } from "./roblox.js";
@@ -313,6 +314,8 @@ fastify.addHook("onRequest", async request => {
 registerChat(fastify, path.resolve(__dirname, ".."));
 registerSaves(fastify);
 registerKrillion(fastify);
+// Lets Happy Wheels reach its level API on totaljerkface.com (only that API).
+registerHappyWheelsProxy(fastify);
 // Proxies the Rookery self-play backend (engine files + session/upload API) for the background self-play.
 registerSelfplay(fastify);
 registerRobloxWebPlay(fastify);

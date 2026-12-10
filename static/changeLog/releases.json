@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.82",
+    "date": "2026-12-10",
+    "note": "Drift Boss no longer restarts itself while loading, which left a tiny road and a giant orange block on screen."
+  },
+  {
+    "version": "2.0.81",
+    "date": "2026-12-10",
+    "note": "Happy Wheels no longer nags you to change its \"CORS proxy\", and its level browser now loads levels through WebGFA itself, including from the school launcher."
+  },
+  {
     "version": "2.0.80",
     "date": "2026-12-10",
     "note": "Spotify, TikTok and the other real-website tools repair themselves if their stored data got damaged, instead of showing an error."
