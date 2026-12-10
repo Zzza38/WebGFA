@@ -12,6 +12,8 @@ const inFlight = new Map();
 const artMemo = new Map();
 let shownCollection = null;
 let offlineJob = null;
+// Songs saved in parallel by "Save for offline". Matches MAX_JOBS_PER_USER in src/spotify.ts.
+const SAVE_AT_ONCE = 4;
 let lastQuery = "";
 
 const player = {
@@ -405,22 +407,31 @@ async function saveCollection(collection) {
     renderCollection();
     renderLibrary();
     let failed = 0;
+    let done = 0;
+    let nextIndex = 0;
     const todo = collection.tracks.filter(track => !isSaved(track));
-    for (const [index, track] of todo.entries()) {
-        if (job.stop) break;
-        const line = `Saving ${index + 1} of ${todo.length}: ${track.title}`;
-        if (shownCollection && collectionKey(shownCollection) === key) $("collection-progress").textContent = line;
-        try {
-            await ensureAudio(track, (text, fraction) => {
-                if (shownCollection && collectionKey(shownCollection) === key) {
-                    $("collection-progress").textContent = `${line} · ${Math.round(fraction * 100)}%`;
-                }
-            });
-        } catch (error) {
-            failed++;
-            console.warn(`Couldn't save ${track.title}:`, error.message);
+    const showProgress = () => {
+        if (shownCollection && collectionKey(shownCollection) === key) {
+            $("collection-progress").textContent = `Saving ${todo.length} songs · ${done} done`;
         }
-    }
+    };
+    showProgress();
+    // Most of each song's time is YouTube making the server wait before the audio link works, so
+    // several songs at once finish far sooner than one at a time. The server allows this many per person.
+    const saveNext = async () => {
+        while (!job.stop && nextIndex < todo.length) {
+            const track = todo[nextIndex++];
+            try {
+                await ensureAudio(track);
+            } catch (error) {
+                failed++;
+                console.warn(`Couldn't save ${track.title}:`, error.message);
+            }
+            done++;
+            showProgress();
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(SAVE_AT_ONCE, todo.length) }, saveNext));
     offlineJob = null;
     renderCollection();
     if (shownCollection && collectionKey(shownCollection) === key && failed) {
