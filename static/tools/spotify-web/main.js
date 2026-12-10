@@ -95,13 +95,20 @@
         frame.frame.title = "Spotify";
         frame.frame.allow = "encrypted-media; autoplay; fullscreen; clipboard-write";
         frame.frame.allowFullscreen = true;
-        // Remember the Spotify page in this page's address, so a reload comes back to it.
+        // Remember the Spotify page in this page's address, so a reload comes back to it. On Google's sign-in, explain
+        // the way around it: Google refuses sign-in pages loaded through a proxy ("This browser or app may not be
+        // secure"), but Spotify can email a login code to the same Gmail address.
         frame.addEventListener("urlchange", event => {
-            try {
-                const url = new URL(event.url);
-                if (isSpotify(url)) history.replaceState(null, "", "?to=" + encodeURIComponent(encodeURIComponent(url.href)));
-            } catch { /* not a URL */ }
+            let url;
+            try { url = new URL(event.url); } catch { return; }
+            if (isSpotify(url)) history.replaceState(null, "", "?to=" + encodeURIComponent(encodeURIComponent(url.href)));
+            $("google-note").hidden = url.hostname !== "accounts.google.com";
         });
+        $("google-back").addEventListener("click", () => {
+            $("google-note").hidden = true;
+            frame.go("https://accounts.spotify.com/login");
+        });
+        $("google-dismiss").addEventListener("click", () => { $("google-note").hidden = true; });
         document.body.appendChild(frame.frame);
         document.body.classList.add("spw-playing");
         frame.go(target());
