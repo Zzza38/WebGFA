@@ -42,6 +42,7 @@ import { registerSelfplay } from "./selfplay.js";
 import { selfplayOptedOut } from "./selfplay-optout.js";
 import { registerRobloxWebPlay } from "./roblox.js";
 import { registerLauncher } from "./launcher.js";
+import { registerP2P } from "./p2p.js";
 import { SESSION_COOKIE } from "./session-cookie.js";
 import { registerYouTube } from "./youtube.js";
 import { registerSpotify } from "./spotify.js";
@@ -318,6 +319,7 @@ fastify.addHook("onRequest", async request => {
 registerChat(fastify, path.resolve(__dirname, ".."));
 registerSaves(fastify);
 registerAppLogins(fastify);
+registerP2P(fastify, () => stampedAsset("/assets/js/p2p.js"));
 registerLeaderboards(fastify);
 registerKrillion(fastify);
 // Lets Happy Wheels reach its level API on totaljerkface.com (only that API).

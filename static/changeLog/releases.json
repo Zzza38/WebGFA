@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.0.96",
+    "date": "2026-12-11",
+    "notes": [
+      "Browsers on WebGFA share game files with each other directly, checked against the server so nothing can be swapped, and only download from the server when no one nearby has them."
+    ]
+  },
+  {
     "version": "2.0.95",
     "date": "2026-12-11",
     "notes": [

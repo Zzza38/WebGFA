@@ -61,6 +61,7 @@ function openAboutBlank() {
         title: window.WebGFA?.filterSafe?.("WеbGFА page") ?? "WеbGFА page",
         src: location.href,
         saveSrc: saveSrc && saveMap ? saveSrc : null,
+        p2pSrc: new URL("/api/p2p/client", location.href).href,
         siteSrc: new URL("/assets/js/site.js", location.href).href,
         navSrc: new URL(cloakAssets.nav || "/assets/js/about-blank-navigation.js", location.href).href,
     })})`;
@@ -82,6 +83,12 @@ function startCloak(options) {
         frame.allowFullscreen = true;
         frame.src = options.src;
         document.body.append(frame);
+        // The popup can lack a worker controller. A normal same-origin document can talk to the worker.
+        const p2p = document.createElement("iframe");
+        p2p.hidden = true;
+        p2p.title = "Peer connection";
+        p2p.src = options.p2pSrc;
+        document.body.append(p2p);
         if (options.saveSrc) {
             const saveSync = document.createElement("script");
             saveSync.type = "module";
