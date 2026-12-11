@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.88",
+    "date": "2026-12-10",
+    "notes": [
+      "Bloons TD 4 no longer freezes after round 1, and Bloons TD 3 saves your medal when you beat round 50.",
+      "Bloons TD 5 remembers your progress between visits when you play as a guest.",
+      "Poly Track works again.",
+      "Run 3 no longer stops with an error while loading its levels."
+    ]
+  },
+  {
     "version": "2.0.87",
     "date": "2026-12-10",
     "notes": [

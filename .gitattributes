@@ -1,0 +1,2 @@
+# Run 3 parses its level text files and expects CRLF line endings; keep the bytes exactly as committed.
+static/games/run-3/text/**/*.txt -text
