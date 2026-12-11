@@ -187,28 +187,7 @@
     text-transform: uppercase;
 }
 
-.chip {
-    min-height: 32px;
-    padding: 6px 12px;
-    border: 1px solid var(--line-2);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--ink-2);
-    font: 500 13px/1 var(--font-display);
-    cursor: pointer;
-    transition: background-color .15s, color .15s, border-color .15s;
-}
-
-.chip:hover {
-    border-color: var(--ink-3);
-    color: var(--ink);
-}
-
-.chip[aria-pressed="true"] {
-    border-color: var(--ink);
-    background: var(--ink);
-    color: var(--bg);
-}
+/* .chip lives in webgfa.css. */
 
 .empty-state {
     padding: 28px 20px;
@@ -496,13 +475,6 @@ li:nth-child(-n + 3) .rank-no {
     gap: 10px;
 }
 
-/* ---------- Popups ---------- */
-
-.popupBox h3 {
-    margin-bottom: 8px;
-    font-size: 22px;
-}
-
 
 /* ---------- Hover stats ---------- */
 
@@ -513,19 +485,28 @@ li:nth-child(-n + 3) .rank-no {
     z-index: 50;
     display: grid;
     gap: 3px;
-    padding: 9px 11px;
+    max-width: calc(100vw - 16px);
+    padding: 9px 12px;
     border: 1px solid var(--line-2);
     border-radius: var(--radius);
     background: var(--bg-3);
     color: var(--ink-2);
     box-shadow: var(--shadow);
-    font: 500 10.5px/1.4 var(--font-mono);
+    font: 500 13px/1.4 var(--font-display);
+    white-space: nowrap;
     pointer-events: none;
+}
+
+.mouseMenu > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
 }
 
 .mouseMenu strong {
     color: var(--ink);
-    font-weight: 600;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
 }
 
 @media (hover: none) {

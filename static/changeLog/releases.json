@@ -1,5 +1,20 @@
 [
   {
+    "version": "2.0.87",
+    "date": "2026-12-10",
+    "notes": [
+      "Leaderboard version and category pickers are WebGFA's own dropdowns now, and the charts no longer repeat axis labels or let player names pile up.",
+      "Settings, sign-up and the save prompts use the site's own checkboxes, dropdowns and color picker instead of the browser's, and every popup has the same close button.",
+      "Save states gets a close button and the same buttons as Report a problem, and the guest leaderboard card matches the other pop-up cards.",
+      "The game stats that pop up when you hover a card use the site's font and stay on screen, and success messages on the account pages are green instead of red.",
+      "YouTube, Fake Spotify and the Save Data Manager use the site's own dropdowns, checkboxes and expand arrows, and removing everything asks in the same pop-up the Save Data Manager uses.",
+      "The sign-in tips over Spotify, TikTok, Xbox Cloud Gaming and GeForce NOW use the site's font and panel, and those pages list Leaderboards in the menu like the rest of the site.",
+      "The Save Data Manager no longer shows a stray \"null\" at the bottom of a game's details, its Play link is a button, and its pop-ups open in the middle of the screen.",
+      "The Messages menu shows unread counts in the same badges as the chat list, and its buttons light up when you point at them.",
+      "The Soundboard shows which button you're on when you use the keyboard, and the Web SSH admin-only page matches the rest of the site."
+    ]
+  },
+  {
     "version": "2.0.86",
     "date": "2026-12-10",
     "notes": [

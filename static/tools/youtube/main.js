@@ -544,8 +544,19 @@ $("quality").addEventListener("change", async () => {
 
 $("remove").addEventListener("click", () => current && removeVideo(current.id));
 
+// The same confirmation dialog as the Save Data Manager's, instead of the browser's confirm().
+function ask(title, detail, action) {
+    const dialog = $("confirm");
+    $("confirm-title").textContent = title;
+    $("confirm-detail").textContent = detail;
+    $("confirm-action").textContent = action;
+    dialog.returnValue = "";
+    dialog.showModal();
+    return new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true }));
+}
+
 $("clear").addEventListener("click", async () => {
-    if (!confirm("Remove every saved video from this device?")) return;
+    if (!await ask("Remove every saved video?", "They'll be deleted from this device. You can watch them again, but they'll download again first.", "Remove all")) return;
     await caches.delete(CACHE_NAME);
     library = {};
     thumbUrls.forEach(url => URL.revokeObjectURL(url));

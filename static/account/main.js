@@ -33,7 +33,7 @@ document.getElementById("createAccount").addEventListener("click", async (event)
 
     if (accountFetch.ok) {
         alertText.textContent = await accountFetch.text();
-        alertText.style.color = "green";
+        alertText.classList.add('is-ok');
     } else {
         alertText.textContent = "Email was not sent. Error: "
         switch (accountFetch.status) {
@@ -53,7 +53,7 @@ document.getElementById("createAccount").addEventListener("click", async (event)
                 alertText.textContent += "Unknown Error: Please report this. CODE: " + accountFetch.status;
                 break;
         }
-        alertText.style.color = "red";
+        alertText.classList.remove('is-ok');
     }
 });
 
@@ -76,7 +76,7 @@ document.getElementById("resetPassword").addEventListener("click", async (event)
 
     if (accountFetch.ok) {
         alertText.textContent = await accountFetch.text();
-        alertText.style.color = "green";
+        alertText.classList.add('is-ok');
     } else {
         alertText.textContent = "Email was not sent. Error: "
         switch (accountFetch.status) {
@@ -90,7 +90,7 @@ document.getElementById("resetPassword").addEventListener("click", async (event)
                 alertText.textContent += "Unknown Error: Please report this. CODE: " + accountFetch.status;
                 break;
         }
-        alertText.style.color = "red";
+        alertText.classList.remove('is-ok');
     }
 });
 
@@ -122,7 +122,7 @@ document.getElementById("resetPassword").addEventListener("click", async (event)
 
     function say(message, ok = false) {
         alertText.textContent = message;
-        alertText.style.color = ok ? 'green' : 'red';
+        alertText.classList.toggle('is-ok', ok);
     }
 
     async function post(path, body) {

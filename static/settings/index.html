@@ -21,6 +21,7 @@
       <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
       <nav class="wg-nav" aria-label="Site">
         <a href="/">Catalog</a>
+        <a href="/leaderboards/">Leaderboards</a>
         <a href="/settings/" aria-current="page">Settings</a>
         <a href="/changeLog/">Change Log</a>
         <a href="/login/">Login</a>
@@ -41,7 +42,7 @@
         <h2>Customization</h2>
         <p>Sets the colors of every WebGFA page in this browser. Buttons also colors links and highlights.</p>
         <div class="wg-actions">
-          <button class="customization game-link wg-btn--ghost" id="cus-toggleMenu" type="button">Open Customization Menu</button>
+          <button class="customization game-link wg-btn--ghost" id="cus-toggleMenu" type="button">Open customization menu</button>
         </div>
         <div class="customization" id="cus-menu" style="display: none;">
           <div class="color-grid">
@@ -62,7 +63,7 @@
               <div class="color-picker" id="cus-bgColor"></div>
             </div>
           </div>
-          <button class="game-link wg-btn--ghost" id="cus-resetDefault" type="button">Reset to Default Colors</button>
+          <button class="game-link wg-btn--ghost" id="cus-resetDefault" type="button">Reset to default colors</button>
         </div>
       </section>
 
@@ -71,16 +72,13 @@
         <h2 id="cloak-label">Cloaking</h2>
         <p>Choose a preset to update the About Blank tab title and icon.</p>
         <div class="cloak-row">
-          <div class="custom-select-wrapper">
-            <div class="custom-select">
-              <button class="custom-select-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="cloak-options" aria-labelledby="cloak-label cloak-value">
-                <img class="cloak-icon" alt="" hidden>
-                <span id="cloak-value">Select preset</span>
-                <span class="arrow" aria-hidden="true"></span>
-              </button>
-              <div class="custom-options" id="cloak-options" role="listbox" aria-labelledby="cloak-label">
-                <!-- Options will be dynamically added here -->
-              </div>
+          <div class="wg-select cloak-select">
+            <button class="wg-select__trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="cloak-options" aria-labelledby="cloak-label cloak-value">
+              <img class="cloak-icon" alt="" hidden>
+              <span class="wg-select__value" id="cloak-value">Select preset</span>
+            </button>
+            <div class="wg-select__options" id="cloak-options" role="listbox" aria-labelledby="cloak-label">
+              <!-- Options will be dynamically added here -->
             </div>
           </div>
         </div>
@@ -89,7 +87,7 @@
 
       <section class="setting wg-panel wg-rise" id="panic" style="--i: 3">
         <span class="wg-panel__tag">Panic key</span>
-        <h2>Panic Key</h2>
+        <h2>Panic key</h2>
         <p>Press one key or combo to instantly send this tab to another site. It works on every page, including while you play.</p>
         <div class="panic-key-row">
           <kbd class="panic-combo" id="panic-combo">Off</kbd>
@@ -102,11 +100,11 @@
             <input id="panic-url" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://classroom.google.com">
           </div>
           <div class="panic-presets" aria-label="Quick picks">
-            <button type="button" class="panic-preset" data-url="https://classroom.google.com">Google Classroom</button>
-            <button type="button" class="panic-preset" data-url="https://docs.google.com">Google Docs</button>
-            <button type="button" class="panic-preset" data-url="https://drive.google.com">Google Drive</button>
-            <button type="button" class="panic-preset" data-url="https://hwps.schoology.com">Schoology</button>
-            <button type="button" class="panic-preset" data-url="https://www.khanacademy.org">Khan Academy</button>
+            <button type="button" class="chip panic-preset" data-url="https://classroom.google.com">Google Classroom</button>
+            <button type="button" class="chip panic-preset" data-url="https://docs.google.com">Google Docs</button>
+            <button type="button" class="chip panic-preset" data-url="https://drive.google.com">Google Drive</button>
+            <button type="button" class="chip panic-preset" data-url="https://hwps.schoology.com">Schoology</button>
+            <button type="button" class="chip panic-preset" data-url="https://www.khanacademy.org">Khan Academy</button>
           </div>
           <button class="game-link wg-btn--ghost" type="submit">Save site</button>
         </form>

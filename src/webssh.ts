@@ -8,6 +8,16 @@ import { users } from './database.js';
 // Everything under /ssh, including its Socket.IO websocket, goes through here, and only admin sessions get through.
 const prefix = /^\/ssh(?:\/|$|\?)/;
 
+// The 403 and 502 pages use the site's own panel and buttons, like every other WebGFA page.
+function noticePage(title: string, text: string, actions: string) {
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    `<title>${title} · WebGFA</title><link rel="icon" href="/favicon.ico">` +
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Martian+Mono:wght@400;500;600&display=swap">' +
+    '<link rel="stylesheet" href="/assets/css/webgfa.css"></head><body>' +
+    `<main class="wg-shell wg-page wg-page--form"><section class="wg-panel"><h2>${title}</h2><p>${text}</p><div class="wg-actions">${actions}</div></section></main>` +
+    '</body></html>';
+}
+
 function sessionFromCookie(header: string | undefined) {
   for (const part of (header ?? '').split(';')) {
     const [name, ...value] = part.trim().split('=');
@@ -26,7 +36,8 @@ export function registerWebSsh(app: FastifyInstance, port: number) {
     if (!prefix.test(req.url)) return;
     if (!isAdmin(req.cookies.uid)) {
       return reply.code(403).header('Cache-Control', 'private, no-store').type('text/html')
-        .send('<!doctype html><title>Admins only</title><p>Web SSH is only available to admins. <a href="/login/">Log in</a></p>');
+        .send(noticePage('Admins only', 'Web SSH is only available to WebGFA admins.',
+          '<a class="wg-btn" href="/login/">Log in</a><a class="wg-btn wg-btn--ghost" href="/">Back to the catalog</a>'));
     }
     const headers: OutgoingHttpHeaders = { ...req.headers };
     // The admin's WebGFA session stays here; WebSSH2 never sees it.
@@ -46,7 +57,8 @@ export function registerWebSsh(app: FastifyInstance, port: number) {
       res.pipe(reply.raw);
     });
     upstream.on('error', () => {
-      if (!reply.raw.headersSent) reply.raw.writeHead(502, { 'content-type': 'text/plain' }).end('Web SSH is not running.');
+      if (!reply.raw.headersSent) reply.raw.writeHead(502, { 'content-type': 'text/html; charset=utf-8' }).end(noticePage('Web SSH is not running',
+        'The terminal service on the server is stopped. Start it, then reload this page.', '<a class="wg-btn wg-btn--ghost" href="/">Back to the catalog</a>'));
       else reply.raw.destroy();
     });
     reply.raw.on('close', () => upstream.destroy());

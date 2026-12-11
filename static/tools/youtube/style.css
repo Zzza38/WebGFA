@@ -125,7 +125,7 @@
 .yt-quality select {
     width: auto;
     min-height: 32px;
-    padding: 4px 10px;
+    padding: 4px 34px 4px 10px;
     font-size: 14px;
 }
 

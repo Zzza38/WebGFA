@@ -272,7 +272,7 @@ function card(item) {
     ].filter(Boolean);
     const size = Math.max(item.local?.size ?? 0, item.remote?.size ?? 0);
     const box = el("input", {
-        type: "checkbox", class: "sm-card__check", checked: selected.has(item.game),
+        type: "checkbox", class: "tl-check sm-card__check", checked: selected.has(item.game),
         "aria-label": `Select ${gameLabel(item.game)}`,
         onchange: event => {
             if (event.target.checked) selected.add(item.game);
@@ -350,7 +350,7 @@ function renderDetails(game) {
     const units = item.data ? engine.listUnits(item.data).filter(unit => !unit.shared) : [];
     const unsorted = game === engine.UNSORTED;
     const contents = el("section", { class: "sm-section" },
-        el("details", { class: "sm-more", open: unsorted },
+        el("details", { class: "sm-more tl-details", open: unsorted },
             el("summary", { text: unsorted ? "Which game are these from?" : `What's in this save (${plural(units.length, "piece")})` }),
             el("div", {},
                 el("p", { class: "sm-muted", text: unsorted
@@ -377,13 +377,13 @@ function renderDetails(game) {
                 el("span", { class: `sm-badge sm-badge--${tone}`, text: badge }),
                 el("p", { text: localLine(item, true), title: localTitle(item) }),
                 detailedAccount && el("p", { text: detailedAccount, title: accountTitle(item) }),
-                catalog[game] && el("a", { class: "sm-play", href: catalog[game] }, "Play")),
-            el("button", { class: "sm-close", type: "button", "aria-label": "Close", onclick: () => details.close() }, "×")),
+                catalog[game] && el("a", { class: "wg-btn wg-btn--sm sm-play", href: catalog[game] }, "Play")),
+            el("button", { class: "tl-close", type: "button", "aria-label": "Close", onclick: () => details.close() }, "×")),
         actions,
         el("p", { class: "sm-status", role: "status", text: statusLine.textContent }),
         states,
         contents,
-        history,
+        ...(history ? [history] : []),
     );
 }
 
@@ -633,7 +633,7 @@ $("import-file").addEventListener("change", async event => {
     const list = $("import-list");
     list.replaceChildren(...[...entries].map(([game, entry]) => el("li", {},
         el("label", {},
-            el("input", { type: "checkbox", value: game, checked: true }),
+            el("input", { type: "checkbox", class: "tl-check", value: game, checked: true }),
             cover(game, "sm-cover sm-cover--tiny"),
             el("span", {}, el("b", { text: gameLabel(game) }),
                 el("small", { text: [formatSize(engine.dataSize(entry.data)), entry.updatedAt ? `saved ${timeAgo(entry.updatedAt)}` : null, sourceText(entry.source)].filter(Boolean).join(" · ") }))))));

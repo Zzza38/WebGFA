@@ -11,6 +11,10 @@ import { cn } from '@/lib/utils';
 import type { ChatContext, ChatState } from './webgfa-chat-state';
 
 const path = '/tools/messages/';
+// Quasar's own top-bar buttons: a muted hover and its focus ring.
+const navTab = 'inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+// The same count pill as the unread badges in the chat list.
+const countPill = 'grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-[11px] font-bold leading-none tabular-nums text-primary-foreground';
 
 export function WebGfaChat({ initial, initialQuery, renderedAt }: {
   initial: ChatContext;
@@ -104,14 +108,14 @@ export function WebGfaChat({ initial, initialQuery, renderedAt }: {
   return <>
     <header className="app-topbar sticky top-0 z-30 border-b bg-background pt-[env(safe-area-inset-top)]">
       <nav aria-label="WеbGFА chat" className="mx-auto flex h-14 max-w-[1440px] items-center gap-2 px-4 sm:px-6">
-        <a href="/" aria-label="WеbGFА home" className="mr-auto rounded-md font-bold tracking-tight">WеbGFА</a>
+        <a href="/" aria-label="WеbGFА home" className="mr-auto inline-flex min-h-10 items-center rounded-lg font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">WеbGFА</a>
         <button type="button" aria-current={!viewingPeople ? 'page' : undefined} onClick={() => navigate('messages')}
-          className={cn('inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold', !viewingPeople && 'bg-primary-soft text-primary-soft-foreground')}>
-          <Icon name="message" size={16} />Messages{unread > 0 && <span aria-label={unread + ' unread chats'}>{unread}</span>}
+          className={cn(navTab, !viewingPeople && 'bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft')}>
+          <Icon name="message" size={16} />Messages{unread > 0 && <span className={countPill} aria-label={unread + ' unread chats'}>{unread > 99 ? '99+' : unread}</span>}
         </button>
         <button type="button" aria-current={viewingPeople ? 'page' : undefined} onClick={() => navigate('people')}
-          className={cn('inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold', viewingPeople && 'bg-primary-soft text-primary-soft-foreground')}>
-          <Icon name="users" size={16} />People{context.community.incomingRequests > 0 && <span aria-label={context.community.incomingRequests + ' pending requests'}>{context.community.incomingRequests}</span>}
+          className={cn(navTab, viewingPeople && 'bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft')}>
+          <Icon name="users" size={16} />People{context.community.incomingRequests > 0 && <span className={countPill} aria-label={context.community.incomingRequests + ' pending requests'}>{context.community.incomingRequests}</span>}
         </button>
       </nav>
     </header>

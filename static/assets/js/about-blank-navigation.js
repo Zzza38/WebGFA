@@ -36,7 +36,12 @@ nav.innerHTML = `
             <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>
         </button>
         <div id="states-panel" class="report-panel states-panel" role="dialog" aria-labelledby="states-heading" hidden>
-            <h2 id="states-heading">Save states</h2>
+            <div class="states-head">
+                <h2 id="states-heading">Save states</h2>
+                <button type="button" class="report-close states-close" aria-label="Close" title="Close (Esc)">
+                    <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+            </div>
             <p class="report-page states-game"></p>
             <form class="states-form">
                 <input id="state-name" type="text" maxlength="80" autocomplete="off" aria-label="Name this save state">
@@ -761,6 +766,7 @@ statesPanel.addEventListener("keydown", event => {
     if (event.key === "Escape") { event.preventDefault(); closeStates(); statesButton.focus(); }
 });
 statesPanel.querySelector(".states-all").addEventListener("click", closeStates);
+statesPanel.querySelector(".states-close").addEventListener("click", () => { closeStates(); statesButton.focus(); });
 document.addEventListener("pointerdown", event => {
     if (!statesPanel.hidden && !nav.querySelector(".states").contains(event.target)) closeStates();
 });

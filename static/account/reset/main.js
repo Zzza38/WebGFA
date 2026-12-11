@@ -5,6 +5,7 @@ const alertText = document.getElementById('alertText');
 
 document.getElementById('resetPassword').addEventListener('click', async (event) => {
     event.preventDefault();
+    alertText.classList.remove('is-ok');
 
     let requestJSON = {}
     requestJSON.username = username
@@ -26,7 +27,7 @@ document.getElementById('resetPassword').addEventListener('click', async (event)
     });
 
     if (resultFetch.ok) {
-        alertText.style.color = 'green';
+        alertText.classList.add('is-ok');
         alertText.textContent = 'Your account password has been changed!';
     } else if (resultFetch.status === 403) {
         alertText.textContent = 'You do not have the proper access to change this password. Either you aren\'t and admin, or you clicked on this link.';

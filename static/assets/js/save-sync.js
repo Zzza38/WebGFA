@@ -808,21 +808,33 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
 // ---------- Prompts ----------
 
 const css = `
-.wgs-panel{position:fixed;z-index:2147483000;right:16px;bottom:16px;width:min(420px,calc(100vw - 32px));max-height:min(78vh,640px);
+.wgs-panel{position:fixed;z-index:2147483000;right:16px;bottom:16px;box-sizing:border-box;width:min(420px,calc(100vw - 32px));max-height:min(78vh,640px);
  display:flex;flex-direction:column;gap:12px;padding:18px;border:1px solid var(--line-2,#3a3f47);border-radius:var(--radius-lg,10px);
- background:var(--bg-2,#0d0f12);color:var(--ink,#f1f4f8);box-shadow:var(--shadow,0 18px 40px -18px #000b);font:14px/1.45 system-ui,sans-serif}
-.wgs-panel h2{margin:0;font:700 18px/1.25 var(--font-display,system-ui,sans-serif)}
+ background:var(--bg-2,#0d0f12);color:var(--ink,#f1f4f8);box-shadow:var(--shadow,0 18px 40px -18px #000b);
+ font:400 14px/1.45 "Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif}
+.wgs-panel *{box-sizing:border-box}
+.wgs-panel h2{margin:0;font:700 18px/1.25 "Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif;letter-spacing:-.01em}
 .wgs-panel p{margin:0;color:var(--ink-2,#c3c8cf)}
 .wgs-list{display:grid;gap:6px;overflow:auto;min-height:0;margin:0;padding:0;list-style:none}
 .wgs-list label{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:6px;background:var(--bg-3,#16191d);cursor:pointer}
+.wgs-list input{appearance:none;-webkit-appearance:none;flex:none;display:inline-grid;place-content:center;width:18px;height:18px;margin:0;
+ border:1px solid var(--line-2,#3a3f47);border-radius:4px;background:var(--bg,#000);cursor:pointer;transition:background-color .12s,border-color .12s}
+.wgs-list input:hover{border-color:var(--accent,#007bff)}
+.wgs-list input:checked{border-color:var(--accent,#007bff);background:var(--accent,#007bff)}
+.wgs-list input:checked::after{content:"";width:9px;height:5px;border-left:2px solid var(--on-accent,#fff);border-bottom:2px solid var(--on-accent,#fff);transform:translateY(-1px) rotate(-45deg)}
+.wgs-list input:focus-visible{outline:2px solid var(--accent,#007bff);outline-offset:2px}
 .wgs-list img,.wgs-list .wgs-ph{width:36px;height:36px;flex:none;border-radius:6px;object-fit:cover;background:var(--bg-4,#22262b)}
 .wgs-list span{display:grid;min-width:0}
 .wgs-list b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
-.wgs-list small{color:var(--ink-3,#8b9199)}
+.wgs-list small{color:var(--ink-3,#8b9199);font-size:12.5px}
 .wgs-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
-.wgs-actions button{padding:8px 14px;border-radius:var(--radius,6px);border:1px solid var(--line-2,#3a3f47);background:transparent;color:inherit;font:inherit;font-weight:650;cursor:pointer}
+.wgs-actions button{min-height:34px;padding:6px 12px;border-radius:var(--radius,6px);border:1px solid var(--line-2,#3a3f47);background:transparent;color:inherit;
+ font:650 13px/1.1 "Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif;cursor:pointer;transition:background-color .15s,border-color .15s}
+.wgs-actions button:hover:not(:disabled){border-color:var(--ink-3,#8b9199);background:var(--bg-3,#16191d)}
 .wgs-actions button.wgs-main{background:var(--accent,#007bff);border-color:var(--accent,#007bff);color:var(--on-accent,#fff)}
-.wgs-actions button:disabled{opacity:.5;cursor:default}
+.wgs-actions button.wgs-main:hover:not(:disabled){background:color-mix(in oklab,var(--accent,#007bff),white 12%)}
+.wgs-actions button:focus-visible{outline:2px solid var(--accent,#007bff);outline-offset:2px}
+.wgs-actions button:disabled{opacity:.45;cursor:not-allowed}
 .wgs-section{display:grid;gap:8px;min-height:0}
 .wgs-status{font-weight:650;color:var(--ink,#fff)!important}
 `;

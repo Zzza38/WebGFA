@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
   <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="/tools/tools.css">
   <link rel="stylesheet" href="/tools/spotify/style.css">
   <title>Spotify · WebGFA</title>
   <style>
@@ -20,25 +21,6 @@
       z-index: 2147483646;
       background: #121212;
     }
-    /* Shown over Spotify when it sends you to Google's sign-in, which refuses proxies (see main.js). */
-    .spw-note {
-      position: fixed;
-      left: 50%;
-      bottom: 24px;
-      transform: translateX(-50%);
-      width: min(560px, calc(100% - 32px));
-      box-sizing: border-box;
-      z-index: 2147483647;
-      padding: 16px 18px;
-      border-radius: 12px;
-      background: #282828;
-      color: #fff;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, .5);
-      font: 15px/1.45 system-ui, sans-serif;
-    }
-    .spw-note[hidden] { display: none; }
-    .spw-note p { margin: 0 0 12px; }
-    .spw-note .sp-actions { margin: 0; }
   </style>
 </head>
 
@@ -50,6 +32,7 @@
       <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
       <nav class="wg-nav" aria-label="Site">
         <a href="/">Catalog</a>
+        <a href="/leaderboards/">Leaderboards</a>
         <a href="/settings/">Settings</a>
         <a href="/login/">Login</a>
         <a href="/account/">Account</a>
@@ -83,11 +66,11 @@
         with Widevine DRM, which Chrome, Edge and Firefox have.</p>
     </section>
 
-    <aside class="spw-note" id="google-note" role="alert" hidden>
+    <aside class="tl-note" id="google-note" role="alert" hidden>
       <p><strong>Google won't sign you in here.</strong> Google blocks sign-in through proxies like this one. Your
         Spotify account still works: go back, type the Gmail address you use with Google into the Email box, and
         Spotify emails you a 6-digit code.</p>
-      <div class="sp-actions">
+      <div class="tl-note__actions">
         <button class="wg-btn" id="google-note-back" type="button">Back to Spotify login</button>
         <button class="wg-btn wg-btn--ghost" id="google-note-dismiss" type="button">Dismiss</button>
       </div>

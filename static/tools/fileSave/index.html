@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
   <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="/tools/tools.css">
   <link rel="stylesheet" href="./style.css">
   <title>Save Data Manager · WebGFA</title>
 </head>
@@ -18,6 +19,7 @@
       <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
       <nav class="wg-nav" aria-label="Site">
         <a href="/">Catalog</a>
+        <a href="/leaderboards/">Leaderboards</a>
         <a href="/settings/">Settings</a>
         <a href="/login/">Login</a>
         <a href="/account/">Account</a>
@@ -58,7 +60,7 @@
         </select>
       </div>
       <div class="sm-bulk">
-        <label class="sm-check"><input type="checkbox" id="select-all"> <span id="select-label">Select all</span></label>
+        <label class="sm-check"><input type="checkbox" class="tl-check" id="select-all"> <span id="select-label">Select all</span></label>
         <div class="sm-bulk__actions" id="bulk-actions">
           <button class="wg-btn wg-btn--sm" data-bulk="upload" type="button">Upload to account</button>
           <button class="wg-btn wg-btn--sm wg-btn--ghost" data-bulk="download" type="button">Download to this device</button>
@@ -76,9 +78,9 @@
     <section class="sm-grid" id="games" aria-label="Your games" aria-busy="true"></section>
     <p class="sm-empty" id="empty" hidden></p>
 
-    <dialog id="details" class="wg-panel sm-dialog sm-details" aria-labelledby="details-title"></dialog>
+    <dialog id="details" class="wg-panel tl-dialog sm-details" aria-labelledby="details-title"></dialog>
 
-    <dialog id="confirm" class="wg-panel sm-dialog sm-confirm" aria-labelledby="confirm-title">
+    <dialog id="confirm" class="wg-panel tl-dialog sm-confirm" aria-labelledby="confirm-title">
       <form method="dialog">
         <h2 id="confirm-title"></h2>
         <p id="confirm-detail"></p>
@@ -86,19 +88,19 @@
           <label for="confirm-input" id="confirm-input-label">Name</label>
           <input id="confirm-input" maxlength="80" autocomplete="off">
         </div>
-        <div class="sm-dialog__actions">
+        <div class="tl-dialog__actions">
           <button class="wg-btn wg-btn--ghost" value="cancel" formnovalidate>Cancel</button>
           <button class="wg-btn" id="confirm-action" value="confirm">Continue</button>
         </div>
       </form>
     </dialog>
 
-    <dialog id="import" class="wg-panel sm-dialog" aria-labelledby="import-title">
+    <dialog id="import" class="wg-panel tl-dialog" aria-labelledby="import-title">
       <form method="dialog">
         <h2 id="import-title">Load saves from this file?</h2>
         <p class="sm-muted" id="import-detail"></p>
         <ul class="sm-picklist" id="import-list"></ul>
-        <div class="sm-dialog__actions">
+        <div class="tl-dialog__actions">
           <button class="wg-btn wg-btn--ghost" value="cancel">Cancel</button>
           <button class="wg-btn" value="confirm">Load checked games</button>
         </div>

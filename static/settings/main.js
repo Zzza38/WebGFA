@@ -27,7 +27,7 @@ function handleCustomization() {
 
     if (isCusMenuOpen) {
         menu.style.display = ''; // Show menu
-        button.innerText = 'Close Customization Menu';
+        button.innerText = 'Close customization menu';
         document.getElementById('cus-resetDefault').addEventListener('click', resetToDefaultColors);
 
         // Set the initial color of each picker from localStorage
@@ -37,7 +37,7 @@ function handleCustomization() {
         });
     } else {
         menu.style.display = 'none'; // Hide menu
-        button.innerText = 'Open Customization Menu';
+        button.innerText = 'Open customization menu';
     }
 }
 function resetToDefaultColors() {
@@ -264,15 +264,15 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    const customSelectTrigger = document.querySelector('.custom-select-trigger');
-    const customOptions = document.querySelector('.custom-options');
+    const customSelectTrigger = document.querySelector('.cloak-select .wg-select__trigger');
+    const customOptions = document.querySelector('#cloak-options');
     const customSelect = customSelectTrigger.parentElement;
     const cloakValue = document.getElementById('cloak-value');
     const cloakIcon = customSelectTrigger.querySelector('.cloak-icon');
     const cloakStatus = document.getElementById('cloak-status');
     const options = Object.keys(cloakPresets).map((key) => {
         const option = document.createElement('div');
-        option.classList.add('custom-option');
+        option.classList.add('wg-select__option');
         option.setAttribute('role', 'option');
         option.setAttribute('aria-selected', 'false');
         option.tabIndex = -1;
@@ -304,14 +304,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function openCloaks(fallback) {
-        customSelect.classList.add('open');
+        customSelect.classList.add('is-open');
         customSelectTrigger.setAttribute('aria-expanded', 'true');
         const selected = customOptions.querySelector('[aria-selected="true"]');
         (selected ?? fallback).focus();
     }
 
     function closeCloaks(returnFocus = false) {
-        customSelect.classList.remove('open');
+        customSelect.classList.remove('is-open');
         customSelectTrigger.setAttribute('aria-expanded', 'false');
         if (returnFocus) customSelectTrigger.focus();
     }
@@ -332,7 +332,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     customSelectTrigger.addEventListener('click', () => {
-        if (customSelect.classList.contains('open')) {
+        if (customSelect.classList.contains('is-open')) {
             closeCloaks(true);
         } else {
             openCloaks(options[0]);
@@ -385,7 +385,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     customOptions.addEventListener('click', (e) => {
-        const option = e.target.closest('.custom-option');
+        const option = e.target.closest('.wg-select__option');
         if (option) saveCloak(option.dataset.value);
     });
 });

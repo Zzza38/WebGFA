@@ -90,14 +90,6 @@
     cursor: pointer;
 }
 
-.sm-check input,
-.sm-card__check,
-.sm-picklist input {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--accent);
-}
-
 .sm-bulk__actions {
     display: none;
     flex-wrap: wrap;
@@ -116,8 +108,7 @@
     min-height: 1.5em;
     margin: 8px 0;
     font-size: 14px;
-    font-weight: 600;
-    color: var(--ink);
+    color: var(--ink-2);
 }
 
 .sm-status:empty {
@@ -260,45 +251,6 @@
     color: var(--ink-2);
 }
 
-/* Dialogs */
-.sm-dialog {
-    width: min(560px, calc(100vw - 24px));
-    max-height: calc(100dvh - 24px);
-    padding: 20px;
-    color: var(--ink);
-    box-shadow: var(--shadow);
-    overflow: auto;
-}
-
-.sm-dialog::backdrop {
-    background: rgb(0 0 0 / .72);
-}
-
-.sm-dialog > form {
-    display: grid;
-    gap: 12px;
-}
-
-.sm-dialog h2 {
-    margin: 0;
-    font-size: 21px;
-    line-height: 1.25;
-}
-
-.sm-confirm form > p {
-    font-size: 14px;
-    line-height: 1.55;
-    color: var(--ink-2);
-}
-
-.sm-dialog__actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: end;
-    gap: 8px;
-    margin-top: 4px;
-}
-
 .sm-details {
     width: min(720px, calc(100vw - 24px));
     display: none;
@@ -350,21 +302,7 @@
 
 .sm-play {
     justify-self: start;
-    font-size: 14px;
-    font-weight: 650;
-    color: var(--accent-2);
-}
-
-.sm-close {
-    width: 36px;
-    height: 36px;
-    border: 1px solid var(--line-2);
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--ink);
-    font-size: 22px;
-    line-height: 1;
-    cursor: pointer;
+    margin-top: 2px;
 }
 
 .sm-actions {
@@ -507,10 +445,6 @@
 
     .sm-details__head h2 {
         font-size: 18px;
-    }
-
-    .sm-dialog {
-        padding: 16px;
     }
 }
 

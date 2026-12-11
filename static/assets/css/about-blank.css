@@ -13,6 +13,8 @@
     --ink-2: #aeb6c2;
     --ink-3: #7a8494;
     --accent: #007bff;
+    --ok: #a6e36f;
+    --danger: #ff4d5e;
 }
 
 body {
@@ -180,9 +182,6 @@ body {
     background: var(--hover);
 }
 
-.search-panel li[aria-selected="true"] {
-    box-shadow: inset 2px 0 0 var(--accent);
-}
 
 .search-panel small,
 .search-status {
@@ -266,11 +265,11 @@ iframe {
 }
 
 .report-status.is-done {
-    color: #4ade80;
+    color: var(--ok);
 }
 
 .report-status.is-error {
-    color: #f87171;
+    color: var(--danger);
 }
 
 /* Report a problem: header, reason cards, note and footer. */
@@ -360,7 +359,7 @@ iframe {
     text-overflow: ellipsis;
 }
 
-.toolbar .report-dialog .report-close {
+.toolbar .report-close {
     flex: none;
     width: 32px;
     height: 32px;
@@ -369,7 +368,7 @@ iframe {
     color: var(--ink-3);
 }
 
-.toolbar .report-dialog .report-close .toolbar-icon {
+.toolbar .report-close .toolbar-icon {
     width: 16px;
     height: 16px;
 }
@@ -552,15 +551,15 @@ iframe {
 }
 
 .report-dialog .report-status.is-done {
-    border-color: color-mix(in oklab, #4ade80, transparent 60%);
-    background: color-mix(in oklab, #4ade80, var(--raised) 88%);
-    color: #86efac;
+    border-color: color-mix(in oklab, var(--ok), transparent 60%);
+    background: color-mix(in oklab, var(--ok), var(--raised) 88%);
+    color: color-mix(in oklab, var(--ok), var(--ink) 35%);
 }
 
 .report-dialog .report-status.is-error {
-    border-color: color-mix(in oklab, #f87171, transparent 55%);
-    background: color-mix(in oklab, #f87171, var(--raised) 88%);
-    color: #fca5a5;
+    border-color: color-mix(in oklab, var(--danger), transparent 55%);
+    background: color-mix(in oklab, var(--danger), var(--raised) 88%);
+    color: color-mix(in oklab, var(--danger), var(--ink) 45%);
 }
 
 .report-dialog .report-actions {
@@ -574,9 +573,9 @@ iframe {
 
 .toolbar .report-dialog .report-actions button {
     width: auto;
-    height: 38px;
-    min-height: 38px;
-    padding: 0 16px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 14px;
     border: 1px solid var(--line-2);
     border-radius: 6px;
     color: var(--ink);
@@ -584,8 +583,10 @@ iframe {
     font-weight: 650;
 }
 
-.toolbar .report-dialog .report-actions .report-cancel:hover:not(:disabled) {
+.toolbar .report-dialog .report-actions .report-cancel:hover:not(:disabled),
+.toolbar .states-panel .states-delete:not(.is-danger):hover:not(:disabled) {
     border-color: color-mix(in oklab, var(--line-2), var(--ink) 18%);
+    background: var(--hover);
 }
 
 .toolbar .report-dialog .report-actions .report-send {
@@ -644,6 +645,22 @@ iframe {
 
 .states-panel {
     width: min(22rem, calc(100vw - 20px));
+    padding: 18px;
+    border-radius: 10px;
+    box-shadow: 0 24px 60px -16px #000d;
+}
+
+/* Same title row as Report a problem: heading on the left, close on the right. */
+.states-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.states-panel h2 {
+    font: 700 17px/1.2 "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+    letter-spacing: -.01em;
 }
 
 .states-form {
@@ -657,8 +674,8 @@ iframe {
 
 .toolbar .states-form input {
     flex: 1;
-    min-height: 34px;
-    height: 34px;
+    min-height: 36px;
+    height: 36px;
     padding: 0 10px;
     background: var(--bg);
     font-size: 13px;
@@ -667,11 +684,12 @@ iframe {
 .toolbar .states-panel .states-actions button,
 .toolbar .states-form .states-save {
     width: auto;
-    height: 34px;
-    min-height: 34px;
-    padding: 0 12px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 14px;
     border: 1px solid var(--line-2);
-    font-size: 13px;
+    font-size: 13.5px;
+    font-weight: 650;
     color: var(--ink);
 }
 
@@ -689,18 +707,25 @@ iframe {
 }
 
 .toolbar .states-panel .is-danger {
-    border-color: #f87171;
-    background: #f87171;
+    border-color: var(--danger);
+    background: var(--danger);
     color: #1a0306;
 }
 
 .toolbar .states-panel .is-danger:hover:not(:disabled) {
-    background: color-mix(in oklab, #f87171, #fff 12%);
+    background: color-mix(in oklab, var(--danger), #fff 12%);
     color: #1a0306;
 }
 
 .toolbar .states-panel button:disabled {
-    opacity: .5;
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+.toolbar .states-panel .states-actions button:focus-visible,
+.toolbar .states-form .states-save:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 .states-list {

@@ -253,9 +253,11 @@ function showStats(game) {
         ["All time plays", game.allTime || 0], ["Total playtime", window.WebGFA.formatPlaytime(game.playtimeMs)]];
     gameStats.replaceChildren(...rows.map(([label, value]) => {
         const row = document.createElement('div');
+        const name = document.createElement('span');
+        name.textContent = label;
         const strong = document.createElement('strong');
-        strong.textContent = value;
-        row.append(`${label}: `, strong);
+        strong.textContent = typeof value === 'number' ? value.toLocaleString() : value;
+        row.append(name, strong);
         return row;
     }));
     gameStats.style.display = "block";
@@ -444,11 +446,15 @@ function reloadCustomization() {
 
 
 
+// Follows the pointer, and flips to the other side of it near the right or bottom edge so it stays on screen.
 document.addEventListener("mousemove", (event) => {
-    if (gameStats.style.display === "block") {
-        gameStats.style.left = `${event.pageX + 14}px`;
-        gameStats.style.top = `${event.pageY + 14}px`;
-    }
+    if (gameStats.style.display !== "block") return;
+    const gap = 14;
+    const { offsetWidth: width, offsetHeight: height } = gameStats;
+    const left = event.clientX + gap + width > innerWidth - 8 ? event.clientX - gap - width : event.clientX + gap;
+    const top = event.clientY + gap + height > innerHeight - 8 ? event.clientY - gap - height : event.clientY + gap;
+    gameStats.style.left = `${Math.max(8, left) + scrollX}px`;
+    gameStats.style.top = `${Math.max(8, top) + scrollY}px`;
 });
 
 // Run all the necessary functions to initialize

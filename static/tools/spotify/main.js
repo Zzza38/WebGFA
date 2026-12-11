@@ -455,10 +455,21 @@ async function saveCollection(collection) {
     renderLibrary();
 }
 
+// The same confirmation dialog as the Save Data Manager's, instead of the browser's confirm().
+function ask(title, detail, action) {
+    const dialog = $("confirm");
+    $("confirm-title").textContent = title;
+    $("confirm-detail").textContent = detail;
+    $("confirm-action").textContent = action;
+    dialog.returnValue = "";
+    dialog.showModal();
+    return new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true }));
+}
+
 async function removeCollection(collection) {
     const key = collectionKey(collection);
     if (offlineJob?.key === key) offlineJob.stop = true;
-    if (!confirm(`Remove "${collection.name}" and its songs from this device?`)) return;
+    if (!await ask(`Remove "${collection.name}"?`, "Its songs will be deleted from this device, except ones another saved playlist still uses.", "Remove download")) return;
     const art = library.collections[key]?.art;
     delete library.collections[key];
     // Songs that another saved playlist still needs stay put.
@@ -741,7 +752,7 @@ $("collection-save").addEventListener("click", () => shownCollection && saveColl
 $("collection-remove").addEventListener("click", () => shownCollection && removeCollection(shownCollection));
 
 $("clear").addEventListener("click", async () => {
-    if (!confirm("Remove every saved song and playlist from this device?")) return;
+    if (!await ask("Remove every saved song?", "Every song and playlist will be deleted from this device. They'll download again the next time you play them.", "Remove all")) return;
     if (offlineJob) offlineJob.stop = true;
     await caches.delete(CACHE_NAME);
     library = { tracks: {}, collections: {} };

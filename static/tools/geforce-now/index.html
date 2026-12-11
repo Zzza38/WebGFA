@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
   <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="/tools/tools.css">
   <title>GeForce NOW · WebGFA</title>
   <style>
     .gfn-gate { display: grid; justify-items: start; gap: 10px; }
@@ -24,24 +25,6 @@
       z-index: 2147483646;
       background: #000;
     }
-    /* Shown over GeForce NOW on a sign-in page that refuses proxies (see main.js). */
-    .gfn-note {
-      position: fixed;
-      left: 50%;
-      bottom: 24px;
-      transform: translateX(-50%);
-      width: min(560px, calc(100% - 32px));
-      box-sizing: border-box;
-      z-index: 2147483647;
-      padding: 16px 18px;
-      border-radius: 12px;
-      background: #252525;
-      color: #fff;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, .5);
-      font: 15px/1.45 system-ui, sans-serif;
-    }
-    .gfn-note[hidden] { display: none; }
-    .gfn-note p { margin: 0 0 12px; }
   </style>
 </head>
 
@@ -53,6 +36,7 @@
       <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
       <nav class="wg-nav" aria-label="Site">
         <a href="/">Catalog</a>
+        <a href="/leaderboards/">Leaderboards</a>
         <a href="/settings/">Settings</a>
         <a href="/login/">Login</a>
         <a href="/account/">Account</a>
@@ -87,21 +71,21 @@
         and time limits.</p>
     </section>
 
-    <aside class="gfn-note" id="google-note" role="alert" hidden>
+    <aside class="tl-note" id="google-note" role="alert" hidden>
       <p><strong>Google sign-in doesn't work here.</strong> Google blocks sign-in through proxies like this one. Log
         in to NVIDIA with your email, Apple or Microsoft instead. If you've never set an NVIDIA password, reset it
         from NVIDIA's login page to make one.</p>
-      <div class="gfn-actions">
+      <div class="tl-note__actions">
         <button class="wg-btn" id="google-note-back" type="button">Back to GeForce NOW</button>
         <button class="wg-btn wg-btn--ghost" id="google-note-dismiss" type="button">Dismiss</button>
       </div>
     </aside>
 
-    <aside class="gfn-note" id="other-note" role="alert" hidden>
+    <aside class="tl-note" id="other-note" role="alert" hidden>
       <p><strong>This sign-in doesn't work here.</strong> Discord and Facebook sign-in can't load through WebGFA.
         Log in to NVIDIA with your email, Apple or Microsoft instead. If you've never set an NVIDIA password, reset it
         from NVIDIA's login page to make one.</p>
-      <div class="gfn-actions">
+      <div class="tl-note__actions">
         <button class="wg-btn" id="other-note-back" type="button">Back to GeForce NOW</button>
         <button class="wg-btn wg-btn--ghost" id="other-note-dismiss" type="button">Dismiss</button>
       </div>

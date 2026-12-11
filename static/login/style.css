@@ -1,11 +1,5 @@
 /* Login. Shared tokens and components: /assets/css/webgfa.css */
 
-.login-submit {
-    width: 100%;
-    min-height: 46px;
-    font-size: 15px;
-}
-
 .login-notes {
     display: flex;
     flex-direction: column;

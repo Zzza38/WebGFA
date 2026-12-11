@@ -571,7 +571,6 @@
     gap: 12px;
     padding: 12px 8px 12px 14px;
     border: 1px solid var(--wgf-line-2);
-    border-left: 3px solid var(--wgf-accent);
     border-radius: 10px;
     background: var(--wgf-bg-2);
     color: var(--wgf-ink);

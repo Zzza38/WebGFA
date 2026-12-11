@@ -41,7 +41,13 @@
         });
     }
 
-    if (document.querySelector("main.home")) openDialog();
+    // Other first-party scripts (the leaderboard pages) open this same popup. ?signup=1 opens it on load,
+    // which is where the "get on the leaderboard" prompt in games sends guests.
+    window.WebGFA = Object.assign(window.WebGFA || {}, { openSignup: openDialog });
+    document.dispatchEvent(new Event("webgfa:signup-ready"));
+    let askedFor = false;
+    try { askedFor = new URLSearchParams(location.search).get("signup") === "1"; } catch { /* no query */ }
+    if (document.querySelector("main.home") || askedFor) openDialog();
 
     function openDialog() {
         if (dialog.open) return;
@@ -55,7 +61,7 @@ function buildDialog(emailReady) {
     dialog.className = "signup-modal";
     dialog.setAttribute("aria-labelledby", "signup-modal-title");
     dialog.innerHTML = `
-        <button class="signup-modal__close" type="button" aria-label="Close" title="Close">×</button>
+        <button class="wg-close signup-modal__close" type="button" aria-label="Close" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         <section data-step="form">
             <h2 id="signup-modal-title">Don't lose your progress</h2>
             <p class="signup-modal__lede">You're playing as a guest, so your saves only live in this browser.
@@ -80,10 +86,10 @@ function buildDialog(emailReady) {
                     </div>
                 </div>
                 <p class="signup-modal__error" role="alert"></p>
-                <button class="wg-btn signup-modal__primary" type="submit">Create free account</button>
+                <button class="wg-btn wg-btn--block" type="submit">Create free account</button>
             </form>` : `
             <div class="signup-modal__actions">
-                <a class="wg-btn signup-modal__primary" href="/account/" data-autofocus>Make a free account</a>
+                <a class="wg-btn wg-btn--block" href="/account/" data-autofocus>Make a free account</a>
             </div>`}
             <p class="signup-modal__footer">Already have an account? <a href="/login/">Log in</a>
                 <span aria-hidden="true">·</span> <button class="signup-modal__later" type="button">Maybe later</button></p>
@@ -103,7 +109,7 @@ function buildDialog(emailReady) {
                         maxlength="6" pattern="[0-9]{6}" required data-autofocus>
                 </div>
                 <p class="signup-modal__error" role="alert"></p>
-                <button class="wg-btn signup-modal__primary" type="submit">Verify and finish</button>
+                <button class="wg-btn wg-btn--block" type="submit">Verify and finish</button>
             </form>
             <p class="signup-modal__footer">
                 <button class="signup-modal__resend" type="button">Send a new code</button>

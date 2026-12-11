@@ -6,6 +6,7 @@ document.getElementById('username').value = username;
 
 document.getElementById('createAccount').addEventListener('click', async (event) => {
     event.preventDefault();
+    alertText.classList.remove('is-ok');
     
     let requestJSON = {}
     let newUsername = document.getElementById('username').value;
@@ -29,7 +30,7 @@ document.getElementById('createAccount').addEventListener('click', async (event)
     });
 
     if (resultFetch.ok) {
-        alertText.style.color = 'green';
+        alertText.classList.add('is-ok');
         alertText.textContent = 'Your account has been created!';
     } else if (resultFetch.status === 409) {
         alertText.textContent = 'The specified username exists. Please choose another one.';
