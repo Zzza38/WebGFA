@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.0.98",
+    "date": "2026-12-11",
+    "notes": [
+      "Ctrl + Shift + Alt + D works on every page, including the school launcher: it copies a full debug report, downloads it, shows it on screen and sends it to WebGFA with a short ID. Reports never include passwords, cookies or saved data."
+    ]
+  },
+  {
     "version": "2.0.97",
     "date": "2026-12-11",
     "notes": [

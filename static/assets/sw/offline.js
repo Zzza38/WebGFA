@@ -11,7 +11,8 @@
   const rootFiles = new Set(["/main.js", "/home-feed.js", "/style.css", "/favicon.ico", "/changeLog/releases.json"]);
   const shell = [
     ...rootFiles, "/assets/json/public-catalog.json", "/assets/css/webgfa.css", "/assets/css/about-blank.css",
-    "/assets/js/site.js", "/assets/js/panic-key.js", "/assets/js/about-blank-navigation.js", "/assets/js/offline-catalog.js",
+    "/assets/js/site.js", "/assets/js/panic-key.js", "/assets/js/frame-debug.js", "/assets/js/app-logins.js",
+    "/assets/js/about-blank-navigation.js", "/assets/js/offline-catalog.js",
     "/assets/js/announcements.js", "/assets/js/friends.js",
     "/assets/js/save-sync.js", "/assets/js/save-engine.js", "/assets/js/save-units.js", "/assets/js/game-idb.js",
     "/assets/js/taste-visit.js", "/assets/media/images/webgfa-logo.png",
@@ -673,6 +674,16 @@
       if (!client?.url || !client.id) return;
       const url = new URL(client.url);
       if (url.origin !== origin && url.href !== "about:blank") return;
+      if (event.data?.type === "webgfa-offline-debug" && event.ports[0]) {
+        if (/^\/(?:scramjet\/go\/|games\/krillion\/play(?:\/|$))/.test(url.pathname)) return;
+        const port = event.ports[0];
+        event.waitUntil(openIndex().then(state => {
+          // The index already knows byte counts, so a debug report doesn't have to open every cached response.
+          const games = [...state.games].sort(([, a], [, b]) => b - a).slice(0, 150);
+          port.postMessage({ entries: state.entries.size, bytes: state.total, gameCount: state.games.size, games });
+        }).catch(() => port.postMessage(null)));
+        return;
+      }
       if (event.data?.type === "webgfa-p2p-ready") {
         readyClients.add(client.id);
         event.waitUntil(serialize(async () => {

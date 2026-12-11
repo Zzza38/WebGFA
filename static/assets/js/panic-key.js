@@ -5,6 +5,44 @@
     const WebGFA = (window.WebGFA = window.WebGFA ?? {});
     if (WebGFA.panic) return;
 
+    const script = document.currentScript;
+    const debugModule = new URL(script?.dataset.debug || "/assets/js/frame-debug.js", script?.src || location.href).href;
+    const events = [];
+    const errorTypes = new Set(["Error", "TypeError", "SyntaxError", "ReferenceError", "RangeError", "URIError",
+        "AbortError", "NotAllowedError", "SecurityError", "NetworkError", "QuotaExceededError", "InvalidStateError"]);
+    const errorType = error => {
+        try { return errorTypes.has(error?.name) ? error.name : typeof error; }
+        catch { return "unknown"; }
+    };
+    function record(kind, fields = {}) {
+        events.push({ time: Date.now(), kind, ...fields });
+        if (events.length > 60) events.shift();
+    }
+    WebGFA.debug = {
+        events,
+        load: () => import(debugModule),
+        show: () => import(debugModule).then(debug => debug.showDebug()),
+        handleHotkey: onDebugKeyDown,
+    };
+    // Console arguments and exception messages can contain credentials or player data.
+    // Keep the event, error type and source coordinates without recording those strings.
+    for (const method of ["error", "warn"]) {
+        const original = console[method];
+        console[method] = function (...args) {
+            record("console." + method, { types: args.slice(0, 5).map(errorType) });
+            return Reflect.apply(original, this, args);
+        };
+    }
+    window.addEventListener("error", event => {
+        if (event.target === window) {
+            record("error", { source: event.filename, line: event.lineno, column: event.colno, types: [errorType(event.error)] });
+        } else {
+            const target = event.target;
+            record("resource failed", { tag: target?.localName, source: target?.currentSrc || target?.src || target?.href });
+        }
+    }, true);
+    window.addEventListener("unhandledrejection", event => record("unhandled rejection", { types: [errorType(event.reason)] }));
+
     // Every game loads this script. The bucket already has a root worker, and
     // the popup's about:blank document inherits the worker from its opener.
     if (navigator.serviceWorker && /^https?:$/.test(location.protocol) && !location.pathname.startsWith("/scramjet/")) {
@@ -19,9 +57,6 @@
     }
 
     const defaultUrl = "https://classroom.google.com";
-    // Ctrl + Alt + Shift + D copies a layout debug report and shows it (see frame-debug.js). It lives here
-    // because this is the one script on every page, so it works with or without the toolbar.
-    const debugModule = new URL("/assets/js/frame-debug.js", document.currentScript?.src || location.href).href;
     const modifierCodes = /^(?:Control|Shift|Alt|Meta|OS)(?:Left|Right)?$/;
 
     function read() {
@@ -68,14 +103,36 @@
         }
     }
 
-    function onKeyDown(event) {
-        if (event.code === "KeyD" && event.ctrlKey && event.altKey && event.shiftKey && !event.metaKey && !event.__webgfaDebug) {
-            event.__webgfaDebug = true;
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            import(debugModule).then(debug => debug.showDebug()).catch(error => alert(`Couldn't load debug info: ${error.message}`));
-            return;
+    function onDebugKeyDown(event) {
+        if (event.key === "Escape" && event.isTrusted) {
+            // A game or app iframe can keep keyboard focus even with the parent dialog open.
+            for (let win = window; ; win = win.parent) {
+                try {
+                    const dialog = win.document.getElementById("webgfa-debug-overlay");
+                    if (dialog?.open) {
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        dialog.close();
+                        return true;
+                    }
+                    if (win === win.parent) break;
+                } catch { break; }
+            }
         }
+        if (event.code === "KeyD" && event.ctrlKey && event.altKey && event.shiftKey && !event.metaKey && !event.__webgfaDebug) {
+            if (event.isTrusted && !event.repeat) {
+                event.__webgfaDebug = true;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                WebGFA.debug.show().catch(() => alert("Couldn't load debug info."));
+            }
+            return true;
+        }
+        return false;
+    }
+
+    function onKeyDown(event) {
+        if (onDebugKeyDown(event)) return;
         if (event.__webgfaPanic || WebGFA.panic.capturing) return;
         if (modifierCodes.test(event.code)) return;
         const settings = read();

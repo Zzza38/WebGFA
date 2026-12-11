@@ -129,7 +129,21 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
     }
 
     let starting = null;
+    let registration;
+    let stage = "waiting for sign-in";
+    const errors = [];
+    function debugError(message) {
+        errors.push({ time: Date.now(), message });
+        if (errors.length > 8) errors.shift();
+    }
+    (window.WebGFA ??= {}).scramjetDebugStatus = () => ({
+        stage, transport: "bare-mux / libcurl / Wisp",
+        worker: registration?.active ?? registration?.waiting ?? registration?.installing,
+        errors: errors.slice(),
+    });
+
     async function start() {
+        stage = "initializing";
         status(`Starting ${name}…`);
         // init() creates Scramjet's IndexedDB tables. It has to run before the service worker starts, because
         // the worker opens the same database without creating them.
@@ -145,18 +159,21 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         const onLauncher = site !== location.origin;
         // On the launcher, the bucket's own sw.js loads Scramjet's worker from the site (see s3/sw.js).
         const script = onLauncher ? "/sw.js?" + new URLSearchParams({ scramjet: "1", site }) : "/scramjet/sw.js";
-        const registration = await navigator.serviceWorker.register(script, { scope: "/scramjet/" });
+        stage = "starting service worker";
+        registration = await navigator.serviceWorker.register(script, { scope: "/scramjet/" });
         await waitForActive(registration);
         // Before the first proxied page, so it already sends this account's cookies.
         await sync?.restore(registration).catch(error => console.warn(`[${frameId}] Couldn't load the synced sign-in`, error));
 
         const wisp = site.replace(/^http/, "ws") + "/wisp/";
+        stage = "setting transport";
         const connection = new BareMux.BareMuxConnection(LIB + "/baremux/worker.js");
         await connection.setTransport(LIB + "/libcurl/index.mjs", [{ websocket: wisp }]);
 
         // One real request before showing the website. libcurl's wasm takes a moment to load and its first request
         // can fail while it does; this also catches a refused relay (signed out, too many tabs) with a clear error.
         status(`Connecting to ${name}…`);
+        stage = "checking relay";
         const client = new BareMux.BareClient();
         for (let attempt = 1; ; attempt++) {
             try {
@@ -175,6 +192,20 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         frame.frame.title = name;
         frame.frame.allow = frameAllow;
         frame.frame.allowFullscreen = true;
+        // Catch the key at the window before the app's document handlers can consume it.
+        const debugKey = window.WebGFA?.debug?.handleHotkey;
+        const watchDebugKeys = target => {
+            try {
+                EventTarget.prototype.addEventListener.call(target, "keydown", debugKey, true);
+            } catch { /* The app can navigate to a frame on another origin. */ }
+        };
+        if (debugKey) {
+            frame.addEventListener("contextInit", event => {
+                watchDebugKeys(frame.frame.contentWindow);
+                watchDebugKeys(event.window);
+            });
+            frame.frame.addEventListener("load", () => watchDebugKeys(frame.frame.contentWindow));
+        }
         // Remember the page in this page's address, so a reload comes back to it. On a sign-in page that refuses
         // proxies (Google's: "This browser or app may not be secure"), explain the way around it.
         frame.addEventListener("urlchange", event => {
@@ -205,11 +236,14 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         document.body.appendChild(frame.frame);
         document.body.classList.add("scramjet-open");
         frame.go(target());
+        stage = "open";
         sync?.startPushing();
     }
 
     function open() {
         starting ??= syncReady.then(start).catch(error => {
+            debugError(stage + " failed");
+            stage = "failed";
             starting = null;
             console.error(`[${frameId}]`, error);
             status(`${name} didn't start: ` + (error?.message || error), "error");
@@ -232,17 +266,20 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         }
 
         $("start").hidden = false;
+        stage = "ready";
         $("open").addEventListener("click", open);
         $("new-tab").addEventListener("click", () => {
             // about:blank has no origin of its own in location, but its base URL is still this site.
             window.open(new URL(path + location.search, document.baseURI).href, "_blank", "noopener");
         });
         if (!canRunHere()) {
+            stage = "service workers unavailable here";
             $("open").hidden = true;
             $("new-tab").hidden = false;
             status(`${name} can't run in this tab. Open it in a new tab instead.`);
             return;
         }
+        stage = "preparing app sign-in sync";
         syncReady = prepareSync(user);
         await syncReady;
         open();

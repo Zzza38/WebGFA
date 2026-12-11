@@ -27,10 +27,13 @@
 
     // A CryptoKey stored in IndexedDB stays non-extractable: this origin can encrypt and decrypt with it, but no
     // script can read its bytes back out.
-    function keyStore(mode, run) {
+    function keyStore(mode, run, create = true) {
         return new Promise((resolve, reject) => {
             const open = indexedDB.open(KEY_DB, 1);
-            open.onupgradeneeded = () => open.result.createObjectStore(KEY_STORE);
+            open.onupgradeneeded = () => {
+                if (create) open.result.createObjectStore(KEY_STORE);
+                else open.transaction.abort();
+            };
             open.onerror = () => reject(open.error);
             open.onsuccess = () => {
                 const db = open.result;
@@ -529,5 +532,17 @@
         return { prepare, restore, startPushing, push };
     }
 
-    self.WebGFAAppLogins = { remember, saveKey, getKey, forget, passwordChanged, deriveKey, encrypt, decrypt, appSync };
+    async function debugStatus(username) {
+        if (!username || username === "guest") return { keyPresent: false, lastSyncByApp: {} };
+        // Count the key's record without reading the CryptoKey. Only export sync timestamps from metadata.
+        const keyPresent = Boolean(await keyStore("readonly", store => store.count(userId(username)), false).catch(() => 0));
+        const lastSyncByApp = {};
+        for (const app of ["spotify-web", "tiktok", "netflix", "disney-plus", "prime-video", "geforce-now", "xbox"]) {
+            const time = readJson(metaKey(username, app))?.syncedAt;
+            lastSyncByApp[app] = Number.isFinite(time) ? time : null;
+        }
+        return { keyPresent, lastSyncByApp };
+    }
+
+    self.WebGFAAppLogins = { remember, saveKey, getKey, forget, passwordChanged, deriveKey, encrypt, decrypt, appSync, debugStatus };
 })();

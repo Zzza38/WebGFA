@@ -31,6 +31,7 @@
             <button class="tab-btn" data-tab="analytics">Player counts</button>
             <button class="tab-btn" data-tab="selfplay">Self-play</button>
             <button class="tab-btn" data-tab="reports">Reports <span id="reports-count" class="tab-count" hidden></span></button>
+            <button class="tab-btn" data-tab="debug-reports">Debug reports</button>
             <button class="tab-btn" data-tab="leaderboards">Leaderboards <span id="leaderboards-count" class="tab-count" hidden></span></button>
             <button class="tab-btn" data-tab="announcements">Announcements <span id="announcements-count" class="tab-count" hidden></span></button>
             <button class="tab-btn" data-tab="messages">Messages</button>
@@ -91,6 +92,19 @@
                     </div>
                 </div>
                 <div id="reports-body"><p class="in-empty">Loading…</p></div>
+            </section>
+
+            <section id="debug-reports-tab" class="tab-panel" aria-labelledby="debug-reports-heading">
+                <div class="panel-header">
+                    <h2 id="debug-reports-heading">Debug reports</h2>
+                    <button type="button" id="debug-reports-refresh" class="small-btn">Refresh</button>
+                </div>
+                <div class="users-table-container">
+                    <table>
+                        <thead><tr><th>Report ID</th><th>Time</th><th>User</th><th>Actions</th></tr></thead>
+                        <tbody id="debug-reports-body"><tr><td colspan="4" class="in-empty">Loading…</td></tr></tbody>
+                    </table>
+                </div>
             </section>
 
             <!-- Leaderboards Tab -->
@@ -326,6 +340,17 @@
         </div>
     </div>
 
+    <div id="debug-report-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="debug-report-title">
+        <div class="modal-content">
+            <h2 id="debug-report-title">Debug report</h2>
+            <p id="debug-report-status" class="in-empty" role="status"></p>
+            <textarea id="debug-report-text" aria-label="Debug report text" readonly hidden></textarea>
+            <div class="modal-actions">
+                <button type="button" class="cancel-btn modal-close">Close</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Confirmations and notices (main.js adminDialog), instead of the browser's alert() and confirm(). -->
     <div id="admin-dialog" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="admin-dialog-title" aria-describedby="admin-dialog-message">
         <div class="modal-content">
@@ -343,6 +368,7 @@
     <script type="module" src="./selfplay.js"></script>
     <script type="module" src="./insights.js"></script>
     <script type="module" src="./reports.js"></script>
+    <script type="module" src="./debug-reports.js"></script>
     <script type="module" src="./announcements.js"></script>
     <script type="module" src="./leaderboards.js"></script>
 </body>

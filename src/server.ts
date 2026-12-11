@@ -43,6 +43,7 @@ import { selfplayOptedOut } from "./selfplay-optout.js";
 import { registerRobloxWebPlay } from "./roblox.js";
 import { registerLauncher } from "./launcher.js";
 import { registerP2P } from "./p2p.js";
+import { registerDebugReports } from "./debug-reports.js";
 import { isOfflineAsset, registerOffline } from "./offline.js";
 import { SESSION_COOKIE } from "./session-cookie.js";
 import { registerYouTube } from "./youtube.js";
@@ -174,7 +175,8 @@ await fastify.register(fastifyStatic, {
     const response = res as typeof res & { req?: { url?: string }; hasHeader(name: string): boolean };
     const reqUrl = response.req?.url || "";
     if (isOfflineAsset(reqUrl) && !response.hasHeader("Set-Cookie")) res.setHeader("X-WebGFA-Offline", "asset");
-    if (filePath === path.join(staticRoot, "sw.js") || filePath.startsWith(path.join(staticRoot, "assets/sw/"))) {
+    if (filePath === path.join(staticRoot, "sw.js") || filePath === path.join(staticRoot, "scramjet/sw.js")
+      || filePath.startsWith(path.join(staticRoot, "assets/sw/"))) {
       res.setHeader("Cache-Control", "no-cache");
     } else if (/[?&]v=[0-9a-zA-Z_-]+(?:&|$)/.test(reqUrl)) {
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
@@ -321,10 +323,11 @@ fastify.addHook("onRequest", async request => {
     recordTool(requestPlayer(request), "Messaging");
   }
 });
-registerChat(fastify, path.resolve(__dirname, ".."));
+registerChat(fastify, path.resolve(__dirname, ".."), panicTag);
 registerSaves(fastify);
 registerAppLogins(fastify);
 registerP2P(fastify, () => stampedAsset("/assets/js/p2p.js"));
+registerDebugReports(fastify);
 registerLeaderboards(fastify);
 registerKrillion(fastify);
 // Lets Happy Wheels reach its level API on totaljerkface.com (only that API).
@@ -682,9 +685,13 @@ function stampedAsset(urlPath: string) {
   }
 }
 
+function panicTag() {
+  return `<script src="${stampedAsset("/assets/js/panic-key.js")}" data-debug="${stampedAsset("/assets/js/frame-debug.js")}"></script>`;
+}
+
 // Save sync and shared ES modules import each other by plain URL. Browsers apply an
 // import map to those imports, so each one loads under its own modification-time stamp.
-const saveModules = ["save-sync.js", "save-engine.js", "save-units.js", "game-idb.js", "taste-visit.js", "frame-debug.js"].map(name => "/assets/js/" + name);
+const saveModules = ["save-sync.js", "save-engine.js", "save-units.js", "game-idb.js", "taste-visit.js", "frame-debug.js", "app-logins.js"].map(name => "/assets/js/" + name);
 function saveImportMap(extraModules: string[] = []) {
   const imports = Object.fromEntries([...saveModules, ...extraModules].map(url => [url, stampedAsset(url)]));
   return `<script type="importmap" data-webgfa-saves>${JSON.stringify({ imports })}</script>`;
@@ -809,12 +816,16 @@ function serveHtmlFile(
     }
     headExtras.push(`<meta name="webgfa-user" content="${escapeAttr(user ?? "guest")}">`);
 
-    if (headExtras.length && /<head>/i.test(html)) {
-      html = html.replace(/<head>/i, `<head>${headExtras.join("")}`);
+    // Start capturing diagnostics before the page's own scripts. Some games ship without a head tag.
+    const head = /<head\b[^>]*>/i;
+    if (head.test(html)) {
+      html = html.replace(head, opening => opening + headExtras.join("") + panicTag());
+    } else if (/<body\b[^>]*>/i.test(html)) {
+      html = html.replace(/<body\b[^>]*>/i, opening => opening + panicTag());
+    } else {
+      filteredTags.unshift(panicTag());
     }
 
-    // The panic key has to work on every page, imported games included.
-    filteredTags.unshift(`<script src="${stampedAsset("/assets/js/panic-key.js")}"></script>`);
     // New-message toasts, on every page a signed-in person opens (imported games too). Guests never get the script.
     if (signedIn) {
       filteredTags.push(`<script src="${stampedAsset("/assets/js/message-toasts.js")}" defer data-autostart></script>`);

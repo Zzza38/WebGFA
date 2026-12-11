@@ -89,7 +89,7 @@ nav.innerHTML = `
             </div>
             <p class="report-status" role="status"></p>
             <div class="report-actions">
-                <button type="button" class="report-debug" title="Copy sizes and browser details to send to whoever's fixing this">Debug info</button>
+                <button type="button" class="report-debug" title="Collect browser and site diagnostics">Debug info</button>
                 <button type="button" class="report-cancel">Cancel</button>
                 <button type="submit" class="report-send">Send report</button>
             </div>
@@ -536,9 +536,7 @@ reportPanel.addEventListener("submit", async event => {
     }
 });
 
-// Layout debug: "Copy debug info" in the report dialog, or webgfaDebug() in the console, copies a report
-// of every frame's size and CSS (see frame-debug.js). The log below keeps the frame's recent loads and
-// size changes for it, since layout bugs often only show up after switching games.
+// Keep recent loads and size changes, since layout bugs often only show up after switching games.
 const frameLog = window.__webgfaFrameLog = [];
 function logFrame(text) {
     frameLog.push(`${new Date().toTimeString().slice(0, 8)} ${text}`);
@@ -559,7 +557,7 @@ function biggestMedia(doc) {
 frame.addEventListener("load", () => {
     let doc = null;
     try { doc = frame.contentDocument; } catch { /* cross-origin */ }
-    logFrame(`load ${doc ? doc.location.pathname : "(cross-origin)"}: ${frameBox()}`);
+    logFrame(`load ${doc ? "same-origin" : "cross-origin"}: ${frameBox()}`);
     setTimeout(() => {
         try {
             if (!doc || frame.contentDocument !== doc) return;
@@ -572,7 +570,7 @@ if ("ResizeObserver" in window) new ResizeObserver(() => logFrame(`resize: ${fra
 addEventListener("resize", () => logFrame(`window resize: ${frameBox()}`));
 document.addEventListener("fullscreenchange", () => logFrame(`fullscreen ${document.fullscreenElement ? "on" : "off"}: ${frameBox()}`));
 
-const loadFrameDebug = () => import(new URL("/assets/js/frame-debug.js", home).href);
+const loadFrameDebug = () => window.WebGFA?.debug?.load() ?? import(new URL("/assets/js/frame-debug.js", home).href);
 window.webgfaDebug = async () => {
     const { copyDebug } = await loadFrameDebug();
     const { text, copied } = await copyDebug();
@@ -587,24 +585,11 @@ reportDebug.addEventListener("click", async () => {
     reportStatus.className = "report-status";
     reportStatus.textContent = "Collecting…";
     try {
-        const { copyDebug } = await loadFrameDebug();
-        const { text, copied } = await copyDebug();
-        if (copied) {
-            reportStatus.className = "report-status is-done";
-            reportStatus.textContent = "Debug info copied. Paste it to whoever's fixing this.";
-        } else {
-            // Clipboard blocked: hand it over as a file instead.
-            const link = Object.assign(document.createElement("a"), {
-                href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: "webgfa-debug.txt",
-            });
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-            reportStatus.className = "report-status is-done";
-            reportStatus.textContent = "Couldn't copy, so it downloaded as webgfa-debug.txt instead.";
-        }
-    } catch (error) {
+        await (await loadFrameDebug()).showDebug();
+        reportStatus.textContent = "";
+    } catch {
         reportStatus.className = "report-status is-error";
-        reportStatus.textContent = `Couldn't collect debug info: ${error.message}`;
+        reportStatus.textContent = "Couldn't collect debug info.";
     } finally {
         reportDebug.disabled = false;
     }

@@ -3,10 +3,31 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http';
 import path from 'node:path';
+import { Transform } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { LAUNCHER_ORIGIN } from './launcher.js';
 
-export function registerChat(app: FastifyInstance, root: string) {
+function injectHead(markup: string) {
+  let pending = '';
+  let looking = true;
+  return new Transform({
+    decodeStrings: false,
+    transform(chunk: string, _encoding, callback) {
+      if (!looking) return callback(null, chunk);
+      pending += chunk;
+      const head = /<head\b[^>]*>/i.exec(pending);
+      if (!head && pending.length < 8192) return callback();
+      looking = false;
+      const end = head ? head.index + head[0].length : 0;
+      const output = pending.slice(0, end) + markup + pending.slice(end);
+      pending = '';
+      callback(null, output);
+    },
+    flush(callback) { callback(null, pending); },
+  });
+}
+
+export function registerChat(app: FastifyInstance, root: string, panicTag: () => string) {
   const dir = path.join(root, '.webgfa-chat');
   const secret = randomBytes(32).toString('hex');
   let child: ChildProcess | undefined;
@@ -63,6 +84,13 @@ export function registerChat(app: FastifyInstance, root: string) {
       'content-length', 'origin', 'sec-fetch-site', 'user-agent', 'if-none-match', 'if-modified-since']) {
       if (req.headers[name] !== undefined) headers[name] = req.headers[name];
     }
+    const page = pathname === '/tools/messages/' && req.method === 'GET';
+    if (page) {
+      // Messages has its own HTML server. Ask for an uncompressed page so we can add the stamped hotkey script.
+      headers['accept-encoding'] = 'identity';
+      delete headers['if-none-match'];
+      delete headers['if-modified-since'];
+    }
     const https = req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
     headers['x-webgfa-origin'] = (https ? 'https://' : 'http://') + req.headers.host;
     // The S3 launcher's service worker fetches every request cross-origin (src/launcher.ts), so the browser
@@ -79,12 +107,16 @@ export function registerChat(app: FastifyInstance, root: string) {
 
     reply.hijack();
     const upstream = httpRequest({ hostname: '127.0.0.1', port, method: req.method, path: req.url, headers }, res => {
+      const inject = page && res.statusCode === 200 && res.headers['content-type']?.startsWith('text/html')
+        && !res.headers['content-encoding'];
       for (const [name, value] of Object.entries(res.headers)) {
+        if (inject && ['content-length', 'etag'].includes(name)) continue;
         if (value !== undefined && !['connection', 'keep-alive', 'transfer-encoding', 'set-cookie'].includes(name)) reply.raw.setHeader(name, value);
       }
       reply.raw.writeHead(res.statusCode ?? 502);
       res.on('error', () => reply.raw.destroy());
-      res.pipe(reply.raw);
+      if (inject) res.setEncoding('utf8').pipe(injectHead(panicTag())).pipe(reply.raw);
+      else res.pipe(reply.raw);
     });
     upstream.on('error', () => {
       if (!reply.raw.headersSent) reply.raw.writeHead(502).end('Messages disconnected.');

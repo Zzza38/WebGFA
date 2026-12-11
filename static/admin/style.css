@@ -449,6 +449,16 @@ a:is(.primary-btn, .secondary-btn, .cancel-btn, .danger-btn, .small-btn) {
     min-height: 100px;
 }
 
+#debug-report-modal .modal-content {
+    width: min(100%, 72rem);
+}
+
+#debug-report-text {
+    height: min(58vh, 40rem);
+    white-space: pre;
+    font-family: var(--font-mono);
+}
+
 /* The confirm and notice dialog (main.js adminDialog) that replaces the browser's alert() and confirm(). */
 #admin-dialog .modal-content {
     width: min(420px, 100%);

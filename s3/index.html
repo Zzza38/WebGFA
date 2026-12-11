@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; frame-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; frame-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Open site</title>
@@ -10,7 +10,16 @@
     :root { color-scheme: dark; font: 1rem/1.5 system-ui, sans-serif; }
     body { min-height: 100dvh; display: grid; place-content: center; gap: .75rem; margin: 0; background: #0b0d11; }
     p { margin: 0; }
-    button { justify-self: start; padding: .55rem 1rem; font: inherit; cursor: pointer; }
+    body > button { justify-self: start; }
+  </style>
+  <style id="launcher-debug-style">
+    button { padding: .55rem 1rem; font: inherit; cursor: pointer; }
+    #webgfa-debug-overlay { box-sizing: border-box; width: min(72rem, calc(100% - 20px)); height: min(52rem, calc(100% - 20px)); padding: 16px; border: 1px solid #343b46; border-radius: 10px; background: #0b0d11; color: #f1f4f8; font: 1rem/1.5 system-ui, sans-serif; }
+    #webgfa-debug-overlay[open] { display: flex; flex-direction: column; gap: .75rem; }
+    #webgfa-debug-overlay::backdrop { background: #000a; }
+    #webgfa-debug-overlay header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+    #webgfa-debug-overlay h2, #webgfa-debug-overlay p { margin: 0; }
+    #webgfa-debug-overlay textarea { flex: 1; resize: none; padding: 10px; border: 1px solid #343b46; border-radius: 6px; background: #000; color: inherit; font: 12px/1.45 ui-monospace, monospace; white-space: pre; }
   </style>
 </head>
 <body>
@@ -19,15 +28,138 @@
   <script>
     // sw.js (next to this page, at the bucket root) serves the site on this origin.
     const destination = new URL("/toolbar.html", location.origin).href;
+    let workerState = "registering";
+    let launchState = "waiting";
     const worker = "serviceWorker" in navigator
       ? navigator.serviceWorker.register("/sw.js?launcher=" + encodeURIComponent(location.pathname), { scope: "/" })
           .then(() => navigator.serviceWorker.ready)
       : Promise.reject(new Error("This browser can't run the launcher (service workers are off)."));
-    worker.catch(() => {});
+    worker.then(() => { workerState = "ready"; }, () => { workerState = "registration failed"; });
+
+    // S3 can run inline scripts only. This also covers the popup while its toolbar is still loading.
+    function installDebug(origin, getState, useToolbar) {
+      const events = [];
+      function record(kind) {
+        events.push(new Date().toISOString() + " " + kind);
+        if (events.length > 20) events.shift();
+      }
+      addEventListener("error", event => record(event.target === window ? "script error" : "resource failed"), true);
+      addEventListener("unhandledrejection", () => record("unhandled rejection"));
+      addEventListener("keydown", event => {
+        if (!event.isTrusted || event.repeat || event.code !== "KeyD" || !event.ctrlKey || !event.shiftKey || !event.altKey || event.metaKey) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const existing = document.getElementById("webgfa-debug-overlay");
+        if (existing?.open) return;
+        if (useToolbar) {
+          try {
+            const debug = document.getElementById("site-frame")?.contentWindow?.WebGFA?.debug;
+            if (debug) {
+              debug.show().catch(() => show());
+              return;
+            }
+          } catch { /* The toolbar isn't readable yet. */ }
+        }
+        show();
+      }, true);
+
+      async function show() {
+        const dialog = document.createElement("dialog");
+        dialog.id = "webgfa-debug-overlay";
+        dialog.setAttribute("aria-labelledby", "launcher-debug-title");
+        dialog.innerHTML = '<header><h2 id="launcher-debug-title">Debug report</h2><div>' +
+          '<button type="button" disabled>Copy</button> <button type="button" disabled>Download</button> ' +
+          '<button type="button" autofocus>Close</button></div></header><p role="status">Collecting…</p>' +
+          '<p role="status" hidden></p><textarea aria-label="Debug report text" readonly></textarea>';
+        const [copy, save, close] = dialog.querySelectorAll("button");
+        const [note, upload] = dialog.querySelectorAll("p");
+        const area = dialog.querySelector("textarea");
+        close.onclick = () => dialog.close();
+        dialog.addEventListener("close", () => dialog.remove(), { once: true });
+        document.body.append(dialog);
+        dialog.showModal();
+        const workers = navigator.serviceWorker;
+        const safeUrl = href => {
+          const url = new URL(href);
+          return url.origin === origin ? url.origin + url.pathname : "[URL hidden]";
+        };
+        const describe = service => service ? safeUrl(service.scriptURL) + " (" + service.state + ")" : "none";
+        const registrations = await Promise.race([
+          Promise.resolve().then(() => workers?.getRegistrations()).catch(() => undefined),
+          new Promise(resolve => setTimeout(resolve, 700)),
+        ]);
+        const lines = ["WebGFA debug report", "time: " + new Date().toISOString(),
+          "page: " + (useToolbar ? "about:blank" : safeUrl(location.href)),
+          "opened as: " + (useToolbar ? "S3 launcher's about:blank tab" : "S3 launcher page"),
+          ...getState(), "user agent: " + navigator.userAgent,
+          "platform: " + navigator.platform + "; online: " + navigator.onLine,
+          "viewport: " + innerWidth + "x" + innerHeight + "; screen: " + screen.width + "x" + screen.height + "; DPR: " + devicePixelRatio,
+          "controller: " + describe(workers?.controller)];
+        for (const registration of registrations ?? []) {
+          lines.push("scope: " + safeUrl(registration.scope));
+          for (const stage of ["active", "waiting", "installing"]) {
+            if (registration[stage]) lines.push("  " + stage + ": " + describe(registration[stage]));
+          }
+        }
+        lines.push("Recent launcher events", ...(events.length ? events : ["none"]));
+        const text = lines.join("\n").replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]*|[a-f\d]{24,}|[\w+-]{32,}={0,2}|[\w+/]{48,}={0,2}/gi, "[redacted token]");
+        area.value = text;
+        copy.disabled = save.disabled = false;
+        copy.onclick = async () => {
+          let copied = false;
+          try {
+            await navigator.clipboard.writeText(text);
+            copied = true;
+          } catch {
+            area.select();
+            try { copied = document.execCommand("copy"); } catch { /* Clipboard is unavailable. */ }
+          }
+          note.textContent = copied ? "Copied to clipboard." : "Couldn't copy. You can select the report text.";
+        };
+        save.onclick = () => {
+          const href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+          Object.assign(document.createElement("a"), { href, download: "webgfa-debug.txt" }).click();
+          setTimeout(() => URL.revokeObjectURL(href), 10_000);
+        };
+        copy.onclick();
+        save.onclick();
+        upload.hidden = false;
+        upload.textContent = "Uploading to WebGFA…";
+        try {
+          // The launcher worker forwards this same-origin request to WebGFA.
+          if (!workers?.controller) await Promise.race([
+            workers?.ready.then(() => workers.controller || new Promise(resolve => workers.addEventListener("controllerchange", resolve, { once: true }))),
+            new Promise(resolve => setTimeout(resolve, 1500)),
+          ]);
+          if (!workers?.controller) throw new Error();
+          const response = await fetch(origin + "/api/debug-reports", {
+            method: "POST", credentials: "same-origin", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000),
+            headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: text,
+          });
+          if (response.status === 429) {
+            upload.textContent = "Upload rate limit reached. Try again in a few minutes.";
+            return;
+          }
+          if (!response.ok) throw new Error();
+          const { id } = await response.json();
+          if (!/^[a-f0-9]{10}$/.test(id)) throw new Error();
+          upload.textContent = "Uploaded to WebGFA. Report ID: " + id;
+        } catch {
+          upload.textContent = "Couldn't upload to WebGFA.";
+        }
+      }
+    }
+    installDebug(location.origin, () => [
+      "launcher: " + launchState, "worker registration: " + workerState,
+      "popup: " + (popup && !popup.closed ? "open" : "not open"),
+    ], false);
     // Runs inside the new tab, so it keeps working after this page redirects away.
     // The framed site posts its saved tab title and icon here because it can't reach this tab directly.
     const tabListener = `
       const origin = ${JSON.stringify(new URL(destination).origin)};
+      (${installDebug.toString()})(origin, () => [
+        "popup: open", "toolbar frame: " + (document.getElementById("site-frame") ? "created" : "waiting"),
+      ], true);
       addEventListener("message", event => {
         const frame = document.getElementById("site-frame");
         const data = event.data;
@@ -48,11 +180,13 @@
       popup = window.open("about:blank", "_blank");
       const status = document.querySelector("#status");
       if (!popup || popup.closed) {
+        launchState = "popup blocked";
         status.textContent = "Your browser blocked the new tab. Select Open site to continue.";
         return;
       }
       popup.opener = null;
       const doc = popup.document;
+      launchState = "starting";
       doc.documentElement.lang = "en";
       doc.title = "Game Library";
       doc.body.style.cssText = "margin:0;background:#0b0d11";
@@ -61,6 +195,9 @@
       icon.rel = "icon";
       icon.href = "data:,";
       doc.head.append(icon);
+      const debugStyles = doc.createElement("style");
+      debugStyles.textContent = document.getElementById("launcher-debug-style").textContent;
+      doc.head.append(debugStyles);
       const listener = doc.createElement("script");
       listener.textContent = tabListener;
       doc.body.append(listener);
@@ -87,14 +224,19 @@
           else addEventListener("load", start, { once: true });
         })();`;
         doc.body.append(boot);
+        launchState = "opened";
         status.textContent = "The site opened in a new tab.";
-        location.replace("https://hwps.schoology.com");
+        const leave = () => location.replace("https://hwps.schoology.com");
+        const report = document.querySelector("#webgfa-debug-overlay[open]");
+        if (report) report.addEventListener("close", leave, { once: true });
+        else leave();
       }, error => {
         popup.close();
+        launchState = "failed to start";
         status.textContent = `The site couldn't start: ${error.message}`;
       });
     }
-    document.querySelector("button").addEventListener("click", launch);
+    document.querySelector("body > button").addEventListener("click", launch);
     launch();
   </script>
 </body>

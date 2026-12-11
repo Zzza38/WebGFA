@@ -1057,6 +1057,15 @@ async function showNotices(user, offer) {
 function start() {
     if (window.__webgfaSaveSync) return;
     window.__webgfaSaveSync = true;
+    (window.WebGFA ??= {}).saveDebugStatus = () => {
+        const state = engine.readState();
+        return {
+            status: syncing ? "syncing" : state.uploadDueAt ? "upload scheduled" : "idle",
+            lastUploadAt: state.lastUploadAt,
+            lastCheckAt: state.lastCheckAt,
+            uploadDueAt: state.uploadDueAt,
+        };
+    };
 
     patchWindow(window);
     if (myGame) watchFrames(document);

@@ -87,12 +87,19 @@ class Peer {
     this.lastUsed = performance.now();
     this.signals = Promise.resolve();
     this.candidates = [];
-    this.setupTimeout = setTimeout(() => this.close(), 5000);
+    this.setupTimeout = setTimeout(() => {
+      this.swarm.debugError("Peer setup timed out");
+      this.close();
+    }, 5000);
     this.channel.onopen = () => {
       clearTimeout(this.setupTimeout);
       this.open.resolve(true);
     };
-    this.channel.onclose = this.channel.onerror = () => this.close();
+    this.channel.onclose = () => this.close();
+    this.channel.onerror = () => {
+      this.swarm.debugError("Peer data channel failed");
+      this.close();
+    };
     this.channel.onmessage = ({ data }) => this.receive(data);
     this.pc.onconnectionstatechange = () => {
       if (this.pc.connectionState === "failed" || this.pc.connectionState === "closed") this.close();
@@ -221,6 +228,9 @@ class Swarm {
     this.request = 0;
     this.downloads = 0;
     this.downloadBytes = 0;
+    this.receivedBytes = 0;
+    this.sentBytes = 0;
+    this.errors = [];
     this.uploads = 0;
     this.nextUploadAt = 0;
     this.seedFiles = new Map();
@@ -257,7 +267,26 @@ class Swarm {
       this.socket?.close();
       for (const peer of this.peers.values()) peer.close();
     }, { once: true });
-    this.connect(origin).catch(() => {});
+    this.connect(origin).catch(() => {
+      if (!signal.aborted) this.debugError("Could not start signaling");
+    });
+  }
+
+  debugError(message) {
+    this.errors.push({ time: Date.now(), message });
+    if (this.errors.length > 8) this.errors.shift();
+  }
+
+  debugStatus() {
+    const signaling = ["connecting", "open", "closing", "closed"][this.socket?.readyState] ?? "starting";
+    return {
+      connected: signaling === "open" && Boolean(this.id),
+      signaling,
+      peers: this.peers.size,
+      receivedBytes: this.receivedBytes,
+      sentBytes: this.sentBytes,
+      errors: this.errors.slice(),
+    };
   }
 
   nextRequest() {
@@ -278,7 +307,13 @@ class Swarm {
     let retry = 2000;
     while (!this.signal.aborted) {
       const socket = this.socket = new WebSocket(url);
-      const opening = setTimeout(() => { if (!this.id) socket.close(); }, 4000);
+      socket.onerror = () => this.debugError("Signaling socket failed");
+      const opening = setTimeout(() => {
+        if (!this.id) {
+          this.debugError("Signaling handshake timed out");
+          socket.close();
+        }
+      }, 4000);
       socket.onmessage = ({ data }) => this.receive(parse(data));
       await new Promise(resolve => socket.addEventListener("close", resolve, { once: true }));
       clearTimeout(opening);
@@ -392,6 +427,7 @@ class Swarm {
             buffer.set(bytes, offset);
             contributors.add(peer);
             received += bytes.length;
+            this.receivedBytes += bytes.length;
             clearTimeout(timer);
             timer = setTimeout(() => controller.abort(), Math.min(IDLE_MS, Math.max(0, deadline - performance.now())));
             if (received === size) complete.resolve();
@@ -411,6 +447,7 @@ class Swarm {
       const digest = new Uint8Array(await until(crypto.subtle.digest("SHA-256", buffer), signal));
       const actual = btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       if (actual !== hash) {
+        this.debugError("Received file failed its integrity check");
         // A whole-file digest cannot identify the bad range. Drop every connection that supplied bytes.
         for (const peer of contributors) {
           if (this.quarantined.size >= 64) this.quarantined.delete(this.quarantined.keys().next().value);
@@ -421,6 +458,7 @@ class Swarm {
       }
       return { ok: true, body: buffer.buffer };
     } catch {
+      if (!this.signal.aborted) this.debugError("Peer download timed out or failed");
       return { ok: false, reason: "timeout" };
     } finally {
       controller.abort();
@@ -547,6 +585,7 @@ class Swarm {
         this.nextUploadAt = sendAt + frame.length * 1000 / UPLOAD_RATE;
         await delay(sendAt - now, signal);
         if (signal.aborted || !this.uploadsAllowed() || !peer.send(frame.buffer)) throw new Error("Upload stopped");
+        this.sentBytes += chunk.length;
       }
     } catch {
       unavailable();
@@ -563,6 +602,10 @@ function start(worker) {
   const tab = navigator.locks && typeof BroadcastChannel === "function" && typeof RTCPeerConnection === "function"
     && crypto.subtle && typeof AbortSignal.any === "function" ? new BroadcastChannel(TAB_CHANNEL) : null;
   let swarm;
+  (window.WebGFA ??= {}).p2pDebugStatus = () => swarm?.debugStatus() ?? {
+    connected: false, signaling: tab ? "another tab can hold the connection" : "unavailable",
+    peers: 0, receivedBytes: 0, sentBytes: 0, errors: [],
+  };
   let page;
   const ready = () => worker.controller?.postMessage({ type: "webgfa-p2p-ready" });
 

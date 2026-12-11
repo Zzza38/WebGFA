@@ -323,19 +323,35 @@ function ask(port, message, ms) {
 
 let checkedAt = 0;
 let checking = null;
+let transportState = "unchecked";
+let transportError = null;
+function transportFailed(message) {
+  transportState = "unavailable";
+  transportError = { time: Date.now(), message };
+  return false;
+}
+
+self.addEventListener("message", event => {
+  if (event.data?.type !== "webgfa-scramjet-debug" || !event.ports[0] || !event.source?.url) return;
+  const source = new URL(event.source.url);
+  if (source.origin !== self.location.origin || source.pathname.startsWith(PROXY_PREFIX)) return;
+  event.ports[0].postMessage({ state: transportState, lastCheckedAt: checkedAt, lastError: transportError });
+});
+
 function ensureTransport() {
   if (Date.now() - checkedAt < 3000) return Promise.resolve(true);
   checking ??= (async () => {
+    transportState = "checking";
     const port = await workerPort();
     // A page that's busy running scripts (TikTok's, for seconds at a time while it starts) can't answer, but it is
     // alive and so is its transport. Don't make every request wait a second for it, and don't send its popups to
     // the setup page.
-    if (port === "busy") { checkedAt = Date.now(); return true; }
-    if (!port) return false;
+    if (port === "busy") { transportState = "busy"; checkedAt = Date.now(); return true; }
+    if (!port) return transportFailed("No transport host");
     const current = await ask(port, { type: "get" }, 1500);
-    if (!current) return false;
+    if (!current) return transportFailed("Transport did not respond");
     if (!current.name) {
-      if ((await ask(port, SET_TRANSPORT, 15000))?.type !== "set") return false;
+      if ((await ask(port, SET_TRANSPORT, 15000))?.type !== "set") return transportFailed("Transport setup failed");
       // libcurl's first request can fail while its wasm loads, so wait for one to work.
       const warmup = { type: "fetch", fetch: { remote: "https://open.spotify.com/robots.txt", method: "GET", body: null, headers: {} } };
       for (let attempt = 0; attempt < 20; attempt++) {
@@ -344,8 +360,12 @@ function ensureTransport() {
       }
     }
     checkedAt = Date.now();
+    transportState = "ready";
     return true;
-  })().finally(() => { checking = null; });
+  })().catch(error => {
+    transportFailed("Transport check failed");
+    throw error;
+  }).finally(() => { checking = null; });
   return checking;
 }
 

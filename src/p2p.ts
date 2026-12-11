@@ -47,7 +47,7 @@ function canonicalIp(value: string | undefined): string | undefined {
   return address.startsWith("::ffff:") ? address.slice(7) : address;
 }
 
-function clientIp(req: IncomingMessage): string {
+export function clientIp(req: IncomingMessage): string {
   const remote = canonicalIp(req.socket.remoteAddress) ?? "unknown";
   if (remote !== "::1" && !remote.startsWith("127.")) return remote;
   const cf = req.headers["cf-connecting-ip"];
@@ -58,7 +58,7 @@ function clientIp(req: IncomingMessage): string {
     ?? remote;
 }
 
-function allowedOrigin(req: IncomingMessage): boolean {
+export function allowedOrigin(req: IncomingMessage): boolean {
   if (req.headers.origin === LAUNCHER_ORIGIN) return true;
   if (!req.headers.origin || !req.headers.host) return false;
   try {

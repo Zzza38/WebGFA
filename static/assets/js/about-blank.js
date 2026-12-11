@@ -32,10 +32,11 @@ function openAboutBlank() {
         || (cloakAssets.friends ? new URL(cloakAssets.friends, location.href).href : null);
     if (friendsSrc) doc.documentElement.dataset.friendsSrc = friendsSrc;
     // The panic key must also work while focus is on the popup's toolbar.
-    const panicSrc = document.querySelector('script[src*="/assets/js/panic-key.js"]')?.src;
-    if (panicSrc) {
+    const panic = document.querySelector('script[src*="/assets/js/panic-key.js"]');
+    if (panic) {
         const panicScript = doc.createElement("script");
-        panicScript.src = panicSrc;
+        panicScript.src = panic.src;
+        panicScript.dataset.debug = panic.dataset.debug ?? "";
         doc.head.append(panicScript);
     }
     // Keep game saves syncing while the framed page changes. Copy this page's stamped script URL and
