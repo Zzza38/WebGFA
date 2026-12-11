@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.0.90",
+    "date": "2026-12-11",
+    "notes": [
+      "GeForce NOW no longer stops on an \"Uh oh!\" error page when it opens your games, including through the school launcher.",
+      "Ctrl + Alt + Shift + D on any page, or the Debug info button in the report dialog, copies a report of the page and frame sizes and shows it on screen, so layout bugs that only happen on one computer can be tracked down.",
+      "On short screens the report dialog scrolls instead of squashing its buttons."
+    ]
+  },
+  {
     "version": "2.0.89",
     "date": "2026-12-10",
     "notes": [

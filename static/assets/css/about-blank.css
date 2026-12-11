@@ -298,6 +298,11 @@ iframe {
     display: none;
 }
 
+/* On short windows the dialog scrolls instead of squashing its rows into each other. */
+.report-dialog > * {
+    flex-shrink: 0;
+}
+
 .report-head {
     display: flex;
     align-items: flex-start;
@@ -581,12 +586,19 @@ iframe {
     color: var(--ink);
     font-size: 13.5px;
     font-weight: 650;
+    white-space: nowrap;
 }
 
 .toolbar .report-dialog .report-actions .report-cancel:hover:not(:disabled),
+.toolbar .report-dialog .report-actions .report-debug:hover:not(:disabled),
 .toolbar .states-panel .states-delete:not(.is-danger):hover:not(:disabled) {
     border-color: color-mix(in oklab, var(--line-2), var(--ink) 18%);
     background: var(--hover);
+}
+
+.toolbar .report-dialog .report-actions .report-debug {
+    margin-inline-end: auto;
+    color: var(--ink-2);
 }
 
 .toolbar .report-dialog .report-actions .report-send {

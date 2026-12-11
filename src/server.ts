@@ -671,7 +671,7 @@ function stampedAsset(urlPath: string) {
 
 // Save sync and shared ES modules import each other by plain URL. Browsers apply an
 // import map to those imports, so each one loads under its own modification-time stamp.
-const saveModules = ["save-sync.js", "save-engine.js", "save-units.js", "game-idb.js", "taste-visit.js"].map(name => "/assets/js/" + name);
+const saveModules = ["save-sync.js", "save-engine.js", "save-units.js", "game-idb.js", "taste-visit.js", "frame-debug.js"].map(name => "/assets/js/" + name);
 function saveImportMap(extraModules: string[] = []) {
   const imports = Object.fromEntries([...saveModules, ...extraModules].map(url => [url, stampedAsset(url)]));
   return `<script type="importmap" data-webgfa-saves>${JSON.stringify({ imports })}</script>`;

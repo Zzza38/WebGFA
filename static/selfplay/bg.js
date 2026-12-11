@@ -1,7 +1,7 @@
 // Background Rookery chess self-play, run by the Rookery SDK (served by the Rookery server at /sdk/rookery.mjs).
-// One CPU worker while someone has WebGFA open; the SDK uploads finished games at least once a minute and
-// keeps unsent games in IndexedDB until the next visit. A Web Lock keeps it to one runner per origin across
-// every tab, so it never uses more than one core. No GPU.
+// Up to two CPU workers while someone has WebGFA open (see CORES); the SDK uploads finished games at least once
+// a minute and keeps unsent games in IndexedDB until the next visit. A Web Lock keeps it to one runner per origin
+// across every tab, so it never uses more than those cores. No GPU.
 //
 // The WebGFA server proxies the SDK's paths to the Rookery server (src/selfplay.ts):
 //   /sdk/rookery.mjs, /engine/{selfplay-worker.js,engine.mjs,engine.wasm}, /api/{session,model,upload}
@@ -20,6 +20,9 @@ if (typeof Worker === "function" && navigator.locks?.request) {
   }).catch(() => {});
 }
 
+// Half the machine's cores, but never more than 2 or fewer than 1: 4+ cores run 2 workers, 2 or 3 cores run 1.
+const CORES = Math.max(1, Math.min(2, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // The SDK retries on its own once running, but a failed start (the server allows only a few new sessions
@@ -30,7 +33,7 @@ async function supervise() {
   for (;;) {
     const player = create({
       server: location.origin,
-      cores: 1,
+      cores: CORES,
       effort: 1,
       pauseWhenHidden: false,
       storageKey: STORAGE_KEY,

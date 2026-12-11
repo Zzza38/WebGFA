@@ -6,6 +6,9 @@
     if (WebGFA.panic) return;
 
     const defaultUrl = "https://classroom.google.com";
+    // Ctrl + Alt + Shift + D copies a layout debug report and shows it (see frame-debug.js). It lives here
+    // because this is the one script on every page, so it works with or without the toolbar.
+    const debugModule = new URL("/assets/js/frame-debug.js", document.currentScript?.src || location.href).href;
     const modifierCodes = /^(?:Control|Shift|Alt|Meta|OS)(?:Left|Right)?$/;
 
     function read() {
@@ -53,6 +56,13 @@
     }
 
     function onKeyDown(event) {
+        if (event.code === "KeyD" && event.ctrlKey && event.altKey && event.shiftKey && !event.metaKey && !event.__webgfaDebug) {
+            event.__webgfaDebug = true;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            import(debugModule).then(debug => debug.showDebug()).catch(error => alert(`Couldn't load debug info: ${error.message}`));
+            return;
+        }
         if (event.__webgfaPanic || WebGFA.panic.capturing) return;
         if (modifierCodes.test(event.code)) return;
         const settings = read();

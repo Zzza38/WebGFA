@@ -303,7 +303,44 @@ async function handleRequest(event) {
     return Response.redirect(toolPage(tail) + "?to=" + encodeURIComponent(tail), 302);
   }
   if (request.mode === "navigate" && request.destination === "document") announceWindow(request).catch(() => {});
+  const fixed = unleakedUrl(request);
+  if (fixed) {
+    // A navigation can't be rebuilt as a Request, so send the frame to the right address instead.
+    if (request.mode === "navigate") return Response.redirect(fixed, 302);
+    return withPagePatch(request, await scramjet.fetch({ request: new Request(fixed, request), clientId: event.clientId }));
+  }
   return withPagePatch(request, await scramjet.fetch(event));
+}
+
+// Some page code works out an address from the frame's real one, which Scramjet 1.1 doesn't hide everywhere
+// (import.meta.url, for one). GeForce NOW's webpack bundle starts its workers from new URL("65.….js", import.meta.url),
+// which resolves to /scramjet/go/65.….js on this origin, and one of its pages loads an iframe at its own real
+// address. Scramjet then proxies this origin's address as if it were a remote site and fails with "attempted to fetch
+// from same origin". Unwrap those: a full proxied address inside goes back to the site it names, and a bare file
+// name is resolved against the page that asked for it, the way the browser would have outside the proxy.
+function unleakedUrl(request) {
+  const outer = new URL(request.url);
+  let href = proxiedUrl(request.url);
+  let changed = false;
+  for (let depth = 0; depth < 3; depth++) {
+    let url;
+    try { url = new URL(href); } catch { break; }
+    if ((url.origin !== self.location.origin && url.origin !== SITE) || !url.pathname.startsWith(PROXY_PREFIX)) break;
+    const inner = decodeURIComponent(url.pathname.slice(PROXY_PREFIX.length));
+    let next = null;
+    try {
+      const absolute = new URL(inner);
+      if (/^https?:$/.test(absolute.protocol)) next = absolute.href;
+    } catch { /* a bare file name */ }
+    if (!next) {
+      const base = proxiedUrl(request.referrer);
+      if (!base) break;
+      try { next = new URL(inner + url.search, base).href; } catch { break; }
+    }
+    href = next;
+    changed = true;
+  }
+  return changed ? self.location.origin + PROXY_PREFIX + encodeURIComponent(href) + outer.search : null;
 }
 
 // Scramjet 1.1 drops every synchronous XMLHttpRequest unless its "syncxhr" flag is on, and that flag needs
