@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.93",
+    "date": "2026-12-11",
+    "notes": [
+      "Slope fills the window again after you resize it or go fullscreen.",
+      "Slope no longer shows its own leaderboard or sends scores to it."
+    ]
+  },
+  {
     "version": "2.0.92",
     "date": "2026-12-11",
     "notes": [
