@@ -1,4 +1,5 @@
 import { createHomeFeed } from "./home-feed.js";
+import { loadCatalog } from "./assets/js/offline-catalog.js";
 
 async function revealReadyTitle() {
     const images = [...document.querySelectorAll('main img[data-src]')].filter(img => {
@@ -284,9 +285,7 @@ function sortGames(games, sortBy) {
 // Game Link Loading Code
 async function loadGames() {
     try {
-        const response = await fetch(catalogMeta.games || '/api/getGames');
-        if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
-        const { base } = await response.json();
+        const { base } = await loadCatalog('games', catalogMeta.public ? null : catalogMeta.games || '/api/getGames');
         allGames = Object.entries(base).map(([name, link]) => ({ name, link }));
         applyPopularity();
         filterGames();
@@ -296,9 +295,7 @@ async function loadGames() {
 }
 async function loadTools() {
     try {
-        const response = await fetch(catalogMeta.tools || '/api/getTools');
-        if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
-        const toolsJSON = await response.json();
+        const toolsJSON = await loadCatalog('tools', catalogMeta.public ? null : catalogMeta.tools || '/api/getTools');
         const tools = toolsJSON.base;
         let names = Object.keys(tools);
         let links = Object.values(tools);

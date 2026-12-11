@@ -5,6 +5,19 @@
     const WebGFA = (window.WebGFA = window.WebGFA ?? {});
     if (WebGFA.panic) return;
 
+    // Every game loads this script. The bucket already has a root worker, and
+    // the popup's about:blank document inherits the worker from its opener.
+    if (navigator.serviceWorker && /^https?:$/.test(location.protocol) && !location.pathname.startsWith("/scramjet/")) {
+        const worker = navigator.serviceWorker;
+        const scope = new URL("/", location.href).href;
+        const visit = () => worker.controller?.postMessage({ type: "webgfa-offline-visit" });
+        worker.addEventListener("controllerchange", visit);
+        worker.getRegistration(scope).then(registration =>
+            registration || worker.register("/sw.js", { scope: "/", updateViaCache: "none" })
+        ).then(visit).catch(() => {});
+        navigator.storage?.persist?.().catch(() => {});
+    }
+
     const defaultUrl = "https://classroom.google.com";
     // Ctrl + Alt + Shift + D copies a layout debug report and shows it (see frame-debug.js). It lives here
     // because this is the one script on every page, so it works with or without the toolbar.

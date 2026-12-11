@@ -20,6 +20,7 @@ function post(event) {
 
 export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, plainName, filterGames, playsText, attachStats, getGames, getTools }) {
     const profile = document.querySelector('meta[name="webgfa-player"]')?.content;
+    const offline = Boolean(document.querySelector('meta[name="webgfa-catalog"][data-public]'));
     const key = 'webgfa-feed-v2-' + profile;
     const snapshotKey = key + '-cards';
     const state = profile ? stored(key) : null;
@@ -107,7 +108,7 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
         byId('feed-panel').hidden = searching || tab !== 'feed';
         byId('catalog-panel').hidden = !searching;
         byId('tools-panel').hidden = !searching && tab !== 'tools';
-        refreshButton.hidden = byId('feed-panel').hidden;
+        refreshButton.hidden = offline || byId('feed-panel').hidden;
         for (const button of buttons) button.setAttribute('aria-pressed', String(!searching && button.dataset.browse === tab));
         updatePicks();
     }
@@ -287,7 +288,7 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
     }
 
     function prefetch() {
-        if (prefetched) return;
+        if (offline || prefetched) return;
         const saved = returning ? stored(snapshotKey) : null;
         const canResume = Boolean(returning && saved?.batch === batch && Array.isArray(saved?.feed?.grid) && saved.feed.grid.length > 0);
         const params = new URLSearchParams({ seed: batch, home: 'true' });
@@ -368,6 +369,24 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
     async function start() {
         games = new Map(getGames().map(item => [item.name, item]));
         tools = new Map(getTools().map(item => [item.name, item]));
+        if (offline) {
+            const requests = await caches.open('webgfa-offline-files-v1').then(cache => cache.keys()).catch(() => []);
+            const saved = new Set(requests.map(request => request.url));
+            const favorites = [...games.values()].flatMap(({ name, link }) => {
+                const url = new URL(link, location.origin);
+                if (url.origin !== location.origin || !url.pathname.startsWith('/games/')) return [];
+                url.hash = '';
+                url.pathname = url.pathname.replace(/\/index\.html$/i, '/');
+                if (!url.pathname.endsWith('/') && !/\.html?$/i.test(url.pathname)) url.pathname += '/';
+                return saved.has(url.href) ? [{ name, url: link, kind: 'Game' }] : [];
+            });
+            byId('favorites-title').textContent = 'Saved on this device';
+            byId('feed-status').textContent = favorites.length ? '' : 'Open a game while you’re online to save it here.';
+            feed = { favorites, discoveries: [], grid: [], search: [] };
+            render();
+            filterGames();
+            return;
+        }
         watchCards();
         if (returning) {
             const saved = stored(snapshotKey);

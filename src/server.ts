@@ -43,6 +43,7 @@ import { selfplayOptedOut } from "./selfplay-optout.js";
 import { registerRobloxWebPlay } from "./roblox.js";
 import { registerLauncher } from "./launcher.js";
 import { registerP2P } from "./p2p.js";
+import { isOfflineAsset, registerOffline } from "./offline.js";
 import { SESSION_COOKIE } from "./session-cookie.js";
 import { registerYouTube } from "./youtube.js";
 import { registerSpotify } from "./spotify.js";
@@ -170,8 +171,12 @@ await fastify.register(fastifyStatic, {
   etag: true,
   lastModified: true,
   setHeaders(res, filePath) {
-    const reqUrl = (res as { req?: { url?: string } }).req?.url || "";
-    if (/[?&]v=[0-9a-zA-Z_-]+(?:&|$)/.test(reqUrl)) {
+    const response = res as typeof res & { req?: { url?: string }; hasHeader(name: string): boolean };
+    const reqUrl = response.req?.url || "";
+    if (isOfflineAsset(reqUrl) && !response.hasHeader("Set-Cookie")) res.setHeader("X-WebGFA-Offline", "asset");
+    if (filePath === path.join(staticRoot, "sw.js") || filePath.startsWith(path.join(staticRoot, "assets/sw/"))) {
+      res.setHeader("Cache-Control", "no-cache");
+    } else if (/[?&]v=[0-9a-zA-Z_-]+(?:&|$)/.test(reqUrl)) {
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     } else if (mediaAssetExt.test(filePath)) {
       res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
@@ -331,6 +336,7 @@ registerYouTube(fastify, path.resolve(__dirname, ".."));
 registerSpotify(fastify, path.resolve(__dirname, ".."));
 registerSpotifyWeb(fastify);
 registerWebSsh(fastify, Number(webgfaConfig.ports.webssh) || 2222);
+registerOffline(fastify, staticRoot, (name, request, reply, game) => serveHtmlFile(name, request, reply, "", undefined, false, { game }));
 
 // Post Requests
 fastify.post("/webhook/github", handleGitHubWebhook);
@@ -371,6 +377,7 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
 
   if (
     prefixesToIgnore.some((prefix) => reqPath.startsWith(prefix)) ||
+    request.url.split("?")[0] === "/offline-page.html" ||
     request.method !== "GET"
   ) {
     return;
@@ -465,6 +472,8 @@ async function handleGuestSession(
   reply: FastifyReply,
 ) {
   const pathname = request.url.split("?")[0];
+  if ((request.method === "GET" || request.method === "HEAD") &&
+      (isOfflineAsset(request.url) || ["/offline-page.html", "/api/content-hashes", "/api/content-hashes/game"].includes(pathname))) return;
   if (publicNoSessionPaths.has(pathname) || (!pathname.startsWith("/api/") && staticNoSessionExt.test(pathname))) {
     return;
   }
@@ -706,6 +715,7 @@ function serveHtmlFile(
   player: string,
   user: string | undefined,
   admin: boolean,
+  offline?: { game?: string },
 ) {
   const staticDir = path.resolve(__dirname, "../static");
   try {
@@ -746,26 +756,30 @@ function serveHtmlFile(
       headExtras.push(GOOGLE_FONTS_TAGS);
     }
     if (normalizedPath === "/index.html") {
-      const key = crypto.createHash("sha256").update(player).digest("base64url");
-      const artVersion = getArtworkBundle(staticDir).version;
-      const gamesVersion = gamesPayload(admin).version;
-      const toolsVersion = toolsPayload(admin).version;
-      headExtras.push(
-        `<link rel="preconnect" href="https://cdn.ziona.dev">`,
-        `<meta name="webgfa-player" content="${key}">`,
-        `<meta name="webgfa-catalog" data-games="/api/getGames?v=${gamesVersion}" data-tools="/api/getTools?v=${toolsVersion}" data-artwork="/api/artwork?v=${artVersion}">`,
-      );
+      if (offline) {
+        headExtras.push('<meta name="webgfa-catalog" data-public="/assets/json/public-catalog.json">');
+      } else {
+        const key = crypto.createHash("sha256").update(player).digest("base64url");
+        const artVersion = getArtworkBundle(staticDir).version;
+        const gamesVersion = gamesPayload(admin).version;
+        const toolsVersion = toolsPayload(admin).version;
+        headExtras.push(
+          `<link rel="preconnect" href="https://cdn.ziona.dev">`,
+          `<meta name="webgfa-player" content="${key}">`,
+          `<meta name="webgfa-catalog" data-games="/api/getGames?v=${gamesVersion}" data-tools="/api/getTools?v=${toolsVersion}" data-artwork="/api/artwork?v=${artVersion}">`,
+        );
+      }
     } else if (normalizedPath === "/changeLog/index.html") {
       headExtras.push(`<meta name="webgfa-releases" content="${stampedAsset("/changeLog/releases.json")}">`);
     }
-    if (!isPrefetch(request) && (normalizedPath.startsWith("/tools/") || normalizedPath === "/admin/index.html")) {
+    if (!offline && !isPrefetch(request) && (normalizedPath.startsWith("/tools/") || normalizedPath === "/admin/index.html")) {
       const tool = Object.entries(games.tools).find(([name, route]) =>
         name !== "Messaging" && route.startsWith("/") && !route.includes("#") && normalizePath(route) === normalizedPath);
       if (tool) recordTool(player, tool[0]);
     }
 
     const imported = /^\/games\/(?:downloaded|bundle-files|standalone|recovered-gn|recovered-lfg|vendor-gn|vendor-weblfg|emu[^/]*)\//.test(normalizedPath);
-    const noSelfplay = selfplayOptedOut(user);
+    const noSelfplay = offline || selfplayOptedOut(user);
     const filteredTags = imported ? [] : extraTags.filter((tag) => {
       if (noSelfplay && tag.includes("/selfplay/bg.js")) return false;
       return !Object.entries(excludedTags).some(([pathKey, excludedTag]) => {
@@ -780,7 +794,7 @@ function serveHtmlFile(
       const hasMasthead = html.includes("wg-masthead");
       const isToolbar = normalizedPath === "/toolbar.html";
       const hasFriendsDrawer = html.includes("data-friends-drawer");
-      if (hasNav && !signedIn) {
+      if (hasNav && !signedIn && !offline) {
         filteredTags.push("<script src='/assets/js/account-nudge.js' defer></script>");
       }
       if (hasNav || hasFriendsDrawer || isToolbar) {
@@ -810,10 +824,13 @@ function serveHtmlFile(
       filteredTags.unshift(`<meta name="webgfa-cloak-assets" data-nav="${stampedAsset("/assets/js/about-blank-navigation.js")}" data-css="${stampedAsset("/assets/css/about-blank.css")}" data-friends="${stampedAsset("/assets/js/friends.js")}">`);
     }
 
-    const game = normalizedPath.startsWith("/games/") && lookupGame(request.url);
+    const game = !offline && normalizedPath.startsWith("/games/") && lookupGame(request.url);
     // The save modules import each other; this map gives those imports stamped URLs too.
     // It goes first so it is in place before any module script starts loading.
-    if (!imported || game) filteredTags.unshift(saveImportMap(normalizedPath === "/index.html" ? ["/home-feed.js"] : []));
+    if (!imported || game || offline?.game) filteredTags.unshift(saveImportMap(normalizedPath === "/index.html" ? ["/home-feed.js"] : []));
+    if (offline?.game) {
+      filteredTags.push(`<script type="module" src="${stampedAsset("/assets/js/save-sync.js")}" data-save-game="${encodeURIComponent(offline.game)}"></script>`);
+    }
     if (game) {
       try {
         const view = recordGameView(player, ...game);
@@ -842,6 +859,10 @@ function serveHtmlFile(
     }
     if (!imported) html = versionAssets(html, normalizedPath, staticDir);
 
+    if (offline) {
+      return reply.header("Cache-Control", "no-store").header("X-WebGFA-Offline", "page")
+        .type("text/html; charset=utf-8").send(html);
+    }
     const noStore = normalizedPath === "/index.html" || Boolean(game) || normalizedPath.startsWith("/admin/");
     if (noStore) {
       reply.header("Cache-Control", "private, no-store");

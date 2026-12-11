@@ -1,3 +1,5 @@
+import { loadCatalog } from "./offline-catalog.js";
+
 const frame = document.querySelector("#webgfa-page");
 const filterSafe = value => window.WebGFA?.filterSafe?.(value) ?? value;
 const home = new URL("/", import.meta.url);
@@ -337,11 +339,9 @@ search.addEventListener("keydown", event => {
     }
 });
 
-const sources = [["getGames", "Game"], ["getTools", "App"]];
-Promise.allSettled(sources.map(async ([endpoint, category]) => {
-    const response = await fetch(new URL(`/api/${endpoint}`, home));
-    if (!response.ok) throw new Error(`Could not load ${category.toLowerCase()} catalog`);
-    const { base } = await response.json();
+const sources = [["games", "getGames", "Game"], ["tools", "getTools", "App"]];
+Promise.allSettled(sources.map(async ([kind, endpoint, category]) => {
+    const { base } = await loadCatalog(kind, new URL(`/api/${endpoint}`, home));
     return catalogEntries(base, category);
 })).then(loaded => {
     for (const source of loaded) {

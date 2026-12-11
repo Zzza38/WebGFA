@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.0.97",
+    "date": "2026-12-11",
+    "notes": [
+      "WebGFA works offline: the home page, toolbar, search and every game you have opened load without internet. Saved games are listed on the home page, and the least recently played ones are removed when space runs low."
+    ]
+  },
+  {
     "version": "2.0.96",
     "date": "2026-12-11",
     "notes": [

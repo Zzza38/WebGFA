@@ -1,0 +1,714 @@
+(() => {
+  const CACHE = "webgfa-offline-files-v1";
+  const DB = "webgfa-offline-index";
+  const MiB = 1024 * 1024;
+  const CAP = 1536 * MiB;
+  const PEER_LIMIT = 128 * MiB;
+  const REFRESH = 5 * 60_000;
+  const origin = self.location.origin;
+  const cdnOrigin = "https://cdn.ziona.dev";
+  const bundleHosts = new Set(["cdn.ziona.dev", "fastly.jsdelivr.net", "gcore.jsdelivr.net", "cdn.jsdelivr.net", "rawcdn.githack.com"]);
+  const rootFiles = new Set(["/main.js", "/home-feed.js", "/style.css", "/favicon.ico", "/changeLog/releases.json"]);
+  const shell = [
+    ...rootFiles, "/assets/json/public-catalog.json", "/assets/css/webgfa.css", "/assets/css/about-blank.css",
+    "/assets/js/site.js", "/assets/js/panic-key.js", "/assets/js/about-blank-navigation.js", "/assets/js/offline-catalog.js",
+    "/assets/js/announcements.js", "/assets/js/friends.js",
+    "/assets/js/save-sync.js", "/assets/js/save-engine.js", "/assets/js/save-units.js", "/assets/js/game-idb.js",
+    "/assets/js/taste-visit.js", "/assets/media/images/webgfa-logo.png",
+    ...["catalog-imports", "game-artwork-sources", "game-artwork", "tool-artwork", "game-artwork-cdn"]
+      .map(name => "/assets/json/" + name + ".json"),
+  ];
+  const imported = new Set(["downloaded", "vendor-gn", "vendor-weblfg", "recovered-gn", "recovered-lfg", "standalone"]);
+  const clientsByGame = new Map();
+  const readyClients = new Set();
+  const evictedGames = new Set();
+  const woken = new Map();
+  const warming = new Map();
+  const warmUrls = new Map();
+  const foreground = new Map();
+  const hashEntries = new Map();
+  const hashQueue = new Map();
+  let hashTimer;
+  let database;
+  let writes = Promise.resolve();
+  let nextWarm = Promise.resolve();
+  let quota;
+  let shellUpdated = 0;
+  let upstream = origin;
+
+  const toUrl = value => new URL(value, origin);
+  const isBundle = name => /^\/games\/bundle-files\//.test(name);
+  const htmlPath = name => /\.html?$/i.test(name) || !/\.[a-z\d]+$/i.test(name.split("/").pop());
+  const playable = name => name.startsWith("/games/") &&
+    !/^\/games\/(?:roblox|catalog)(?:\/|$)|^\/games\/krillion\/play(?:\/|$)/i.test(name);
+
+  function safeName(url) {
+    try {
+      const segments = url.pathname.split("/").map(decodeURIComponent);
+      if (segments.some(segment => /[\/\\\x00-\x1f]/.test(segment) || segment.startsWith("."))) return "";
+      return segments.join("/");
+    } catch {
+      return "";
+    }
+  }
+
+  function shellAsset(name) {
+    return rootFiles.has(name) || /^\/assets\/(?:js|css|json|media|fonts|icons)\/.+\.[^/]+$/i.test(name);
+  }
+
+  function gameGroup(url) {
+    const name = safeName(url);
+    if (!playable(name)) return "";
+    const [, , family, title, subgame] = name.split("/");
+    if (!family) return "";
+    const base = `/games/${family}/`;
+    if (family === "bundle-files") return /^[0-9a-f]{20}$/.test(title || "") ? base + title + "/" : "";
+    if (family === "flash") {
+      const game = url.searchParams.get("game");
+      return game ? base + "?game=" + encodeURIComponent(game) : "";
+    }
+    if (family === "99v-games") {
+      const id = url.searchParams.get("id");
+      return id ? base + "?id=" + encodeURIComponent(id) : "";
+    }
+    if (imported.has(family)) {
+      if (family === "standalone" && ["flash", "emu"].includes(title)) return subgame ? base + title + "/" + subgame + "/" : "";
+      return title ? base + title + "/" : "";
+    }
+    return base;
+  }
+
+  function pageUrl(url) {
+    const next = new URL(url.href);
+    next.pathname = next.pathname.replace(/\/index\.html$/i, "/");
+    if (htmlPath(safeName(next)) && !next.pathname.endsWith("/") && !/\.html?$/i.test(next.pathname)) next.pathname += "/";
+    return next;
+  }
+
+  function storeRequest(request) {
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  function openIndex() {
+    if (!database) database = (async () => {
+      const request = indexedDB.open(DB, 1);
+      request.onupgradeneeded = () => {
+        for (const name of ["byHash", "entries", "games", "peers"]) request.result.createObjectStore(name);
+      };
+      const db = await storeRequest(request);
+      const read = db.transaction(["entries", "games", "peers"]);
+      async function map(name) {
+        const store = read.objectStore(name);
+        const [keys, values] = await Promise.all([storeRequest(store.getAllKeys()), storeRequest(store.getAll())]);
+        return new Map(keys.map((key, i) => [key, values[i]]));
+      }
+      const [entries, games, peers, cache] = await Promise.all([map("entries"), map("games"), map("peers"), caches.open(CACHE)]);
+      for (const id of peers.keys()) readyClients.add(id);
+      return { db, cache, entries, games, total: [...entries.values()].reduce((sum, entry) => sum + entry.size, 0) };
+    })().catch(error => {
+      database = undefined;
+      throw error;
+    });
+    return database;
+  }
+
+  function changeIndex(state, stores, mutate) {
+    return new Promise((resolve, reject) => {
+      const transaction = state.db.transaction(stores, "readwrite");
+      mutate(name => transaction.objectStore(name));
+      transaction.oncomplete = resolve;
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }
+
+  function serialize(task) {
+    const result = writes.then(task);
+    writes = result.catch(() => {});
+    return result;
+  }
+
+  function visit(group) {
+    if (!group || (!evictedGames.has(group) && Date.now() - (woken.get(group) || 0) < 5000)) return Promise.resolve();
+    woken.set(group, Date.now());
+    if (woken.size > 400) woken.delete(woken.keys().next().value);
+    return serialize(async () => {
+      const state = await openIndex();
+      const now = Date.now();
+      await changeIndex(state, ["games"], store => store("games").put(now, group));
+      state.games.set(group, now);
+      evictedGames.delete(group);
+    });
+  }
+
+  async function capacity(state) {
+    if (quota && Date.now() - quota.at < 30_000) return quota.limit;
+    const estimate = await self.navigator.storage?.estimate?.().catch(() => null);
+    const limit = estimate?.quota
+      ? Math.max(0, Math.min(CAP, estimate.quota * 0.65, estimate.quota - (estimate.usage || 0) + state.total - 8 * MiB))
+      : CAP;
+    quota = { at: Date.now(), limit };
+    return limit;
+  }
+
+  function setHash(store, entries, hash) {
+    if (!hash) return;
+    for (const [url, entry] of entries) {
+      if (entry.sha256 === hash) {
+        store.put({ url, size: entry.size, type: entry.type }, hash);
+        return;
+      }
+    }
+    store.delete(hash);
+  }
+
+  async function evict(state, game) {
+    evictedGames.add(game);
+    const changes = [];
+    const hashes = new Set();
+    for (const [url, entry] of state.entries) {
+      if (!entry.games.includes(game)) continue;
+      const groups = entry.games.filter(group => group !== game);
+      if (groups.length) {
+        const next = { ...entry, games: groups };
+        state.entries.set(url, next);
+        changes.push([url, next]);
+      } else {
+        await state.cache.delete(url);
+        state.entries.delete(url);
+        state.total -= entry.size;
+        changes.push([url, null]);
+        hashes.add(entry.sha256);
+      }
+    }
+    state.games.delete(game);
+    await changeIndex(state, ["entries", "games", "byHash"], store => {
+      for (const [url, entry] of changes) {
+        if (entry) store("entries").put(entry, url);
+        else store("entries").delete(url);
+      }
+      store("games").delete(game);
+      for (const hash of hashes) setHash(store("byHash"), state.entries, hash);
+    });
+  }
+
+  async function peers(preferred) {
+    await openIndex().catch(() => {});
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const ready = windows.filter(client => readyClients.has(client.id));
+    const first = ready.find(client => client.id === preferred);
+    return first ? [first, ...ready.filter(client => client !== first)] : ready;
+  }
+
+  async function save(url, response, size, group, hash) {
+    if (!Number.isSafeInteger(size) || size < 0) return false;
+    const stored = await serialize(async () => {
+      const state = await openIndex();
+      const limit = await capacity(state);
+      if (size > limit || (group && evictedGames.has(group))) return false;
+      const old = state.entries.get(url);
+      const etag = response.headers.get("etag");
+      const groups = group ? [...new Set([...(old?.games ?? []), group])] : [];
+      if (old && old.size === size && ((hash && old.sha256 === hash) || (etag && old.etag === etag && old.sha256 === hash)) &&
+          await state.cache.match(url)) {
+        const next = { ...old, stored: Date.now(), games: groups };
+        await changeIndex(state, ["entries"], store => store("entries").put(next, url));
+        state.entries.set(url, next);
+        void response.body?.cancel().catch(() => {});
+        return false;
+      }
+      const oldest = () => [...state.games].filter(([id]) => id !== group).sort((a, b) => a[1] - b[1])[0]?.[0];
+      while (state.total - (state.entries.get(url)?.size || 0) + size > limit) {
+        const game = oldest();
+        if (!game) return false;
+        await evict(state, game);
+      }
+      try {
+        await state.cache.put(url, response);
+      } catch (error) {
+        const game = oldest();
+        if (error.name !== "QuotaExceededError" || !game) throw error;
+        await evict(state, game);
+        return false;
+      }
+      const current = state.entries.get(url);
+      const entry = {
+        size, type: response.headers.get("content-type") || "application/octet-stream",
+        games: group ? [...new Set([...(current?.games ?? []), group])] : [],
+        sha256: hash, shareable: Boolean(hash), etag, stored: Date.now(),
+      };
+      try {
+        const firstSeen = group && !state.games.has(group) ? Date.now() : 0;
+        await changeIndex(state, ["entries", "byHash", "games"], store => {
+          store("entries").put(entry, url);
+          if (firstSeen) store("games").put(firstSeen, group);
+          if (hash) store("byHash").put({ url, size, type: entry.type }, hash);
+          if (old?.sha256 && old.sha256 !== hash) {
+            const others = new Map(state.entries);
+            others.delete(url);
+            setHash(store("byHash"), others, old.sha256);
+          }
+        });
+        if (firstSeen) state.games.set(group, firstSeen);
+      } catch (error) {
+        await state.cache.delete(url);
+        throw error;
+      }
+      state.entries.set(url, entry);
+      state.total += size - (current?.size || 0);
+      return true;
+    });
+    if (stored && hash) {
+      for (const client of await peers()) client.postMessage({ type: "webgfa-p2p-have", sha256: hash, size });
+    }
+    return stored;
+  }
+
+  async function addOwner(url, group) {
+    if (!group || evictedGames.has(group)) return;
+    const state = await openIndex();
+    const old = state.entries.get(url);
+    if (!old || !old.games.length || old.games.includes(group)) return;
+    return serialize(async () => {
+      const current = state.entries.get(url);
+      if (!current || current.games.includes(group)) return;
+      const entry = { ...current, games: [...current.games, group] };
+      await changeIndex(state, ["entries"], store => store("entries").put(entry, url));
+      state.entries.set(url, entry);
+    });
+  }
+
+  function decoded(response, body = response.body, size) {
+    const headers = new Headers(response.headers);
+    if (headers.has("content-encoding")) headers.delete("content-length");
+    for (const name of ["content-encoding", "set-cookie", "vary"]) headers.delete(name);
+    if (Number.isSafeInteger(size)) headers.set("content-length", size);
+    return new Response(body, { status: response.status, statusText: response.statusText, headers });
+  }
+
+  async function checksum(bytes) {
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    return btoa(String.fromCharCode(...hash)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  }
+
+  async function fromPeer(url, hash, client) {
+    if (!hash || hash.size > 32 * MiB) return;
+    if (!client) return;
+    const id = crypto.randomUUID();
+    const channel = new MessageChannel();
+    let timeout;
+    try {
+      const answer = new Promise(resolve => {
+        timeout = setTimeout(resolve, 3000);
+        channel.port1.onmessage = event => resolve(event.data);
+      });
+      client.postMessage({ type: "webgfa-p2p-get", id, url, sha256: hash.sha256, size: hash.size }, [channel.port2]);
+      const result = await answer;
+      const body = result?.body;
+      if (result?.id === id && result.ok && body instanceof ArrayBuffer && body.byteLength === hash.size &&
+          await checksum(body) === hash.sha256) {
+        return new Response(body, { headers: { "content-type": hash.type, "content-length": hash.size } });
+      }
+    } catch { /* A tab can close between picking it and sending the request. */ }
+    finally {
+      clearTimeout(timeout);
+      channel.port1.close();
+    }
+  }
+
+  function metadataRequest(path) {
+    return fetch(upstream + path, { credentials: "omit", signal: AbortSignal.timeout(5000) });
+  }
+
+  function contentHash(path) {
+    const cached = hashEntries.get(path);
+    if (cached && cached.until > Date.now()) return Promise.resolve(cached.hash);
+    if (hashQueue.has(path)) return hashQueue.get(path).promise;
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    hashQueue.set(path, { promise, resolve });
+    if (!hashTimer) hashTimer = setTimeout(flushHashes, 12);
+    return promise;
+  }
+
+  async function flushHashes() {
+    hashTimer = undefined;
+    const batch = [...hashQueue].slice(0, 24);
+    for (const [path] of batch) hashQueue.delete(path);
+    let hashes = {};
+    try {
+      const query = new URLSearchParams(batch.map(([path]) => ["u", path]));
+      const response = await metadataRequest("/api/content-hashes?" + query);
+      if (response.ok) hashes = await response.json();
+    } catch { /* The ordinary fetch can still work if the metadata route is unavailable. */ }
+    for (const [path, { resolve }] of batch) {
+      const hash = Object.hasOwn(hashes, path) ? hashes[path] : undefined;
+      if (hashEntries.size > 5000) hashEntries.delete(hashEntries.keys().next().value);
+      hashEntries.set(path, { hash, until: Date.now() + (hash ? REFRESH : 60_000) });
+      resolve(hash);
+    }
+    if (hashQueue.size && !hashTimer) hashTimer = setTimeout(flushHashes, 12);
+  }
+
+  async function rangeResponse(request, response) {
+    const range = /^bytes=(\d*)-(\d*)$/i.exec(request.headers.get("range") || "");
+    if (!range || (!range[1] && !range[2]) || request.headers.has("if-range")) return;
+    const blob = await response.blob();
+    const start = range[1] ? Number(range[1]) : Math.max(0, blob.size - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(blob.size - 1, Number(range[2])) : blob.size - 1;
+    const headers = new Headers(response.headers);
+    headers.set("accept-ranges", "bytes");
+    if (start >= blob.size || end < start) {
+      headers.set("content-range", "bytes */" + blob.size);
+      headers.set("content-length", "0");
+      return new Response(null, { status: 416, headers });
+    }
+    headers.set("content-range", `bytes ${start}-${end}/${blob.size}`);
+    headers.set("content-length", end - start + 1);
+    return new Response(blob.slice(start, end + 1), { status: 206, headers });
+  }
+
+  function publicBytes(response, url) {
+    const control = response.headers.get("cache-control") || "";
+    const cdn = response.url && (isBundle(url.pathname) || url.origin === cdnOrigin) &&
+      bundleHosts.has(new URL(response.url).hostname);
+    const marked = response.headers.get("x-webgfa-offline") === "asset" || cdn;
+    return response.status === 200 && response.type !== "opaque" && !response.headers.has("set-cookie") &&
+      !response.headers.has("content-range") && !/\b(?:private|no-store)\b/i.test(control) &&
+      marked && /\bpublic\b/i.test(control) && !/^\s*(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get("content-type") || "");
+  }
+
+  async function saveNetwork(url, response, group, hash, expectedSize) {
+    if (hash && hash.size <= PEER_LIMIT) {
+      const bytes = await response.arrayBuffer();
+      const verified = bytes.byteLength === hash.size && await checksum(bytes) === hash.sha256;
+      return save(url, decoded(response, bytes, bytes.byteLength), bytes.byteLength, group, verified ? hash.sha256 : undefined);
+    }
+    const length = response.headers.has("content-encoding") ? null : response.headers.get("content-length");
+    if (length !== null) return save(url, decoded(response), Number(length), group);
+    const knownSize = hash?.size ?? expectedSize;
+    if (response.body && Number.isSafeInteger(knownSize)) {
+      let size = 0;
+      const stream = response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+          size += chunk.byteLength;
+          if (size > knownSize) throw new Error("The file grew during download");
+          controller.enqueue(chunk);
+        },
+        flush() {
+          if (size !== knownSize) throw new Error("The file size changed during download");
+        },
+      }));
+      return save(url, decoded(response, stream, knownSize), knownSize, group);
+    }
+    // When a response was compressed, the transfer length does not count the stored bytes.
+    const reader = response.body?.getReader();
+    const parts = [];
+    let size = 0;
+    if (reader) {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > PEER_LIMIT) return false;
+          parts.push(value);
+        }
+      } finally {
+        void reader.cancel().catch(() => {});
+      }
+    }
+    return save(url, decoded(response, new Blob(parts), size), size, group);
+  }
+
+  async function asset(request, fetchNetwork, group, preferred, defer, expectedSize, force = false) {
+    const url = new URL(request.url);
+    // Keep version stamps and other queries. Redirects still use the requested site URL as their key.
+    const urlKey = url.href;
+    const state = await openIndex().catch(() => null);
+    const entry = state?.entries.get(urlKey);
+    const cached = entry && await state.cache.match(urlKey).catch(() => undefined);
+    if (request.headers.has("range")) {
+      return (cached && await rangeResponse(request, cached)) || fetchNetwork(request);
+    }
+    const isShell = shellAsset(safeName(url));
+    const stamped = url.searchParams.has("v");
+    if (cached && !force) {
+      defer(addOwner(urlKey, group));
+      if ((!stamped && isShell && Date.now() - entry.stored > 60_000) ||
+          (!isShell && !stamped && Date.now() - entry.stored > REFRESH && request.cache === "reload")) {
+        defer(refreshAsset(request, fetchNetwork, isShell ? "" : group, preferred, expectedSize));
+      }
+      return cached;
+    }
+    try {
+      if (force) return await loadAsset(request, fetchNetwork, isShell ? "" : group, preferred, defer, expectedSize);
+      const jobs = [];
+      const response = loadAsset(request, fetchNetwork, isShell ? "" : group, preferred, job => jobs.push(job), expectedSize);
+      if (!foreground.has(urlKey)) {
+        const saved = response.catch(() => {}).then(() => Promise.allSettled(jobs)).finally(() => foreground.delete(urlKey));
+        foreground.set(urlKey, saved);
+        defer(saved);
+      } else {
+        defer(response.catch(() => {}).then(() => Promise.allSettled(jobs)));
+      }
+      return await response;
+    } catch (error) {
+      if (cached) return cached;
+      if (state && (!url.search || (stamped && url.searchParams.size === 1))) {
+        url.search = "";
+        const fallback = await state.cache.match(url.href);
+        if (fallback) return fallback;
+        if (isShell) {
+          const newest = [...state.entries].filter(([key]) => key.startsWith(url.href + "?v=") &&
+            new URL(key).searchParams.size === 1).sort((a, b) => b[1].stored - a[1].stored)[0];
+          if (newest) {
+            const previous = await state.cache.match(newest[0]);
+            if (previous) return previous;
+          }
+        }
+      }
+      throw error;
+    }
+  }
+
+  async function loadAsset(request, network, group, preferred, defer, size) {
+    const url = toUrl(request.url);
+    const version = url.searchParams.get("v");
+    const path = version && /^[a-z0-9]{7,}$/i.test(version) ? url.pathname + "?v=" + version : url.pathname;
+    const pendingHash = url.origin === origin || isBundle(url.pathname) ? contentHash(path) : Promise.resolve();
+    const [client] = await peers(preferred);
+    const hash = client ? await pendingHash : undefined;
+    const peer = await fromPeer(request.url, hash, client);
+    if (peer) {
+      defer(save(request.url, peer.clone(), hash.size, group, hash.sha256));
+      return peer;
+    }
+    const response = await network(request, true);
+    if (response.type === "error") throw new Error("The asset network request failed");
+    if (publicBytes(response, url)) {
+      const copy = response.clone();
+      defer(pendingHash.then(metadata => saveNetwork(request.url, copy, group, metadata, size)));
+      return decoded(response);
+    }
+    return response;
+  }
+
+  function refreshAsset(request, network, group, client, size) {
+    if (warmUrls.has(request.url)) return warmUrls.get(request.url);
+    const work = (async () => {
+      const jobs = [];
+      const response = await asset(request, network, group, client, job => jobs.push(job), size, true);
+      void response.body?.cancel().catch(() => {});
+      await Promise.allSettled(jobs);
+    })().finally(() => warmUrls.delete(request.url));
+    warmUrls.set(request.url, work);
+    return work;
+  }
+
+  async function warmPage(url, network, group) {
+    const key = pageUrl(url).href;
+    const state = await openIndex();
+    const entry = state.entries.get(key);
+    if (entry && Date.now() - entry.stored < REFRESH && await state.cache.match(key)) return;
+    const query = new URLSearchParams({ path: url.pathname + url.search });
+    const response = await metadataRequest("/offline-page.html?" + query);
+    if (!response.ok || response.headers.get("x-webgfa-offline") !== "page") return;
+    const html = await response.text();
+    const bytes = new TextEncoder().encode(html).byteLength;
+    await save(key, decoded(response, html, bytes), bytes, group);
+    // The server stamps scripts and styles in the offline page too. Warm those exact URLs.
+    const urls = new Set();
+    for (const match of html.matchAll(/(?:\b(?:href|src)\s*=\s*["']|")(\/?[^"'\s<>]+\.(?:m?js|css|ico|png|webp)(?:\?v=[\w-]+)?)["']/gi)) {
+      const assetUrl = new URL(match[1], key);
+      if (assetUrl.origin === origin && shellAsset(safeName(assetUrl))) urls.add(assetUrl.href);
+    }
+    await Promise.allSettled([...urls].map(href => prefetch(toUrl(href), network, "", null)));
+  }
+
+  async function prefetch(url, network, group, size) {
+    const state = await openIndex();
+    if (foreground.has(url.href)) await foreground.get(url.href);
+    if (warmUrls.has(url.href)) await warmUrls.get(url.href);
+    if (state.entries.has(url.href) && await state.cache.match(url.href)) return addOwner(url.href, group);
+    return refreshAsset(new Request(url, { credentials: "omit" }), network, group, null, size);
+  }
+
+  function warmShell(network) {
+    if (Date.now() - shellUpdated < REFRESH) return Promise.resolve();
+    shellUpdated = Date.now();
+    return Promise.allSettled([
+      warmPage(toUrl("/"), network, ""), warmPage(toUrl("/toolbar.html"), network, ""),
+      ...shell.map(path => prefetch(toUrl(path), network, "", null)),
+    ]);
+  }
+
+  function warmGame(url, network, group) {
+    if (!group || warming.has(group)) return warming.get(group) || Promise.resolve();
+    const work = nextWarm.catch(() => {}).then(async () => {
+      const query = new URLSearchParams({ path: url.pathname + url.search });
+      const answer = await metadataRequest("/api/content-hashes/game?" + query).catch(() => null);
+      if (!answer?.ok) return;
+      const { files } = await answer.json();
+      const state = await openIndex();
+      const limit = await capacity(state);
+      const keep = [...state.entries.values()].reduce((sum, entry) => sum + (entry.games.length ? 0 : entry.size), 0);
+      let remaining = Math.max(0, limit - keep);
+      // Keep the open game ahead of speculative downloads, including when two tabs open at once.
+      for (let i = 0; i < files.length && state.games.has(group); i += 4) {
+        const jobs = [];
+        for (const file of files.slice(i, i + 4)) {
+          if (file.size > remaining) continue;
+          remaining -= file.size;
+          const next = new URL(file.path, origin);
+          if (next.origin !== origin) continue;
+          if (file.page) {
+            if (group.includes("?") && pageUrl(next).pathname === pageUrl(url).pathname) continue;
+            jobs.push(warmPage(next, network, group));
+          } else {
+            jobs.push(prefetch(next, network, group, file.size));
+          }
+        }
+        await Promise.allSettled(jobs);
+      }
+    }).finally(() => warming.delete(group));
+    warming.set(group, work);
+    nextWarm = work;
+    return work;
+  }
+
+  function offlinePage() {
+    return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><body style="font:1rem system-ui;background:#0b0d11;color:#e6e6e6;padding:2rem"><h1>You’re offline</h1><p>This page hasn’t been saved on this device.</p><p><a href="/" style="color:#b5c7ff">Back to the game library</a></p>', {
+      status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
+
+  async function gameForClient(id) {
+    if (!id) return "";
+    if (clientsByGame.has(id)) return clientsByGame.get(id);
+    const client = await self.clients.get(id);
+    return client ? gameGroup(new URL(client.url)) : "";
+  }
+
+  async function handle(event, network, defer) {
+    const request = event.request;
+    const url = new URL(request.url);
+    const name = safeName(url);
+    const navigation = request.mode === "navigate";
+    const group = gameGroup(url);
+    if (navigation) {
+      const referrer = request.referrer && request.referrer !== "about:client" ? toUrl(request.referrer) : null;
+      const sourceGame = group || (playable(name) ? await gameForClient(event.clientId) ||
+        (referrer?.origin === origin && gameGroup(referrer)) : "");
+      const canSavePage = name === "/" || name === "/index.html" || name === "/toolbar.html" || (playable(name) && htmlPath(name));
+      if (event.resultingClientId && sourceGame) {
+        clientsByGame.set(event.resultingClientId, sourceGame);
+        if (clientsByGame.size > 300) clientsByGame.delete(clientsByGame.keys().next().value);
+      }
+      try {
+        const response = await network(request);
+        if (response.type !== "error" && !response.headers.has("x-webgfa-upstream-unreachable")) {
+          if (canSavePage && response.ok && (response.redirected === false || toUrl(response.url).origin === origin)) {
+            defer(visit(sourceGame));
+            defer(warmPage(url, network, sourceGame));
+            if (group && !request.headers.has("range")) defer(warmGame(url, network, group));
+          }
+          return response;
+        }
+      } catch { /* An offline navigation still gets a public copy if one was saved. */ }
+      const state = canSavePage && await openIndex().catch(() => null);
+      const key = pageUrl(url);
+      const cached = state && await state.cache.match(key.href).catch(() => undefined);
+      if (cached) {
+        defer(visit(sourceGame));
+        if (key.pathname.endsWith("/") && !url.pathname.endsWith("/") && !/\.html?$/i.test(name)) {
+          return Response.redirect(key.href, 302);
+        }
+        return decoded(cached);
+      }
+      return offlinePage();
+    }
+    const owner = shellAsset(name) ? "" : (await gameForClient(event.clientId)) || group;
+    if (!owner && !shellAsset(name)) return network(request);
+    return asset(request, network, owner, event.clientId, defer);
+  }
+
+  function eligible(request) {
+    const url = new URL(request.url);
+    if ((url.origin !== origin && url.origin !== cdnOrigin) || request.method !== "GET" || request.headers.has("authorization") ||
+        request.headers.has("upgrade")) return false;
+    const name = safeName(url);
+    if (!name || /^\/(?:api|scramjet|wisp|admin)(?:\/|$)/i.test(name) || /^\/offline-page\.html$/i.test(name)) return false;
+    if (url.origin === cdnOrigin && origin !== cdnOrigin) {
+      return request.mode !== "navigate" && playable(name) && !htmlPath(name);
+    }
+    if (request.mode === "navigate") return true;
+    return shellAsset(name) || (playable(name) && name !== "/games/" &&
+      (isBundle(name) ? !/\.html?$/i.test(name) : !htmlPath(name)));
+  }
+
+  function direct(request, asset = false) {
+    if (!asset) return fetch(request);
+    // A bundle can redirect to R2. CORS lets us store the bytes under the site's URL.
+    const credentials = request.credentials === "omit" ? "omit" : "same-origin";
+    const cache = request.cache === "only-if-cached" ? "default" : request.cache;
+    return fetch(new Request(request, { mode: "cors", redirect: "follow", credentials, cache }));
+  }
+
+  function respond(event, network = direct) {
+    const jobs = [];
+    const defer = job => jobs.push(Promise.resolve(job).catch(() => {}));
+    const response = handle(event, network, defer).catch(() => network(event.request));
+    event.waitUntil(response.catch(() => {}).then(() => Promise.allSettled(jobs)));
+    return response;
+  }
+
+  function begin(network) {
+    self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
+    self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+    self.addEventListener("message", event => {
+      const client = event.source;
+      if (!client?.url || !client.id) return;
+      const url = new URL(client.url);
+      if (url.origin !== origin && url.href !== "about:blank") return;
+      if (event.data?.type === "webgfa-p2p-ready") {
+        readyClients.add(client.id);
+        event.waitUntil(serialize(async () => {
+          const state = await openIndex();
+          const active = new Set((await self.clients.matchAll({ type: "window", includeUncontrolled: true })).map(window => window.id));
+          await changeIndex(state, ["peers"], store => {
+            for (const id of readyClients) {
+              if (active.has(id)) store("peers").put(true, id);
+              else store("peers").delete(id);
+            }
+          });
+          for (const id of readyClients) if (!active.has(id)) readyClients.delete(id);
+        }).catch(() => {}));
+        return;
+      }
+      if (event.data?.type !== "webgfa-offline-visit" || url.origin !== origin) return;
+      const group = gameGroup(url);
+      const jobs = [warmShell(network)];
+      if (group) {
+        jobs.push(visit(group), warmPage(url, network, group), warmGame(url, network, group));
+      }
+      event.waitUntil(Promise.allSettled(jobs));
+    });
+  }
+
+  self.webgfaOffline = {
+    install() {
+      begin(direct);
+      self.addEventListener("fetch", event => {
+        if (eligible(event.request)) event.respondWith(respond(event));
+      });
+    },
+    launcher(site, network) {
+      upstream = site;
+      begin(network);
+      return { eligible, respond: event => respond(event, network) };
+    },
+  };
+})();
