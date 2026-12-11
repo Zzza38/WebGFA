@@ -7,9 +7,29 @@ import { lastSaveHash, mergeSaveStats, observe, rememberSaveHash } from "./store
 import type { Adapter, StatDef } from "./types.js";
 import krillion, { finishStaleRuns, krillionDay, krillionSaveUploaded, refreshStreaks } from "./games/krillion.js";
 import game2048 from "./games/2048.js";
+import { btd2, btd3, btd4, btd5 } from "./games/btd.js";
+import bloonsPlayerPack from "./games/bloons-player-pack.js";
+import tunnelRush from "./games/tunnel-rush.js";
+import suika from "./games/suika.js";
+import slope from "./games/slope.js";
+import run1 from "./games/run-1.js";
+import run2 from "./games/run-2.js";
+import run3 from "./games/run-3.js";
+import cubefield from "./games/cubefield.js";
+import coreBall from "./games/core-ball.js";
+import cookieClicker from "./games/cookie-clicker.js";
+import { clickerHeroesRemake, clickerHeroesUpdated } from "./games/clicker-heroes.js";
+import bitlife from "./games/bitlife.js";
+import retroBowl from "./games/retro-bowl.js";
+import gunspin from "./games/gunspin.js";
+import ballBlast from "./games/ball-blast.js";
+import { stickmanHook, stickmanHookStandalone } from "./games/stickman-hook.js";
+import polyTrack from "./games/poly-track.js";
+import spaceWaves from "./games/space-waves.js";
+import brotato from "./games/brotato.js";
 
 // ---- Register adapters here (one import above, one entry below). ----
-const registered: Adapter[] = [krillion, game2048];
+const registered: Adapter[] = [krillion, game2048, tunnelRush, btd2, btd3, btd4, btd5, bloonsPlayerPack, slope, run1, run2, run3, cubefield, coreBall, suika, cookieClicker, clickerHeroesRemake, clickerHeroesUpdated, bitlife, retroBowl, gunspin, ballBlast, stickmanHook, stickmanHookStandalone, polyTrack, spaceWaves, brotato];
 
 /** Boards with their own stats, by id. Only games with an adapter have a board: the owner wants scores, not playtime. */
 export const adapters = new Map<string, Adapter>();

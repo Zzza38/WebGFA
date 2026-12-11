@@ -1,5 +1,25 @@
 [
   {
+    "version": "2.0.86",
+    "date": "2026-12-10",
+    "notes": [
+      "Slope has a leaderboard for your best run, with Slope, v1.2, v1.3 and Slope 2 each ranked on their own.",
+      "Run 1, Run 2 and Run 3 each have a leaderboard for levels completed, plus Run 1's Infinite Mode difficulty and Run 3's Infinite Mode distance.",
+      "Cubefield ranks top scores and Core Ball ranks the highest level reached.",
+      "Leaderboards show a single Play button that opens the version you're looking at.",
+      "Bloons Tower Defense 2, 3, 4 and 5 each have a leaderboard: pick a track and a difficulty and see who's beaten it, with BTD4 also counting the round of a saved game.",
+      "Bloons Player Pack 1 ranks levels beaten and your best pop rate on each level.",
+      "Leaderboard pickers count each player once and stay hidden until a board has scores in them.",
+      "Cookie Clicker has a leaderboard for cookies baked all time, cookies per second and prestige, and the numbers keep counting past a googol.",
+      "Clicker Heroes ranks the highest zone you've reached, and Clicker Heroes Updated adds hero souls and ascensions.",
+      "BitLife ranks lives lived, your oldest character and the biggest bank balance, and Gunspin ranks your best distance.",
+      "Retro Bowl and Retro Bowl OLD share one board for career wins, Retro Bowls won, seasons, your best season, biggest win and passing touchdowns.",
+      "Ball Blast, Space Waves, Poly Track and Brotato have leaderboards: best score, levels finished and best endless run, the fastest time on each track, and the highest wave per character and danger level.",
+      "Both Stickman Hooks rank levels finished, each on its own board.",
+      "Tunnel Rush ranks your best distance, and Suika ranks your best score."
+    ]
+  },
+  {
     "version": "2.0.85",
     "date": "2026-12-10",
     "note": "The admin panel looks the same on every tab: one style for fields, dropdowns and buttons, its own confirm boxes instead of the browser's pop-ups, and warning announcements marked with an amber tag instead of a side stripe."
