@@ -86,6 +86,22 @@ window.scramjetApp = ({ name, home, domains, path, warmup, frameId, frameAllow =
         });
     }
 
+    // Scramjet 1.1's "captureErrors" debug hook wraps every .catch() callback and throws away what it returns, so
+    // `promise.catch(() => fallback())` resolves to undefined instead of the fallback's result. Netflix's player
+    // picks its DRM setup that way, gets undefined and spins forever. The hook is off only for the streaming sites
+    // below, so Spotify, TikTok and the rest run exactly as before. Every tool saves the same Scramjet config (the
+    // service worker reads the last one saved), so the list lives here and not in each tool's page.
+    const SITE_FLAGS = {
+        // Netflix (/tools/netflix/): its pages and the hosts its scripts come from. The rewriter checks each script's
+        // own address, so a script from another host would call the hook while the page lacks it.
+        "^https://([a-z0-9-]+\\.)*(netflix\\.com|nflxext\\.com|nflxso\\.net)/": { captureErrors: false },
+        // Disney+ (/tools/disney-plus/): its pages, MyDisney's login and the hosts its scripts come from
+        "^https://([a-z0-9-]+\\.)*(disneyplus\\.com|disney-plus\\.net|bamgrid\\.com|disney\\.com)/": { captureErrors: false },
+        "^https://(d3rvycxfmxcjh\\.cloudfront\\.net|dcf\\.espn\\.com)/": { captureErrors: false },
+        // Prime Video (/tools/prime-video/): its pages, Amazon's sign-in and the hosts its scripts come from
+        "^https://([a-z0-9-]+\\.)*(primevideo\\.com|amazon\\.com|media-amazon\\.com|ssl-images-amazon\\.com|siege-amazon\\.com|aiv-cdn\\.net)/": { captureErrors: false },
+    };
+
     let starting = null;
     async function start() {
         status(`Starting ${name}…`);
@@ -96,6 +112,7 @@ window.scramjetApp = ({ name, home, domains, path, warmup, frameId, frameAllow =
         const scramjet = new ScramjetController({
             prefix: PREFIX,
             files: { wasm: LIB + "/scramjet.wasm.wasm", all: LIB + "/scramjet.all.js", sync: LIB + "/scramjet.sync.js" },
+            siteFlags: SITE_FLAGS,
         });
         await scramjet.init();
 

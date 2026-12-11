@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="/tools/tools.css">
+  <title>Prime Video · WebGFA</title>
+  <style>
+    .pv-gate { display: grid; justify-items: start; gap: 10px; }
+    .pv-status { min-height: 1.5em; margin: 8px 0 16px; font-size: 14px; color: var(--ink-2); }
+    .pv-status[data-tone="error"] { color: var(--danger); }
+    .pv-muted { font-size: 14px; line-height: 1.5; color: var(--ink-2); margin: 0; }
+    .pv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; }
+    /* Once Prime Video is open it covers the whole window, site chrome included. */
+    body.scramjet-open { overflow: hidden; }
+    #prime-video-frame {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      z-index: 2147483646;
+      background: #0f171e;
+    }
+  </style>
+</head>
+
+<body>
+  <script src="/assets/js/site.js"></script>
+
+  <header class="wg-masthead">
+    <div class="wg-shell wg-masthead__inner">
+      <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+      <nav class="wg-nav" aria-label="Site">
+        <a href="/">Catalog</a>
+        <a href="/leaderboards/">Leaderboards</a>
+        <a href="/settings/">Settings</a>
+        <a href="/login/">Login</a>
+        <a href="/account/">Account</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wg-shell wg-page">
+    <div class="wg-heading wg-rise">
+      <h1 class="wg-title">Prime Video</h1>
+      <p>The real Prime Video website, with your own Amazon account. It loads through WebGFA, so it works where
+        primevideo.com is blocked. WebGFA never sees your Amazon password: the connection to Amazon is encrypted inside
+        your browser.</p>
+    </div>
+
+    <section class="wg-panel pv-gate wg-rise" id="gate" hidden>
+      <h2>Log in to watch</h2>
+      <p>Prime Video is only for people with a WebGFA account.</p>
+      <a class="wg-btn" href="/login/">Log in</a>
+    </section>
+
+    <section class="wg-panel pv-gate wg-rise" id="start" hidden>
+      <p class="pv-status" id="status" role="status">Starting Prime Video…</p>
+      <div class="pv-actions">
+        <button class="wg-btn" id="open" type="button">Open Prime Video</button>
+        <button class="wg-btn wg-btn--ghost" id="new-tab" type="button" hidden>Open in a new tab</button>
+      </div>
+      <p class="pv-muted">Sign in with your Amazon account. Amazon may ask you to solve a puzzle or type a code it
+        sends you, because the sign-in comes through WebGFA. You need Prime or a Prime Video plan for most shows.</p>
+      <p class="pv-muted">Every video goes through WebGFA, so if it's slow, Prime Video lowers the quality on its
+        own.</p>
+    </section>
+
+  </main>
+
+  <script src="/tools/spotify-web/lib/scramjet.all.js"></script>
+  <script src="/tools/spotify-web/lib/baremux/index.js"></script>
+  <script src="/assets/js/scramjet-app.js"></script>
+  <script src="./main.js"></script>
+</body>
+
+</html>

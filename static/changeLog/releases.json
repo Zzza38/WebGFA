@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.0.84",
+    "date": "2026-12-10",
+    "notes": [
+      "Added Netflix, the real Netflix website with your own Netflix account; if your password gets turned down, sign in with a code Netflix sends you.",
+      "Added Disney+, the real Disney+ website with your own Disney+ account; Disney emails you a code to sign in.",
+      "Added Prime Video, the real Prime Video website with your own Amazon account."
+    ]
+  },
+  {
     "version": "2.0.83",
     "date": "2026-12-10",
     "notes": [

@@ -1,6 +1,7 @@
 // Scramjet's service worker for the real Spotify and TikTok websites (/tools/spotify-web/, /tools/tiktok/).
 // Also GeForce NOW (/tools/geforce-now/).
 // Also Xbox Cloud Gaming (/tools/xbox/).
+// Also Netflix (/tools/netflix/), Disney+ (/tools/disney-plus/) and Prime Video (/tools/prime-video/).
 // Registered with scope /scramjet/, so it only sees proxied pages under /scramjet/go/ and never the rest of the site.
 //
 // It also runs on the S3 launcher's origin (s3/index.html), where every path is the bucket's and the launcher's
@@ -280,6 +281,12 @@ function toolPage(tail) {
   if (/(^|\.)(geforcenow\.com|nvidia\.com)$/.test(host)) return "/tools/geforce-now/";
   // Xbox Cloud Gaming: its own pages and Microsoft's login pages
   if (/(^|\.)(xbox\.com|live\.com|microsoftonline\.com)$/.test(host)) return "/tools/xbox/";
+  // Netflix
+  if (/(^|\.)netflix\.com$/.test(host)) return "/tools/netflix/";
+  // Disney+: its own pages and MyDisney's login
+  if (/(^|\.)(disneyplus\.com|disney\.com)$/.test(host)) return "/tools/disney-plus/";
+  // Prime Video: its own pages and Amazon's sign-in
+  if (/(^|\.)(primevideo\.com|amazon\.com)$/.test(host)) return "/tools/prime-video/";
   return /(^|\.)tiktok\.com$/.test(host) ? "/tools/tiktok/" : "/tools/spotify-web/";
 }
 
@@ -310,6 +317,25 @@ const PAGE_PATCH = "<script>(() => {"
   + "proto.open = new Proxy(proto.open, { apply(target, self, args) {"
   + "if (args[2] === false) args[2] = true;"
   + "return Reflect.apply(target, self, args);"
+  + "} });"
+  // The streaming tools turn Scramjet's captureErrors hook off for their sites (SITE_FLAGS in
+  // static/assets/js/scramjet-app.js). A script from another host (reCAPTCHA, say) is still rewritten with the
+  // hook's $scramerr() calls in its catch blocks, so give such a page a do-nothing one.
+  + "if (typeof $scramerr === 'undefined') self.$scramerr = () => {};"
+  // location.ancestorOrigins is the one part of location Scramjet 1.1 doesn't rewrite, so a proxied frame saw the
+  // site's own origin (this server, or the launcher) as its parent's. MyDisney's sign-in frame checks that its parent
+  // is a Disney site and stayed silent, leaving Disney+'s sign-in page on "Content is loading". Report the parents'
+  // proxied origins instead, the way a browser would: every frame here is on this one origin, so the parents'
+  // real addresses can be read and decoded. The list stops at the tool page, which is outside the proxy.
+  + "const ancestors = Object.getOwnPropertyDescriptor(Location.prototype, 'ancestorOrigins');"
+  + "if (ancestors?.get) Object.defineProperty(Location.prototype, 'ancestorOrigins', { configurable: true, get() {"
+  + "const list = [];"
+  + "try { for (let w = window; w !== w.parent;) { w = w.parent;"
+  + "const path = w.location.pathname;"
+  + "if (!path.startsWith('/scramjet/go/')) break;"
+  + "list.push(new URL(decodeURIComponent(path.slice(13))).origin); } } catch { return ancestors.get.call(this); }"
+  + "list.item = i => list[i] ?? null; list.contains = origin => list.includes(origin);"
+  + "return Object.freeze(list);"
   + "} });"
   + "document.currentScript?.remove();"
   + "})();</script>";

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="/tools/tools.css">
+  <title>Disney+ · WebGFA</title>
+  <style>
+    .dp-gate { display: grid; justify-items: start; gap: 10px; }
+    .dp-status { min-height: 1.5em; margin: 8px 0 16px; font-size: 14px; color: var(--ink-2); }
+    .dp-status[data-tone="error"] { color: var(--danger); }
+    .dp-muted { font-size: 14px; line-height: 1.5; color: var(--ink-2); margin: 0; }
+    .dp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; }
+    /* Once Disney+ is open it covers the whole window, site chrome included. */
+    body.scramjet-open { overflow: hidden; }
+    #disney-plus-frame {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      z-index: 2147483646;
+      background: #0e0b14;
+    }
+  </style>
+</head>
+
+<body>
+  <script src="/assets/js/site.js"></script>
+
+  <header class="wg-masthead">
+    <div class="wg-shell wg-masthead__inner">
+      <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+      <nav class="wg-nav" aria-label="Site">
+        <a href="/">Catalog</a>
+        <a href="/leaderboards/">Leaderboards</a>
+        <a href="/settings/">Settings</a>
+        <a href="/login/">Login</a>
+        <a href="/account/">Account</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wg-shell wg-page">
+    <div class="wg-heading wg-rise">
+      <h1 class="wg-title">Disney+</h1>
+      <p>The real Disney+ website, with your own Disney+ account. It loads through WebGFA, so it works where
+        disneyplus.com is blocked. WebGFA never sees your Disney password: the connection to Disney is encrypted inside
+        your browser.</p>
+    </div>
+
+    <section class="wg-panel dp-gate wg-rise" id="gate" hidden>
+      <h2>Log in to watch</h2>
+      <p>Disney+ is only for people with a WebGFA account.</p>
+      <a class="wg-btn" href="/login/">Log in</a>
+    </section>
+
+    <section class="wg-panel dp-gate wg-rise" id="start" hidden>
+      <p class="dp-status" id="status" role="status">Starting Disney+…</p>
+      <div class="dp-actions">
+        <button class="wg-btn" id="open" type="button">Open Disney+</button>
+        <button class="wg-btn wg-btn--ghost" id="new-tab" type="button" hidden>Open in a new tab</button>
+      </div>
+      <p class="dp-muted">Sign in with your MyDisney email. Through WebGFA, Disney usually emails you a 6-digit code
+        to type in, so have your email open. You need your own Disney+ plan.</p>
+      <p class="dp-muted">Every video goes through WebGFA, so if it's slow, Disney+ lowers the quality on its own.</p>
+    </section>
+
+  </main>
+
+  <script src="/tools/spotify-web/lib/scramjet.all.js"></script>
+  <script src="/tools/spotify-web/lib/baremux/index.js"></script>
+  <script src="/assets/js/scramjet-app.js"></script>
+  <script src="./main.js"></script>
+</body>
+
+</html>

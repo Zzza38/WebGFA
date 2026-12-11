@@ -30,6 +30,7 @@ import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
 import { libcurlPath } from "@mercuryworkshop/libcurl-transport";
 import { users } from "./database.js";
 import { LAUNCHER_ORIGIN } from "./launcher.js";
+import { startVideoRelay, trackRelaySocket, videoRelayOptions } from "./video-relay.js";
 
 const WISP_PATH = "/wisp/";
 const LIB_PREFIX = "/tools/spotify-web/lib/";
@@ -118,6 +119,86 @@ const XBOX_HOSTS = [
   // The home page's featured rows and their images
   "arc.msn.com", "res.public.onecdn.static.microsoft",
 ];
+// Netflix (www.netflix.com, /tools/netflix/), seen in real traffic logged out: the home page, a title page with its
+// trailer playing, and the login pages (December 2026). Left out: ae.nflximg.net (ad tracking frames) and the ad and
+// analytics hosts the home page loads (Snapchat, TikTok, Facebook, Google Ads, Tapad, OneTrust's cookie banner).
+const NETFLIX_DOMAINS = [
+  // www (pages, the shakti and playapi APIs, MSL), logs (player logs), ichnaea-web and *.perfmetrics (telemetry).
+  // From the player's code (cadmium-playercore), not seen logged out: the Widevine licence requests go to
+  // www.netflix.com (/msl/playapi/cadmium/, service "pbo_licenses") or over the web.ws.prod.cloud.netflix.com
+  // websocket, both under this domain.
+  "netflix.com",
+  // assets (scripts, styles, the player), help (fonts and icons)
+  "nflxext.com",
+  // occ-*.1 and occ.a: images, and the muted preview videos on title pages
+  "nflxso.net",
+  // The video itself: Open Connect servers (ipv4-c<n>-<site>-ix.1.oca) and the speed probes the player sends first
+  // (*.ocga, *.vocga). Seen playing a trailer, which is unencrypted; a series or film comes from the same servers.
+  "nflxvideo.net",
+  // Disney+'s video CDNs
+  "media.dssott.com",
+  // Prime Video's video CDN
+  "pv-cdn.net",
+];
+// Disney+ (www.disneyplus.com, /tools/disney-plus/), seen in real traffic logged out: the home page and the MyDisney
+// login pages (December 2026). Left out: the ad and analytics hosts the home page loads (Google Ads, Adobe, Bing,
+// Reddit, Snapchat, TikTok, Yahoo, Amazon ads, Spotify's pixel, Datadog, log.go.com, ESPN's go.web.plus) and
+// cdn.cookielaw.org (the cookie banner).
+const DISNEY_DOMAINS = [
+  // www (pages) and sanalytics (telemetry)
+  "disneyplus.com",
+  // prod-static: the signed-in web app's scripts
+  "disney-plus.net",
+  // disney.api.edge (APIs and GraphQL), disney.images.edge (artwork), disney.connections.edge (websocket),
+  // static-assets (fonts, icons), client-sdk-configs (the player SDK's settings), cnbl-cdn (images).
+  // From that SDK config (client-sdk-configs.bamgrid.com/.../prod.json), not seen logged out: playback and the
+  // Widevine licence go to disney.playback.edge.bamgrid.com (/v7/playback/..., /widevine/v1/obtain-license) and its
+  // certificate to playback-certs.bamgrid.com, all under this domain.
+  "bamgrid.com",
+  // The video itself: vod-<cdn>-<region>.media.dssott.com (Akamai, Fastly and other CDNs behind one name). Disney
+  // hands these out in each playback response, so they come from Disney's playback setup and DNS (vod-akc-,
+  // vod-ftc- and vod-bgc-na-east-1 all resolve), not from traffic: playing anything needs a subscription.
+  "dssott.com",
+];
+const DISNEY_HOSTS = [
+  // MyDisney, the login behind Disney+'s own sign-in pages
+  "login.disney.com",
+  // The logged-out home page's scripts (a Next.js app on CloudFront)
+  "d3rvycxfmxcjh.cloudfront.net",
+  // MyDisney's sign-in widget (OneID's Bootstrap.js). Without it the sign-in page stays empty.
+  "dcf.espn.com",
+];
+// Prime Video (www.primevideo.com, /tools/prime-video/), seen in real traffic logged out: the home page, a title page
+// with its trailer playing (Widevine-encrypted, licence included) and Amazon's sign-in pages (December 2026). Left out:
+// Amazon's metrics and telemetry (fls-na and unagi.amazon.com, *.minerva.devices.a2z.com,
+// global.telemetry.insights.video.a2z.com, prod.us-east-1.sonar.prime-video.amazon.dev).
+const PRIME_DOMAINS = [
+  // www (pages), na (sign-in return), atv-ps (the playback API: GetVodPlaybackResources, GetWidevineLicense,
+  // StartSession)
+  "primevideo.com",
+  // The video itself (*.ta.vod-dash.main.amazon.pv-cdn.net and *.mid-pop-vod-dash...) and subtitles and seek
+  // previews (cf-timedtext.aux, cf-trickplay.aux), all on CloudFront
+  "pv-cdn.net",
+  // cloudfront.xp-assets: the player's scripts and styles
+  "aiv-cdn.net",
+  // ters-draper1.us-east-1: seen during trailer playback
+  "aiv-delivery.net",
+];
+const PRIME_HOSTS = [
+  // Amazon's sign-in pages (/ap/signin)
+  "www.amazon.com",
+  // Scripts, styles and images for Prime Video and Amazon's sign-in
+  "m.media-amazon.com", "images-na.ssl-images-amazon.com",
+  // RefreshPlaybackSettings, the callback each playback response names
+  "atv-guava-us.amazon.com",
+  // The sign-in page's script that encrypts the password before it's sent (Amazon's "Siege")
+  "static.siege-amazon.com",
+];
+// Hosts that only a pattern can name. Prime Video's backup video CDN is Akamai, at a<number>vod-dash-pv-ta-amazon
+// .akamaized.net (seen: a25, a56, a186, a237). akamaized.net is shared by every Akamai customer, so only that exact
+// shape is allowed. Each playback response lists it after CloudFront, and the player switches to it when a CloudFront
+// request fails.
+const HOST_PATTERNS = [/^a\d{1,4}vod-dash-pv-ta-amazon\.akamaized\.net$/];
 const DOMAINS = [
   // Spotify: web player, APIs (spclient, api-partner), dealer websocket, login, images, audio and DRM licences
   "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net", "spotify.net", "pscdn.co",
@@ -129,6 +210,12 @@ const DOMAINS = [
   ...GFN_DOMAINS,
   // Xbox Cloud Gaming (see XBOX_DOMAINS above)
   ...XBOX_DOMAINS,
+  // Netflix (see NETFLIX_DOMAINS above)
+  ...NETFLIX_DOMAINS,
+  // Disney+ (see DISNEY_DOMAINS above)
+  ...DISNEY_DOMAINS,
+  // Prime Video (see PRIME_DOMAINS above)
+  ...PRIME_DOMAINS,
 ];
 const HOSTS = [
   // Spotify audio served from Akamai (not seen logged out; playback needs a Spotify login)
@@ -150,13 +237,30 @@ const HOSTS = [
   ...GFN_HOSTS,
   // Xbox Cloud Gaming (see XBOX_HOSTS above)
   ...XBOX_HOSTS,
+  // Disney+ (see DISNEY_HOSTS above)
+  ...DISNEY_HOSTS,
+  // Prime Video (see PRIME_HOSTS above)
+  ...PRIME_HOSTS,
 ];
 const HOST_SET = new Set(HOSTS);
+// The video CDNs of the streaming tools. Only streams to these are counted, and limited when the owner turns that on
+// (src/video-relay.ts). Spotify's audio and TikTok's videos are left out on purpose.
+const VIDEO_DOMAINS = [
+  // Netflix's Open Connect servers
+  "nflxvideo.net",
+  // Disney+'s video CDNs
+  "media.dssott.com",
+  // Prime Video's video CDN (subtitles and seek previews on cf-*.aux.pv-cdn.net count too; they're small)
+  "pv-cdn.net",
+  // Prime Video's Akamai backup (see HOST_PATTERNS). Spotify's audio is on akamaized.net too and stays out.
+  ...HOST_PATTERNS,
+];
 const MAX_DENIED_LOGGED = 500;
 
 export function hostAllowed(host: string): boolean {
   host = host.toLowerCase().replace(/\.$/, "");
   if (HOST_SET.has(host)) return true;
+  if (HOST_PATTERNS.some(pattern => pattern.test(host))) return true;
   return DOMAINS.some(domain => host === domain || host.endsWith("." + domain));
 }
 
@@ -221,6 +325,7 @@ function configureWisp() {
     hostname_whitelist: [
       ...DOMAINS.map(domain => new RegExp(`^(?:[a-z0-9-]+\\.)*${escape(domain)}\\.?$`, "i")),
       ...HOSTS.map(host => new RegExp(`^${escape(host)}\\.?$`, "i")),
+      ...HOST_PATTERNS.map(pattern => new RegExp(pattern.source.replace(/\$$/, "\\.?$"), "i")),
     ],
     port_whitelist: [443],
     allow_direct_ip: false,
@@ -285,7 +390,8 @@ function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   connections.add(connection);
   socket.once("close", () => connections.delete(connection));
   socket.on("error", () => {});
-  wisp.routeRequest(req, socket, head);
+  trackRelaySocket(socket);
+  wisp.routeRequest(req, socket, head, videoRelayOptions(user));
 }
 
 // Signing out ends the relay too, not just new connections.
@@ -300,7 +406,7 @@ function dropEndedSessions() {
 const FALLBACK_PAGE = `<!doctype html><meta charset="utf-8"><title>Reload</title>
 <p style="font:16px system-ui;color:#ccc">This page didn't load. Reload the page to try again.</p>
 <script>(() => {
-  if (["spotify-frame", "tiktok-frame", "geforce-now-frame", "xbox-frame"].includes(window.frameElement?.id)) return;
+  if (["spotify-frame", "tiktok-frame", "geforce-now-frame", "xbox-frame", "netflix-frame", "disney-plus-frame", "prime-video-frame"].includes(window.frameElement?.id)) return;
   const tail = location.pathname.slice(${JSON.stringify(PROXY_PREFIX.length)});
   let host = "";
   try { host = new URL(decodeURIComponent(tail)).hostname; } catch {}
@@ -309,11 +415,15 @@ const FALLBACK_PAGE = `<!doctype html><meta charset="utf-8"><title>Reload</title
   if (/(^|\\.)(geforcenow\\.com|nvidia\\.com)$/.test(host)) tool = "/tools/geforce-now/";
   // Xbox Cloud Gaming: its own pages and Microsoft's login pages
   if (/(^|\\.)(xbox\\.com|live\\.com|microsoftonline\\.com)$/.test(host)) tool = "/tools/xbox/";
+  if (/(^|\\.)netflix\\.com$/.test(host)) tool = "/tools/netflix/";
+  if (/(^|\\.)(disneyplus\\.com|disney\\.com)$/.test(host)) tool = "/tools/disney-plus/";
+  if (/(^|\\.)(primevideo\\.com|amazon\\.com)$/.test(host)) tool = "/tools/prime-video/";
   location.replace(tool + "?to=" + encodeURIComponent(tail));
 })();</script>`;
 
 export function registerSpotifyWeb(app: FastifyInstance) {
   configureWisp();
+  startVideoRelay(VIDEO_DOMAINS);
   app.server.on("upgrade", handleUpgrade);
   setInterval(dropEndedSessions, SESSION_RECHECK_MS).unref();
 

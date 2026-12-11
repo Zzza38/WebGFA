@@ -1,0 +1,241 @@
+/*
+ * Controls shared by the tool pages (YouTube, Fake Spotify, Save Data Manager and the Scramjet tools).
+ * Loaded after /assets/css/webgfa.css, so everything here is built from its tokens.
+ */
+
+/* ---------- Select: the .wg-input look with a drawn chevron instead of the browser's arrow ---------- */
+
+select.wg-input {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-right: 38px;
+    background-image:
+        linear-gradient(45deg, transparent 50%, var(--ink-2) 50%),
+        linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+    background-position: calc(100% - 20px) 52%, calc(100% - 15px) 52%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    cursor: pointer;
+}
+
+select.wg-input:hover {
+    border-color: var(--ink-3);
+}
+
+select.wg-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+select.wg-input option {
+    background: var(--bg-2);
+    color: var(--ink);
+}
+
+/* ---------- Search inputs: the same clear button as the catalog search ---------- */
+
+input[type="search"].wg-input::-webkit-search-cancel-button {
+    filter: invert(.7);
+    cursor: pointer;
+}
+
+/* ---------- Checkboxes: the same box as the admin panel's, from the site tokens ---------- */
+
+.tl-check {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: none;
+    display: inline-grid;
+    place-content: center;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    background: var(--bg-3);
+    cursor: pointer;
+    transition: background-color .12s, border-color .12s;
+}
+
+.tl-check:hover {
+    border-color: var(--accent);
+}
+
+.tl-check:checked,
+.tl-check:indeterminate {
+    border-color: var(--accent);
+    background: var(--accent);
+}
+
+.tl-check:checked::after {
+    content: "";
+    width: 9px;
+    height: 5px;
+    border-left: 2px solid var(--on-accent);
+    border-bottom: 2px solid var(--on-accent);
+    transform: translateY(-1px) rotate(-45deg);
+}
+
+.tl-check:indeterminate::after {
+    content: "";
+    width: 9px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--on-accent);
+}
+
+.tl-check:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.tl-check:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+/* ---------- Disclosure: a drawn chevron instead of the browser's triangle ---------- */
+
+.tl-details > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: fit-content;
+    list-style: none;
+    cursor: pointer;
+}
+
+.tl-details > summary::-webkit-details-marker {
+    display: none;
+}
+
+.tl-details > summary::before {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin: 0 2px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform .2s var(--ease);
+}
+
+.tl-details[open] > summary::before {
+    transform: translateY(1px) rotate(-135deg);
+}
+
+.tl-details > summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 4px;
+}
+
+/* ---------- Dialogs: confirmations and sheets on every tool page ---------- */
+
+.tl-dialog {
+    width: min(560px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    padding: 20px;
+    color: var(--ink);
+    box-shadow: var(--shadow);
+    overflow: auto;
+}
+
+/* .wg-panel's position: relative and its sibling margin would pin a modal dialog to the top instead of the middle of the screen. */
+.tl-dialog:modal {
+    position: fixed;
+    margin: auto;
+}
+
+.tl-dialog::backdrop {
+    background: rgb(0 0 0 / .72);
+}
+
+.tl-dialog > form {
+    display: grid;
+    gap: 12px;
+}
+
+.tl-dialog h2 {
+    margin: 0;
+    font-size: 21px;
+    line-height: 1.25;
+}
+
+.tl-dialog form > p {
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--ink-2);
+}
+
+.tl-dialog__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+/* The close button on dialogs and panels, matching the site's sign-up dialog. */
+.tl-close {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--ink-3);
+    font: 400 24px/1 var(--font-display);
+    cursor: pointer;
+    transition: color .15s, background-color .15s;
+}
+
+.tl-close:hover {
+    background: var(--bg-3);
+    color: var(--ink);
+}
+
+@media (max-width: 640px) {
+    .tl-dialog {
+        padding: 16px;
+    }
+}
+
+/* ---------- Notes shown over a proxied site (Scramjet tools) ---------- */
+
+.tl-note {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    z-index: 2147483647;
+    width: min(560px, calc(100% - 32px));
+    padding: 18px 20px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-lg);
+    background: var(--bg-2);
+    color: var(--ink-2);
+    box-shadow: var(--shadow);
+    font: 400 15px/1.5 var(--font-display);
+    translate: -50% 0;
+    animation: wg-rise .25s var(--ease);
+}
+
+.tl-note p {
+    margin: 0 0 14px;
+}
+
+.tl-note strong {
+    color: var(--ink);
+}
+
+.tl-note__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
