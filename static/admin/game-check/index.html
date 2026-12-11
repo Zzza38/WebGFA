@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebGFA Broken Games</title>
+<meta name="description" content="A triage checklist of WebGFA games that failed an automated browser check, grouped into broken, probably broken, needs a look, and emulator games that weren't started. Each row links to the game and shows what went wrong; you mark games as working or still broken as you test them. Dark and light themes, compact list layout like a QA bug tracker.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one triage column. Summary strip, verdict tabs, search, then a dense list of game rows. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --line: #e2e5eb; --ink: #161a22; --muted: #5d6573;
+  --accent: #2d5bff; --broken: #d23b3b; --probably: #d98a12; --look: #6a5cd6; --emu: #6b7280; --ok: #1d9a5b;
+  --chip: #eef1f6;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1116; --panel: #161a21; --line: #262c36; --ink: #e8ebf1; --muted: #98a1b0;
+  --accent: #6f8dff; --broken: #f06363; --probably: #f0a838; --look: #9a8cf2; --emu: #8b93a1; --ok: #3cc27e;
+  --chip: #1f242d; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e1116; --panel: #161a21; --line: #262c36; --ink: #e8ebf1; --muted: #98a1b0;
+  --accent: #6f8dff; --broken: #f06363; --probably: #f0a838; --look: #9a8cf2; --emu: #8b93a1; --ok: #3cc27e;
+  --chip: #1f242d; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font-ui);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 28px 48px; display: grid; gap: 20px; }
+h1 { font-size: 26px; line-height: 1.2; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+.lede { margin: 6px 0 0; color: var(--muted); max-width: 65ch; }
+.summary { display: flex; flex-wrap: wrap; gap: 8px 18px; font-family: var(--font-mono); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.summary b { color: var(--ink); font-weight: 500; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tab { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  border-radius: 999px; padding: 6px 12px; font: 500 14px var(--font-ui); cursor: pointer; }
+.tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.tab .n { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tab[aria-selected="true"] { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+.tab:not([aria-selected="true"]):hover, .act:hover { border-color: var(--accent); }
+.search:hover { border-color: var(--muted); }
+.tab:focus-visible, .act:focus-visible, .search:focus-visible, .open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.search { flex: 1 1 240px; min-width: 0; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  border-radius: 8px; padding: 9px 12px; font: 15px var(--font-ui); }
+.filter { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
+.filter input { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin: 0; display: inline-grid; place-content: center;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer; }
+.filter input:hover { border-color: var(--accent); }
+.filter input:checked { background: var(--accent); border-color: var(--accent); }
+.filter input:checked::after { content: ""; width: 8px; height: 4px; border-left: 2px solid var(--panel); border-bottom: 2px solid var(--panel); transform: translateY(-1px) rotate(-45deg); }
+.filter input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.filter { cursor: pointer; }
+.note { margin: 0; color: var(--muted); font-size: 14px; max-width: 70ch; }
+.list { display: grid; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 14px; padding: 12px 14px; border-top: 1px solid var(--line); align-items: start; }
+.row:first-child { border-top: 0; }
+.main { min-width: 0; display: grid; gap: 3px; }
+.name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.name strong { font-weight: 600; }
+.path { font-family: var(--font-mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.problem { font-size: 14px; }
+.evidence { font-family: var(--font-mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.side { display: grid; gap: 6px; justify-items: end; }
+.open { color: var(--accent); font-weight: 500; font-size: 14px; text-decoration: none; white-space: nowrap; }
+.open:hover { text-decoration: underline; }
+.acts { display: flex; gap: 4px; }
+.act { border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 6px; padding: 3px 8px; font: 500 12px var(--font-ui); cursor: pointer; white-space: nowrap; }
+.act[aria-pressed="true"][data-v="works"] { background: var(--ok); border-color: var(--ok); color: #fff; }
+.act[aria-pressed="true"][data-v="broken"] { background: var(--broken); border-color: var(--broken); color: #fff; }
+.row.done .main { opacity: .55; }
+.empty { padding: 28px 16px; color: var(--muted); text-align: center; }
+.more { justify-self: center; }
+.loading { color: var(--muted); }
+@media (max-width: 560px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .side { grid-column: 1; justify-items: start; grid-auto-flow: column; align-items: center; justify-content: start; gap: 12px; margin-top: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>WebGFA broken games</h1>
+    <p class="lede"><a href="/admin/" class="open">← Admin</a><br>Every game in the catalog was opened in a real browser, given a click on its start button, and screenshotted twice. These are the ones that didn't look right. Open each one, then mark whether it works.</p>
+  </header>
+  <div class="summary" id="summary"><span class="loading">Loading the results…</span></div>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <p class="note" id="note"></p>
+  <div class="tools">
+    <input class="search" id="search" type="search" placeholder="Search by game name or problem" aria-label="Search games" autocomplete="off">
+    <label class="filter"><input type="checkbox" id="hide-done"> Hide games I've marked</label>
+  </div>
+  <div class="list" id="list" aria-live="polite"></div>
+</div>
+
+<script>
+const GROUPS = [
+  { id: "broken", label: "Broken", color: "var(--broken)", note: "Clear failures: an error page, a missing file, a crash, or a blank screen with errors." },
+  { id: "probably-broken", label: "Probably broken", color: "var(--probably)", note: "Stuck on a loading screen or blank with no errors after about 15 seconds. Some may just be slow." },
+  { id: "look", label: "Needs a look", color: "var(--look)", note: "The checker couldn't tell: still loading at the end, an odd splash screen, or a missing screenshot." },
+  { id: "emulator", label: "Emulator games", color: "var(--emu)", note: "These were checked before the start-button click worked for emulators, so they stopped at \"Start game\". The screenshot proves nothing either way. Spot-check a few rather than all of them." },
+];
+const SITE = "";
+const KEY = "webgfa-broken-games-marks";
+let marks = {};
+try { marks = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { marks = {}; }
+const saveMarks = () => { try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch {} };
+let games = [], meta = {}, group = "broken", query = "", shown = 120;
+const $ = id => document.getElementById(id);
+
+function el(tag, attrs = {}, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v; else if (k === "style") node.style.cssText = v; else node.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null) node.append(kid);
+  return node;
+}
+
+function renderSummary() {
+  const marked = Object.values(marks);
+  $("summary").replaceChildren(
+    el("span", {}, el("b", {}, String(meta.checked)), " games checked"),
+    el("span", {}, el("b", {}, String(meta.fine)), " looked fine"),
+    el("span", {}, el("b", {}, String(games.length)), " listed here"),
+    el("span", {}, el("b", {}, String(marked.filter(v => v === "works").length)), " marked working"),
+    el("span", {}, el("b", {}, String(marked.filter(v => v === "broken").length)), " confirmed broken"),
+  );
+}
+
+function renderTabs() {
+  $("tabs").replaceChildren(...GROUPS.map(g => {
+    const count = games.filter(x => x.b === g.id).length;
+    const tab = el("button", { class: "tab", role: "tab", type: "button", "aria-selected": String(g.id === group), style: `--c: ${g.color}` },
+      el("span", { class: "dot" }), g.label, el("span", { class: "n" }, String(count)));
+    tab.addEventListener("click", () => { group = g.id; shown = 120; renderTabs(); renderList(); });
+    return tab;
+  }));
+  $("note").textContent = GROUPS.find(g => g.id === group).note;
+}
+
+function renderList() {
+  const q = query.trim().toLowerCase();
+  const hideDone = $("hide-done").checked;
+  const color = GROUPS.find(g => g.id === group).color;
+  const rows = games.filter(x => x.b === group
+    && (!q || (x.n + " " + x.p + " " + x.e).toLowerCase().includes(q))
+    && !(hideDone && marks[x.l]));
+  const list = $("list");
+  if (!rows.length) { list.replaceChildren(el("div", { class: "empty" }, q ? "No games match that search." : "Nothing left in this group.")); return; }
+  const items = rows.slice(0, shown).map(x => {
+    const mark = marks[x.l];
+    const row = el("div", { class: "row" + (mark ? " done" : ""), style: `--c: ${color}` },
+      el("div", { class: "main" },
+        el("div", { class: "name" }, el("strong", {}, x.n), el("span", { class: "path" }, x.l)),
+        el("div", { class: "problem" }, x.p),
+        el("div", { class: "evidence" }, x.e)),
+      el("div", { class: "side" },
+        el("a", { class: "open", href: SITE + x.l, target: "_blank", rel: "noopener" }, "Open game ↗"),
+        el("div", { class: "acts" }, ...[["works", "Works"], ["broken", "Still broken"]].map(([v, label]) => {
+          const b = el("button", { class: "act", type: "button", "data-v": v, "aria-pressed": String(mark === v) }, label);
+          b.addEventListener("click", () => {
+            if (marks[x.l] === v) delete marks[x.l]; else marks[x.l] = v;
+            saveMarks(); renderSummary(); renderList();
+          });
+          return b;
+        }))));
+    return row;
+  });
+  if (rows.length > shown) {
+    const more = el("div", { class: "empty" }, el("button", { class: "tab more", type: "button" }, `Show ${Math.min(120, rows.length - shown)} more of ${rows.length - shown}`));
+    more.querySelector("button").addEventListener("click", () => { shown += 120; renderList(); });
+    items.push(more);
+  }
+  list.replaceChildren(...items);
+}
+
+$("search").addEventListener("input", e => { query = e.target.value; shown = 120; renderList(); });
+$("hide-done").addEventListener("change", renderList);
+
+fetch("games.json").then(r => r.json()).then(data => {
+  games = data.games; meta = data.meta;
+  renderSummary(); renderTabs(); renderList();
+}).catch(() => { $("summary").textContent = "Couldn't load the results file. Reload the page to try again."; });
+</script>
+
+</body>
+</html>

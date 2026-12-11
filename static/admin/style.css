@@ -130,19 +130,6 @@ body {
 
 .search-bar input {
     width: 100%;
-    min-height: 44px;
-    padding: 10px 14px;
-    border: 1px solid var(--line-2);
-    border-radius: var(--radius);
-    background: var(--bg);
-    color: var(--ink);
-    font: 400 15px/1.4 var(--font-display);
-}
-
-.search-bar input:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 /* Tables */
@@ -256,6 +243,7 @@ tbody tr:hover {
     display: flex;
     align-items: center;
     gap: 6px;
+    white-space: nowrap;
 }
 
 .row-actions .small-btn,
@@ -324,7 +312,6 @@ tbody tr:hover {
 }
 
 .small-btn {
-    margin-right: 5px;
     border-color: var(--line-2);
     background: var(--bg-3);
     color: var(--ink);
@@ -333,6 +320,18 @@ tbody tr:hover {
 .small-btn:hover {
     border-color: var(--accent);
     color: var(--accent);
+}
+
+/* Every admin button looks the same when it can't be pressed. */
+:is(.primary-btn, .secondary-btn, .cancel-btn, .danger-btn, .small-btn):disabled {
+    opacity: .4;
+    cursor: default;
+    pointer-events: none;
+}
+
+/* Links styled as buttons look like the buttons beside them. */
+a:is(.primary-btn, .secondary-btn, .cancel-btn, .danger-btn, .small-btn) {
+    text-decoration: none;
 }
 
 /* Permission Badges */
@@ -407,37 +406,35 @@ tbody tr:hover {
     gap: 12px;
 }
 
-.modal-content label {
-    margin-top: 6px;
+/* Form labels: the modals and the announcement composer share this look. */
+.modal-content label,
+.announce-field > span {
     color: var(--ink-2);
     font: 500 11px/1.4 var(--font-mono);
     letter-spacing: .06em;
     text-transform: uppercase;
 }
 
+.modal-content label {
+    margin-top: 6px;
+}
+
 .modal-content label span {
     color: var(--ink);
 }
 
-.modal-content input,
-.modal-content select,
-.modal-content textarea {
-    width: 100%;
-    min-height: 44px;
-    padding: 10px 12px;
-    border: 1px solid var(--line-2);
-    border-radius: var(--radius);
-    background: var(--bg);
-    color: var(--ink);
-    font: 400 15px/1.4 var(--font-display);
+/* Hints inside a label, like "optional". */
+.modal-content label small,
+.announce-field > span small {
+    margin-left: 6px;
+    color: var(--ink-3);
+    font: 400 12px/1.4 var(--font-display);
+    letter-spacing: 0;
+    text-transform: none;
 }
 
-.modal-content input:focus,
-.modal-content select:focus,
-.modal-content textarea:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+.modal-content :is(input:not([type="checkbox"]), select, textarea) {
+    width: 100%;
 }
 
 .modal-content .check-row {
@@ -448,18 +445,30 @@ tbody tr:hover {
     cursor: pointer;
 }
 
-.modal-content .check-row input {
-    width: 18px;
-    min-height: 18px;
-    height: 18px;
-    margin: 0;
-    padding: 0;
-    accent-color: var(--accent);
-}
-
 .modal-content textarea {
     min-height: 100px;
-    resize: vertical;
+}
+
+/* The confirm and notice dialog (main.js adminDialog) that replaces the browser's alert() and confirm(). */
+#admin-dialog .modal-content {
+    width: min(420px, 100%);
+}
+
+#admin-dialog h2 {
+    margin-bottom: 10px;
+}
+
+.dialog-message {
+    color: var(--ink-2);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
+.modal-actions .danger-btn {
+    min-height: 40px;
+    padding: 9px 16px;
+    font-size: 14px;
 }
 
 .modal-actions {
@@ -552,25 +561,30 @@ tbody tr:hover {
         padding: 20px;
     }
 }
+/* Short page intros and descriptions under a heading. */
+.panel-note {
+    max-width: 75ch;
+    margin: 0 0 14px;
+    color: var(--ink-2);
+    line-height: 1.5;
+}
+
 #analytics-tab { min-height: 0; }
 .analytics-head, .analytics-controls, .analytics-summary, .analytics-gamehead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.analytics-head { flex-wrap: wrap; margin-bottom: 20px; }
-.analytics-head h2 { margin: 0; font-size: clamp(24px, 3vw, 34px); letter-spacing: -.04em; }
+.analytics-head { flex-wrap: wrap; margin-bottom: 22px; }
+.analytics-head h2 { margin: 0; font-size: 24px; }
 .analytics-controls { gap: 8px; }
 #analytics-unit { display: flex; padding: 3px; margin: 0; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); }
 .analytics-sr, #analytics-unit input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #analytics-unit span { display: block; padding: 8px 12px; color: var(--ink-2); cursor: pointer; font: 600 13px/1 var(--font-display); border-radius: 6px; }
 #analytics-unit input:checked + span { background: var(--bg-4); color: var(--ink); }
 #analytics-unit input:focus-visible + span, #analytics-tab button:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
-#analytics-tab .analytics-icon { width: 36px; height: 36px; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--line-2); border-radius: 9px; background: var(--bg-2); color: var(--ink); cursor: pointer; }
-#analytics-tab .analytics-icon:hover:enabled { background: var(--bg-4); }
-#analytics-tab .analytics-icon:disabled { opacity: .32; cursor: default; }
-.analytics-card { border: 1px solid var(--line); border-radius: 12px; padding: clamp(14px, 2.5vw, 28px); background: var(--bg); }
-.analytics-caption, .analytics-dates, .analytics-gamehead span, #analytics-since { color: var(--ink-2); font-size: 13px; }
+.analytics-card { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: clamp(14px, 2.5vw, 28px); background: var(--bg); }
+.analytics-dates, .analytics-gamehead span { color: var(--ink-2); font-size: 13px; }
 #analytics-total { display: block; font: 700 clamp(40px, 5vw, 60px)/1.1 var(--font-display); letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
 .analytics-dates { text-align: right; }
 #analytics-period { margin: 0 0 7px; }
-.analytics-dates div { display: flex; justify-content: end; gap: 5px; }
+.analytics-dates div { display: flex; justify-content: end; gap: 6px; }
 #analytics-bars { margin-top: 18px; display: flex; overflow-x: auto; padding: 2px; scrollbar-width: thin; }
 #analytics-bars button { flex: 1 0 24px; display: grid; grid-template-rows: 112px 20px; padding: 0; border: 0; background: transparent; color: var(--ink-2); cursor: pointer; }
 #analytics-bars.quiet button { grid-template-rows: 16px 20px; }
@@ -582,11 +596,10 @@ tbody tr:hover {
 #analytics-bars button:hover i, #analytics-bars button[aria-pressed=true] i { opacity: 1; }
 .analytics-tick { padding-top: 6px; white-space: nowrap; font: 10px var(--font-mono); }
 .analytics-gamehead { margin: 26px 0 12px; flex-wrap: wrap; }
-.analytics-gamehead h3 { margin: 0; font-size: 21px; letter-spacing: -.03em; }
-#analytics-empty { border-block: 1px solid var(--line); padding: 22px 0; color: var(--ink-2); }
+.analytics-gamehead h3 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
 #analytics-table :is(td,th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 #analytics-rows img { width: 40px; height: 40px; object-fit: cover; border-radius: 7px; vertical-align: middle; margin-right: 10px; }
-#analytics-since { margin: 14px 0 0; font-size: 12px; }
+#analytics-since { margin: 14px 0 0; }
 @media(max-width: 560px) {
     #analytics-tab { padding: 14px; }
     #analytics-table :is(td,th) { padding: 8px 5px; font-size: 12px; }
@@ -599,14 +612,12 @@ tbody tr:hover {
 
 /* Self-play tab (selfplay.js). Reuses the Player counts card, track and tick styles. */
 #selfplay-tab { min-height: 0; }
-.sp-muted { color: var(--ink-2); font-size: 12px; font-weight: 400; letter-spacing: 0; }
-.sp-error { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--bg-2); color: var(--ink); }
-.sp-section { margin: 26px 0 12px; font-size: 21px; letter-spacing: -.03em; }
+.sp-muted { color: var(--ink-3); font-size: 12.5px; font-weight: 400; letter-spacing: 0; }
+.sp-section .sp-muted { margin-left: 4px; }
+#sp-error { margin: 0 0 14px; padding: 0; }
+.sp-section { margin: 30px 0 12px; font-size: 20px; letter-spacing: -.02em; }
 .sp-section:first-of-type { margin-top: 0; }
-.sp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
-.sp-tile { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--bg); display: grid; gap: 4px; align-content: start; }
-.sp-tile strong { font: 700 clamp(24px, 2.6vw, 32px)/1.1 var(--font-display); letter-spacing: -.04em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.sp-chart { margin-top: 14px; }
+.sp-chart { margin-top: 0; }
 .sp-charthead { margin: 0 0 4px; }
 #sp-axis { display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0 21px; color: var(--ink-2); font: 10px var(--font-mono); text-align: right; min-width: 3ch; }
 #sp-bars { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; padding: 2px; scrollbar-width: thin; }
@@ -619,13 +630,98 @@ tbody tr:hover {
 #sp-tip { margin: 10px 0 0; min-height: 1.4em; }
 .sp-toggle { display: flex; padding: 3px; margin: 0; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); }
 .sp-toggle input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.sp-toggle span { display: block; padding: 7px 11px; color: var(--ink-2); cursor: pointer; font: 600 13px/1 var(--font-display); border-radius: 6px; }
+.sp-toggle span { display: block; padding: 8px 12px; color: var(--ink-2); cursor: pointer; font: 600 13px/1 var(--font-display); border-radius: 6px; }
 .sp-toggle input:checked + span { background: var(--bg-4); color: var(--ink); }
 .sp-toggle input:focus-visible + span { outline: 2px solid var(--accent-2); outline-offset: 2px; }
 #sp-table :is(td,th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 #sp-since { margin: 14px 0 0; }
+#sp-optout-msg:empty { display: none; }
 @media (max-width: 560px) {
     #selfplay-tab { padding: 14px; }
-    .sp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #sp-bars .sp-col { grid-template-rows: 110px 20px; }
 }
+
+.sp-optout-form { max-width: 420px; margin: 0 0 12px; }
+
+/* An inline form: fields and the buttons beside them share one height. */
+.field-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.field-row > :is(input, select) { flex: 1 1 180px; min-width: 0; }
+.field-row > :is(.small-btn, .danger-btn) { min-height: 38px; padding-inline: 12px; }
+
+/* One field look for the whole admin page: text, search, email, password and number inputs, selects and textareas. */
+:is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
+    min-height: 38px;
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background-color: var(--bg);
+    color: var(--ink);
+    font: 400 14px/1.4 var(--font-display);
+    letter-spacing: normal;
+    text-transform: none;
+    transition: border-color .15s, box-shadow .15s;
+}
+:is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea)::placeholder { color: var(--ink-3); opacity: 1; }
+:is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):hover { border-color: var(--ink-3); }
+:is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+textarea { resize: vertical; }
+/* A chevron drawn from the page's tokens instead of the browser's select arrow. */
+select:not([multiple]) {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 34px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+    background-position: right 17px center, right 12px center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+    cursor: pointer;
+}
+select option { background: var(--bg-2); color: var(--ink); }
+input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+input[type="search"] { appearance: none; -webkit-appearance: none; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button,
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; margin: 0; }
+/* Forms (the modals, the user search and the announcement composer) use the larger size. */
+:is(.modal-content, .search-bar, .announce-field) :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 15px;
+}
+:is(.modal-content, .search-bar, .announce-field) select { padding-right: 36px; }
+/* Inside table rows, fields match the 30px row buttons. */
+.stats-table-container td select { min-height: 30px; padding: 4px 28px 4px 8px; font-size: 13px; background-position: right 13px center, right 8px center; }
+
+/* One checkbox look for the whole admin page, from the page's own tokens instead of the browser's control. */
+input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    display: inline-grid;
+    place-content: center;
+    vertical-align: -3px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    background: var(--bg-3);
+    cursor: pointer;
+    transition: background .12s, border-color .12s;
+}
+input[type="checkbox"]:hover { border-color: var(--accent); }
+input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+input[type="checkbox"]:checked::after {
+    content: "";
+    width: 8px;
+    height: 4px;
+    border-left: 2px solid var(--bg);
+    border-bottom: 2px solid var(--bg);
+    transform: translateY(-1px) rotate(-45deg);
+}
+input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -97,13 +97,50 @@ function setupModals() {
     });
 }
 
+let modalOpener = null;
+
 function openModal(modalId) {
-    document.getElementById(modalId).classList.add('active');
+    const modal = document.getElementById(modalId);
+    modalOpener = document.activeElement;
+    modal.classList.add('active');
+    // Keyboard users land in the dialog: its first field, or its main button.
+    const first = modal.querySelector('input:not([type="hidden"]), select, textarea, .primary-btn');
+    first?.focus();
 }
 
 function closeModal(modalId) {
-    document.getElementById(modalId).classList.remove('active');
+    const modal = document.getElementById(modalId);
+    if (!modal.classList.contains('active')) return;
+    modal.classList.remove('active');
+    modal.dispatchEvent(new Event('modal-close'));
+    if (!document.querySelector('.modal.active') && modalOpener?.isConnected) modalOpener.focus();
 }
+
+// The admin page's own confirm and notice dialog, so nothing falls back to the browser's alert() or confirm().
+// adminDialog({ title, message, confirmLabel, danger, cancel }) resolves true for the main button and false otherwise.
+function adminDialog({ title, message = '', confirmLabel = 'OK', danger = false, cancel = true }) {
+    const modal = document.getElementById('admin-dialog');
+    const ok = document.getElementById('admin-dialog-ok');
+    const no = document.getElementById('admin-dialog-cancel');
+    document.getElementById('admin-dialog-title').textContent = title;
+    document.getElementById('admin-dialog-message').textContent = message;
+    document.getElementById('admin-dialog-message').hidden = !message;
+    ok.textContent = confirmLabel;
+    ok.className = danger ? 'danger-btn' : 'primary-btn';
+    no.hidden = !cancel;
+    return new Promise(resolve => {
+        let answer = false;
+        const choose = () => { answer = true; closeModal('admin-dialog'); };
+        ok.addEventListener('click', choose, { once: true });
+        modal.addEventListener('modal-close', () => {
+            ok.removeEventListener('click', choose);
+            resolve(answer);
+        }, { once: true });
+        openModal('admin-dialog');
+        ok.focus();
+    });
+}
+window.adminDialog = adminDialog;
 
 // ===== USER MANAGEMENT =====
 
@@ -167,7 +204,7 @@ async function loadUsers() {
         renderUsersTable(filteredUsers);
     } catch (error) {
         console.error('Error loading users:', error);
-        showError('Failed to load users');
+        document.getElementById('users-tbody').innerHTML = '<tr><td colspan="9" class="in-empty">Users couldn\'t load. Reload the page to try again.</td></tr>';
     }
 }
 
@@ -188,7 +225,7 @@ function renderUsersTable(users) {
     });
 
     if (users.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; padding: 20px;">No users found</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="in-empty">No users match that search.</td></tr>';
         return;
     }
 
@@ -198,7 +235,7 @@ function renderUsersTable(users) {
                 <button type="button" class="in-link in-user" data-player="account:${escapeHtml(user.username)}" title="Open player analytics"><strong title="${escapeHtml(user.username)}">${escapeHtml(user.username)}</strong></button>
                 <div class="password-container">
                     <span class="password-text" data-password="${escapeHtml(user.password)}">••••••••</span>
-                    <button class="password-toggle" title="Show/Hide Password">
+                    <button type="button" class="password-toggle" title="Show or hide password" aria-label="Show or hide ${escapeHtml(user.username)}'s password">
                         <svg class="eye-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                             <circle cx="12" cy="12" r="3"></circle>
@@ -211,13 +248,13 @@ function renderUsersTable(users) {
             <td class="num">${user.playtimeMs ? window.WebGFA.formatPlaytime(user.playtimeMs) : '—'}</td>
             <td class="num">${user.lastPlayed ? formatDate(user.lastPlayed) : '—'}</td>
             <td class="num">${user.coins}</td>
-            <td>${user.email ? `<span class="cell-truncate" title="${escapeHtml(user.email)}">${escapeHtml(user.email)}</span>` : '<span class="cell-empty">N/A</span>'}</td>
-            <td>${user.creationDate ? formatDate(user.creationDate) : 'N/A'}</td>
+            <td>${user.email ? `<span class="cell-truncate" title="${escapeHtml(user.email)}">${escapeHtml(user.email)}</span>` : '<span class="cell-empty">—</span>'}</td>
+            <td>${user.creationDate ? formatDate(user.creationDate) : '<span class="cell-empty">—</span>'}</td>
             <td>
                 <div class="row-actions">
-                    <button class="small-btn edit-user-btn" data-username="${escapeHtml(user.username)}">Edit</button>
-                    <button class="small-btn coins-btn" data-username="${escapeHtml(user.username)}">Coins</button>
-                    <button class="danger-btn delete-user-btn" data-username="${escapeHtml(user.username)}">Delete</button>
+                    <button type="button" class="small-btn edit-user-btn" data-username="${escapeHtml(user.username)}">Edit</button>
+                    <button type="button" class="small-btn coins-btn" data-username="${escapeHtml(user.username)}">Coins</button>
+                    <button type="button" class="danger-btn delete-user-btn" data-username="${escapeHtml(user.username)}">Delete</button>
                 </div>
             </td>
         </tr>
@@ -434,9 +471,13 @@ async function deleteUser(username) {
         return;
     }
 
-    if (!confirm(`Are you sure you want to delete user "${username}"? This action cannot be undone.`)) {
-        return;
-    }
+    const sure = await adminDialog({
+        title: `Delete ${username}?`,
+        message: 'This removes the account for good. It can\'t be undone.',
+        confirmLabel: 'Delete',
+        danger: true,
+    });
+    if (!sure) return;
 
     try {
         const response = await fetch('/api/admin-delete-user', {
@@ -524,9 +565,9 @@ function escapeHtml(text) {
 }
 
 function showSuccess(message) {
-    alert(message); // Simple alert for now - can be replaced with toast notifications
+    adminDialog({ title: 'Done', message, cancel: false });
 }
 
 function showError(message) {
-    alert('Error: ' + message);
+    adminDialog({ title: 'That didn\'t work', message, cancel: false });
 }

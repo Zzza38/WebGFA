@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.85",
+    "date": "2026-12-10",
+    "note": "The admin panel looks the same on every tab: one style for fields, dropdowns and buttons, its own confirm boxes instead of the browser's pop-ups, and warning announcements marked with an amber tag instead of a side stripe."
+  },
+  {
     "version": "2.0.84",
     "date": "2026-12-10",
     "notes": [

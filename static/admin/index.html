@@ -18,7 +18,7 @@
                 <h1>Admin Panel</h1>
             </div>
             <div class="admin-info">
-                <span id="admin-username">Loading...</span>
+                <span id="admin-username">Loading…</span>
                 <a href="/" class="back-link">← Back to Site</a>
             </div>
         </header>
@@ -51,12 +51,12 @@
             <!-- Users Tab -->
             <div id="users-tab" class="tab-panel">
                 <div class="panel-header">
-                    <h2>User Management</h2>
-                    <button id="create-user-btn" class="primary-btn">+ Create User</button>
+                    <h2>Users</h2>
+                    <button type="button" id="create-user-btn" class="primary-btn">+ Create user</button>
                 </div>
 
                 <div class="search-bar">
-                    <input type="text" id="user-search" placeholder="Search users...">
+                    <input type="search" id="user-search" placeholder="Search users…" aria-label="Search users" autocomplete="off">
                 </div>
 
                 <div class="users-table-container">
@@ -75,7 +75,7 @@
                             </tr>
                         </thead>
                         <tbody id="users-tbody">
-                            <tr><td colspan="10" style="text-align: center; padding: 20px;">Loading...</td></tr>
+                            <tr><td colspan="9" class="in-empty">Loading…</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -86,11 +86,23 @@
                 <div class="panel-header">
                     <h2 id="reports-heading">Broken game reports</h2>
                     <div class="in-filters">
-                        <label class="reports-toggle"><input type="checkbox" id="reports-resolved"> Show fixed</label>
+                        <label class="in-check"><input type="checkbox" id="reports-resolved"> Show fixed</label>
                         <button type="button" id="reports-refresh" class="small-btn">Refresh</button>
                     </div>
                 </div>
                 <div id="reports-body"><p class="in-empty">Loading…</p></div>
+            </section>
+
+            <!-- Leaderboards Tab -->
+            <section id="leaderboards-tab" class="tab-panel" aria-labelledby="leaderboards-heading">
+                <div class="panel-header">
+                    <h2 id="leaderboards-heading">Leaderboards</h2>
+                    <div class="in-filters">
+                        <a class="small-btn" href="/leaderboards/" target="_blank" rel="noopener">Open public page</a>
+                        <button type="button" id="lb-admin-refresh" class="small-btn">Refresh</button>
+                    </div>
+                </div>
+                <div id="lb-admin-body"><p class="in-empty">Loading…</p></div>
             </section>
 
             <!-- Announcements Tab -->
@@ -136,22 +148,22 @@
             <!-- Messages Tab -->
             <div id="messages-tab" class="tab-panel">
                 <div class="panel-header">
-                    <h2>Message Moderation</h2>
+                    <h2>Messages</h2>
                     <a href="/tools/messages/?room=global" class="primary-btn">Open Global chat</a>
                 </div>
-                <p>Open a message's actions in Global chat to edit or remove it.</p>
+                <p class="panel-note">Open a message's actions in Global chat to edit or remove it.</p>
             </div>
 
             <section id="analytics-tab" class="tab-panel" aria-labelledby="analytics-heading">
 <div class="analytics-head"><h2 id="analytics-heading">Player counts</h2>
-<div class="analytics-controls"><fieldset id="analytics-unit"><legend class="analytics-sr">Time interval</legend><label><input type="radio" name="analytics-unit" value="hour" checked><span>Hour</span></label><label><input type="radio" name="analytics-unit" value="day" ><span>Day</span></label><label><input type="radio" name="analytics-unit" value="week" ><span>Week</span></label></fieldset><button type="button" id="analytics-refresh" class="analytics-icon" aria-label="Refresh counts" title="Refresh counts"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5 M19.5 12a7.5 7.5 0 1 0-2.2 5.3"/></svg></button></div></div>
+<div class="analytics-controls"><fieldset id="analytics-unit"><legend class="analytics-sr">Time interval</legend><label><input type="radio" name="analytics-unit" value="hour" checked><span>Hour</span></label><label><input type="radio" name="analytics-unit" value="day" ><span>Day</span></label><label><input type="radio" name="analytics-unit" value="week" ><span>Week</span></label></fieldset><button type="button" id="analytics-refresh" class="small-btn">Refresh</button></div></div>
 <div class="analytics-card">
-<div class="analytics-summary"><div><div class="analytics-caption">Unique players</div><strong id="analytics-total">—</strong></div><div class="analytics-dates"><p id="analytics-period" aria-live="polite"></p><div><button type="button" id="analytics-prev" class="analytics-icon" aria-label="Earlier intervals" title="Earlier intervals"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><button type="button" id="analytics-next" class="analytics-icon" aria-label="Later intervals" title="Later intervals"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button></div></div></div>
+<div class="analytics-summary"><div><div class="in-stat-label">Unique players</div><strong id="analytics-total">—</strong></div><div class="analytics-dates"><p id="analytics-period" aria-live="polite"></p><div><button type="button" id="analytics-prev" class="small-btn" aria-label="Earlier intervals">‹ Earlier</button><button type="button" id="analytics-next" class="small-btn" aria-label="Later intervals">Later ›</button></div></div></div>
 <div class="analytics-plot"><div id="analytics-axis" aria-hidden="true" hidden><span></span><span>0</span></div><div id="analytics-bars" role="group" aria-label="Choose a time interval"></div></div></div>
 <div class="analytics-gamehead"><h3>Games played</h3><span id="analytics-games"></span></div>
-<div id="analytics-empty" hidden>No games played during this interval.</div>
+<p id="analytics-empty" class="in-empty" hidden>No games played during this interval.</p>
 <div id="analytics-table" class="stats-table-container" hidden><table><thead><tr><th>Game</th><th>Players</th><th>Plays</th><th>Playtime</th></tr></thead><tbody id="analytics-rows"></tbody></table></div>
-<p id="analytics-since"></p>
+<p id="analytics-since" class="in-note"></p>
 </section>
             <!-- Self-play Tab: Rookery chess self-play run by visitors -->
             <section id="selfplay-tab" class="tab-panel" aria-labelledby="selfplay-heading">
@@ -159,31 +171,40 @@
                     <h2 id="selfplay-heading">Self-play</h2>
                     <div class="analytics-controls">
                         <span id="sp-updated" class="sp-muted" aria-live="polite"></span>
-                        <button type="button" id="sp-refresh" class="analytics-icon" aria-label="Refresh self-play stats" title="Refresh"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5 M19.5 12a7.5 7.5 0 1 0-2.2 5.3"/></svg></button>
+                        <button type="button" id="sp-refresh" class="small-btn">Refresh</button>
                     </div>
                 </div>
-                <p id="sp-error" class="sp-error" role="alert" hidden></p>
+                <p id="sp-error" class="in-empty" role="alert" hidden></p>
 
                 <h3 class="sp-section">Right now <span class="sp-muted">last 5 minutes</span></h3>
-                <div class="sp-tiles" id="sp-now"></div>
+                <div class="in-stats" id="sp-now"></div>
 
                 <div class="analytics-card sp-chart">
                     <div class="analytics-gamehead sp-charthead"><h3>Positions per hour</h3><span id="sp-chart-note">last 48 hours</span></div>
                     <div class="analytics-plot"><div id="sp-axis" aria-hidden="true"><span></span><span>0</span></div><div id="sp-bars" role="img" aria-label="Positions per hour"></div></div>
-                    <p id="sp-tip" class="sp-muted" aria-live="polite">Hover a bar for its hour.</p>
+                    <p id="sp-tip" class="in-note" aria-live="polite">Hover a bar for its hour.</p>
                 </div>
 
                 <h3 class="sp-section">WebGFA visitors</h3>
-                <div class="sp-tiles" id="sp-webgfa"></div>
+                <div class="in-stats" id="sp-webgfa"></div>
 
                 <h3 class="sp-section">Rookery server <span class="sp-muted">every site, lifetime</span></h3>
-                <div class="sp-tiles" id="sp-rookery"></div>
+                <div class="in-stats" id="sp-rookery"></div>
 
                 <div class="analytics-gamehead"><h3>Top contributors</h3>
                     <fieldset id="sp-range" class="sp-toggle"><legend class="analytics-sr">Time range</legend><label><input type="radio" name="sp-range" value="day" checked><span>24 hours</span></label><label><input type="radio" name="sp-range" value="allTime"><span>All time</span></label></fieldset>
                 </div>
-                <div class="stats-table-container"><table id="sp-table"><thead><tr><th>Account</th><th>Positions</th><th>Games</th><th>Rejected</th></tr></thead><tbody id="sp-rows"></tbody></table></div>
-                <p id="sp-since" class="sp-muted"></p>
+                <div class="stats-table-container"><table id="sp-table"><thead><tr><th>Account</th><th>Positions</th><th>Games</th><th>Rejected</th><th><span class="analytics-sr">Self-play</span></th></tr></thead><tbody id="sp-rows"></tbody></table></div>
+                <p id="sp-since" class="in-note"></p>
+
+                <h3 class="sp-section">Opted out</h3>
+                <p class="panel-note">These accounts never run self-play. Their pages skip the self-play script, and the server refuses their self-play requests, which also stops a tab that is already running it. Guests can't be opted out because they have no username.</p>
+                <form id="sp-optout-form" class="sp-optout-form field-row">
+                    <input id="sp-optout-name" type="text" placeholder="Username" autocomplete="off" spellcheck="false" required aria-label="Username to opt out">
+                    <button type="submit" class="small-btn">Opt out</button>
+                </form>
+                <p id="sp-optout-msg" class="in-note" role="status"></p>
+                <div class="stats-table-container"><table id="sp-optout-table"><thead><tr><th>Account</th><th>Opted out</th><th>By</th><th><span class="analytics-sr">Undo</span></th></tr></thead><tbody id="sp-optouts"></tbody></table></div>
             </section>
 
             <!-- Stats Tab -->
@@ -198,20 +219,20 @@
             <!-- System Tab -->
             <div id="system-tab" class="tab-panel">
                 <div class="panel-header">
-                    <h2>System Management</h2>
+                    <h2>System</h2>
                 </div>
 
                 <div class="system-actions">
                     <div class="action-card">
-                        <h3>Database Backup</h3>
+                        <h3>Database backup</h3>
                         <p>Export WebGFA users, game stats, and archived messages as JSON.</p>
-                        <button id="export-db-btn" class="primary-btn">Export Database</button>
+                        <button type="button" id="export-db-btn" class="primary-btn">Export database</button>
                     </div>
 
                     <div class="action-card">
-                        <h3>System Logs</h3>
-                        <p>Download CSV logs of all page visits</p>
-                        <button id="download-logs-btn" class="primary-btn">Download Logs</button>
+                        <h3>System logs</h3>
+                        <p>Download CSV logs of all page visits.</p>
+                        <button type="button" id="download-logs-btn" class="primary-btn">Download logs</button>
                     </div>
                 </div>
             </div>
@@ -228,19 +249,24 @@
     </div>
 
     <!-- Modals -->
-    <div id="create-user-modal" class="modal">
+    <div id="create-user-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="create-user-title">
         <div class="modal-content">
-            <h2>Create New User</h2>
+            <h2 id="create-user-title">Create user</h2>
             <form id="create-user-form" autocomplete="off">
+                <label for="new-username">Username</label>
                 <input type="text" id="new-username" placeholder="Username" required autocomplete="off">
+                <label for="new-password">Password</label>
                 <input type="password" id="new-password" placeholder="Password" required autocomplete="new-password">
-                <input type="email" id="new-email" placeholder="Email (optional)" autocomplete="off">
+                <label for="new-email">Email <small>optional</small></label>
+                <input type="email" id="new-email" placeholder="Email" autocomplete="off">
+                <label for="new-permissions">Permissions</label>
                 <select id="new-permissions">
-                    <option value="">Regular User</option>
+                    <option value="">Regular user</option>
                     <option value="admin">Admin</option>
                 </select>
                 <label class="check-row"><input type="checkbox" id="new-test"> Test account (hidden from analytics)</label>
-                <input type="number" id="new-coins" placeholder="Initial Coins" value="100">
+                <label for="new-coins">Starting coins</label>
+                <input type="number" id="new-coins" placeholder="100" value="100">
                 <div class="modal-actions">
                     <button type="submit" class="primary-btn">Create</button>
                     <button type="button" class="cancel-btn modal-close">Cancel</button>
@@ -249,54 +275,66 @@
         </div>
     </div>
 
-    <div id="edit-user-modal" class="modal">
+    <div id="edit-user-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-user-title">
         <div class="modal-content">
-            <h2>Edit User: <span id="edit-username-display"></span></h2>
+            <h2 id="edit-user-title">Edit user: <span id="edit-username-display"></span></h2>
             <form id="edit-user-form" autocomplete="off">
                 <input type="hidden" id="edit-username">
 
-                <label>Permissions:</label>
+                <label for="edit-permissions">Permissions</label>
                 <select id="edit-permissions">
-                    <option value="">Regular User</option>
+                    <option value="">Regular user</option>
                     <option value="admin">Admin</option>
                 </select>
                 <label class="check-row"><input type="checkbox" id="edit-test"> Test account (hidden from analytics)</label>
 
-                <label for="edit-email">Email (leave blank to remove):</label>
+                <label for="edit-email">Email <small>leave blank to remove</small></label>
                 <input type="email" id="edit-email" placeholder="Email" maxlength="254" autocomplete="off">
 
-                <label>New Password (leave blank to keep current):</label>
-                <input type="password" id="edit-password" placeholder="New password (optional)" autocomplete="new-password">
+                <label for="edit-password">New password <small>leave blank to keep the current one</small></label>
+                <input type="password" id="edit-password" placeholder="New password" autocomplete="new-password">
 
-                <label>Current Coins: <span id="current-coins-display">0</span></label>
+                <label>Current coins: <span id="current-coins-display">0</span></label>
 
                 <div class="modal-actions">
-                    <button type="submit" class="primary-btn">Save Changes</button>
+                    <button type="submit" class="primary-btn">Save changes</button>
                     <button type="button" class="cancel-btn modal-close">Cancel</button>
                 </div>
             </form>
         </div>
     </div>
 
-    <div id="manage-coins-modal" class="modal">
+    <div id="manage-coins-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="coins-title">
         <div class="modal-content">
-            <h2>Manage Coins: <span id="coins-username-display"></span></h2>
+            <h2 id="coins-title">Manage coins: <span id="coins-username-display"></span></h2>
             <form id="manage-coins-form">
                 <input type="hidden" id="coins-username">
 
-                <label>Current Balance: <span id="coins-balance-display">0</span></label>
+                <label>Current balance: <span id="coins-balance-display">0</span></label>
 
-                <label>Amount to Add/Remove:</label>
-                <input type="number" id="coins-amount" placeholder="Enter amount (positive to add, negative to remove)" required>
+                <label for="coins-amount">Amount <small>positive adds, negative removes</small></label>
+                <input type="number" id="coins-amount" placeholder="Amount" required>
 
-                <label>Reason:</label>
-                <input type="text" id="coins-reason" placeholder="Reason for adjustment (optional)">
+                <label for="coins-reason">Reason <small>optional</small></label>
+                <input type="text" id="coins-reason" placeholder="Reason for the change">
 
                 <div class="modal-actions">
-                    <button type="submit" class="primary-btn">Update Coins</button>
+                    <button type="submit" class="primary-btn">Update coins</button>
                     <button type="button" class="cancel-btn modal-close">Cancel</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- Confirmations and notices (main.js adminDialog), instead of the browser's alert() and confirm(). -->
+    <div id="admin-dialog" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="admin-dialog-title" aria-describedby="admin-dialog-message">
+        <div class="modal-content">
+            <h2 id="admin-dialog-title"></h2>
+            <p id="admin-dialog-message" class="dialog-message"></p>
+            <div class="modal-actions">
+                <button type="button" id="admin-dialog-ok" class="primary-btn">OK</button>
+                <button type="button" id="admin-dialog-cancel" class="cancel-btn modal-close">Cancel</button>
+            </div>
         </div>
     </div>
 
@@ -306,5 +344,6 @@
     <script type="module" src="./insights.js"></script>
     <script type="module" src="./reports.js"></script>
     <script type="module" src="./announcements.js"></script>
+    <script type="module" src="./leaderboards.js"></script>
 </body>
 </html>

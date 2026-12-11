@@ -105,7 +105,7 @@ async function load() {
         el("prev").disabled = !data.hasEarlier;
         if (latest) select(data.buckets.find(b => b.start === previous) ?? latest);
     } catch {
-        if (request === batch) el("period").textContent = "Couldn’t load analytics. Use Refresh to try again.";
+        if (request === batch) el("period").textContent = "Couldn't load player counts. Use Refresh to try again.";
     } finally {
         if (request === batch) el("next").disabled = history.length < 2;
     }

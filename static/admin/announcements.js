@@ -43,11 +43,12 @@ function render(list) {
         const state = on
             ? (item.ends_at ? `live until ${when(item.ends_at)}` : "live until ended")
             : `ended ${when(item.ended_at ?? item.ends_at)}`;
-        return el("li", { className: "report-item announce-item" + (on ? "" : " is-fixed") + (item.tone === "warning" ? " is-warning" : "") },
+        // The tone shows as a colored tag, the same way the banner itself is colored, not as a side stripe.
+        return el("li", { className: "report-item announce-item" + (on ? "" : " is-fixed") },
             el("h3", { textContent: item.message }),
             end,
             el("p", { className: "report-meta" },
-                el("span", { className: "report-reason", textContent: item.tone === "warning" ? "Warning" : "Info" }),
+                el("span", { className: "report-reason " + (item.tone === "warning" ? "tone-warning" : "tone-info"), textContent: item.tone === "warning" ? "Warning" : "Info" }),
                 ` ${item.author} · ${when(item.created_at)} · ${state}`),
             item.link ? el("p", { className: "report-note" }, el("a", { href: item.link, target: "_blank", rel: "noopener", textContent: item.link })) : null);
     })));
@@ -59,7 +60,7 @@ async function load() {
         if (!response.ok) throw new Error();
         render((await response.json()).announcements);
     } catch {
-        body.replaceChildren(el("p", { className: "in-empty", textContent: "Announcements couldn't load." }));
+        body.replaceChildren(el("p", { className: "in-empty", textContent: "Couldn't load announcements. Reload the page to try again." }));
     }
 }
 

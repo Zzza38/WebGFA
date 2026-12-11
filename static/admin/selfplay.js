@@ -25,17 +25,18 @@ function bytes(n) {
 
 function tiles(host, items) {
     host.replaceChildren(...items.map(([label, value, note]) => {
+        // Same stat tile as the Dashboard (insights.css .in-stat).
         const tile = document.createElement("div");
-        tile.className = "sp-tile";
+        tile.className = "in-stat";
         const caption = document.createElement("div");
-        caption.className = "analytics-caption";
+        caption.className = "in-stat-label";
         caption.textContent = label;
         const strong = document.createElement("strong");
         strong.textContent = value;
         tile.append(caption, strong);
         if (note) {
             const small = document.createElement("div");
-            small.className = "sp-muted";
+            small.className = "in-stat-hint";
             small.textContent = note;
             tile.append(small);
         }
@@ -77,8 +78,8 @@ function contributors() {
     rows.replaceChildren();
     if (!list.length) {
         const cell = rows.insertRow().insertCell();
-        cell.colSpan = 4;
-        cell.className = "sp-muted";
+        cell.colSpan = 5;
+        cell.className = "in-empty";
         cell.textContent = "No uploads in this range yet.";
         return;
     }
@@ -86,8 +87,84 @@ function contributors() {
         const row = rows.insertRow();
         row.insertCell().textContent = a.account === "guest" ? "Guests (not signed in)" : a.account;
         for (const value of [a.positions, a.games, a.rejected]) row.insertCell().textContent = whole(value);
+        const action = row.insertCell();
+        if (a.account !== "guest") {
+            const out = optOuts.some(o => o.username === a.account);
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "small-btn";
+            button.textContent = out ? "Opted out" : "Opt out";
+            button.disabled = out;
+            button.addEventListener("click", () => setOptOut(a.account, true));
+            action.append(button);
+        }
     }
 }
+
+// ---------- Opt-outs (src/selfplay-optout.ts) ----------
+let optOuts = [];
+
+function renderOptOuts() {
+    const rows = $("optouts");
+    rows.replaceChildren();
+    if (!optOuts.length) {
+        const cell = rows.insertRow().insertCell();
+        cell.colSpan = 4;
+        cell.className = "in-empty";
+        cell.textContent = "Nobody is opted out.";
+    }
+    for (const o of optOuts) {
+        const row = rows.insertRow();
+        row.insertCell().textContent = o.username;
+        row.insertCell().textContent = new Date(o.at).toLocaleString();
+        row.insertCell().textContent = o.by;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "small-btn";
+        button.textContent = "Allow again";
+        button.addEventListener("click", () => setOptOut(o.username, false));
+        row.insertCell().append(button);
+    }
+    if (report) contributors();
+}
+
+async function loadOptOuts() {
+    try {
+        const response = await fetch("/api/admin-selfplay-optouts", { cache: "no-store" });
+        if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+        optOuts = (await response.json()).optOuts;
+        renderOptOuts();
+    } catch (error) {
+        $("optout-msg").textContent = "Couldn't load the opt-out list. " + (error?.message ?? "");
+    }
+}
+
+async function setOptOut(username, optedOut) {
+    $("optout-msg").textContent = "";
+    try {
+        const response = await fetch("/api/admin-selfplay-optout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, optedOut }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || `The server answered ${response.status}.`);
+        optOuts = data.optOuts;
+        renderOptOuts();
+        $("optout-msg").textContent = optedOut
+            ? `${username} is opted out. Their open tabs stop self-play at their next request.`
+            : `${username} runs self-play again from their next page load.`;
+    } catch (error) {
+        $("optout-msg").textContent = error?.message ?? "That didn't work.";
+    }
+}
+
+$("optout-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const name = $("optout-name").value.trim();
+    if (!name) return;
+    setOptOut(name, true).then(() => { $("optout-name").value = ""; });
+});
 
 function render(data) {
     report = data;
@@ -106,16 +183,16 @@ function render(data) {
         ["Average rate", rate(all.averagePositionsPerSec) + "/s", `${short(all.averagePositionsPerDay)} positions per active day`],
         ["Positions per game", rate(all.positionsPerGame)],
         ["Rejected games", percent(all.rejectRate), `${whole(all.rejected)} rejected by the server's checks`],
-        ["Best hour", all.peakHour ? short(all.peakHour.positions) : "–", all.peakHour ? hourLabel(all.peakHour.start) : "no uploads yet"],
+        ["Best hour", all.peakHour ? short(all.peakHour.positions) : "—", all.peakHour ? hourLabel(all.peakHour.start) : "no uploads yet"],
     ]);
     if (rookery) {
         tiles($("rookery"), [
             ["Positions", short(rookery.positions), whole(rookery.positions)],
             ["Games", short(rookery.games), whole(rookery.games)],
-            ["Positions per game", rookery.games ? rate(rookery.positions / rookery.games) : "–"],
+            ["Positions per game", rookery.games ? rate(rookery.positions / rookery.games) : "—"],
             ["Sessions", whole(rookery.sessions)],
             ["Contributors today", whole(rookery.contributorsToday)],
-            ["WebGFA's share", rookery.positions ? percent(Math.min(1, all.positions / rookery.positions)) : "–", "of all positions, since WebGFA tracking began"],
+            ["WebGFA's share", rookery.positions ? percent(Math.min(1, all.positions / rookery.positions)) : "—", "of all positions, since WebGFA tracking began"],
             ["Storage", bytes(rookery.storage?.usedBytes ?? 0), `of ${bytes(rookery.storage?.capBytes ?? 0)}${rookery.storage?.full ? " · FULL, uploads are refused" : ""}`],
         ]);
     } else {
@@ -148,7 +225,7 @@ function tick() {
     if (!tab.classList.contains("active") || document.hidden) return;
     load().finally(() => { timer = setTimeout(tick, 15_000); });
 }
-document.querySelector('[data-tab="selfplay"]').addEventListener("click", () => setTimeout(tick));
+document.querySelector('[data-tab="selfplay"]').addEventListener("click", () => { setTimeout(tick); loadOptOuts(); });
 document.addEventListener("visibilitychange", tick);
 $("refresh").addEventListener("click", load);
 $("range").addEventListener("change", contributors);

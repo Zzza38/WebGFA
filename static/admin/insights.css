@@ -83,9 +83,8 @@
 
 /* Tables */
 .in-table-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
-.in-search, .in-select { min-height: 38px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--bg); color: var(--ink); font: 400 14px var(--font-display); }
+/* .in-search and .in-select take the shared admin field look from style.css. */
 .in-search { flex: 1 1 220px; max-width: 360px; }
-.in-search:focus, .in-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .in-table th, .in-table td { padding: 10px 14px; }
 .in-table td { font-size: 14px; }
 th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -98,7 +97,6 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .in-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .in-pager > div { display: flex; gap: 6px; }
 .in-page-info { color: var(--ink-3); font: 500 11.5px var(--font-mono); }
-.in-pager .small-btn:disabled { opacity: .35; cursor: default; }
 .in-row-link { cursor: pointer; }
 .in-game { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .in-game-cell { min-width: 200px; }
@@ -111,7 +109,6 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .in-when { white-space: nowrap; }
 .in-when strong { font-weight: 600; }
 .in-check { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13.5px; cursor: pointer; }
-.in-check input { accent-color: var(--accent); }
 
 /* Links to players and games */
 .in-link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
@@ -172,31 +169,42 @@ html.in-sheet-open, html.in-sheet-open body { overflow: hidden; }
 .in-wide { grid-column: 1 / -1; }
 
 /* Broken game reports */
-.tab-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: var(--accent, #007bff); color: #fff; font-size: 11px; line-height: 1; }
+.tab-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 11px; line-height: 1; }
 .tab-count[hidden] { display: none; }
-.reports-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; cursor: pointer; }
 .report-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.report-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 12px 14px; border: 1px solid var(--line, #2a2f38); border-radius: 8px; background: var(--bg-2, #111419); }
+.report-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); }
+/* Text stays in the first column even when a row has no button (an ended announcement). */
+.report-item > :not(button) { grid-column: 1; }
 .report-item.is-fixed { opacity: .55; }
-.report-item h3 { margin: 0; font-size: 15px; }
-.report-item h3 a { color: inherit; }
+.report-item h3 { margin: 0; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+.report-item h3 a { color: inherit; text-decoration: none; }
+.report-item h3 a:hover { color: var(--accent-2); text-decoration: underline; text-underline-offset: 3px; }
 .report-meta { margin: 0; color: var(--ink-3); font-size: 12.5px; }
-.report-reason { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 4px; background: color-mix(in oklab, #f87171, transparent 82%); color: #fca5a5; font-size: 12px; }
-.report-note { grid-column: 1 / -1; margin: 4px 0 0; color: var(--ink-2); font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-reason { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 4px; background: color-mix(in oklab, var(--danger), transparent 82%); color: color-mix(in oklab, var(--danger), var(--ink) 35%); font-size: 12px; }
+/* Announcement tones use the banner's own colors (assets/js/announcements.js). */
+.report-reason.tone-info { background: var(--accent-soft); color: color-mix(in oklab, var(--accent), var(--ink) 35%); }
+.report-reason.tone-warning { background: color-mix(in oklab, #e3a008, transparent 80%); color: #f5c451; }
+.report-item .report-note { grid-column: 1 / -1; margin: 4px 0 0; color: var(--ink-2); font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .report-item .small-btn { grid-row: 1 / span 2; grid-column: 2; white-space: nowrap; }
 
-/* Announcements tab */
-.announce-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--line, #2a2f38); border-radius: 8px; background: var(--bg-2, #111419); }
-.announce-field { display: grid; gap: 6px; min-width: 0; color: var(--ink-3); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.announce-field small { margin-left: 6px; color: var(--ink-3); font-weight: 400; letter-spacing: 0; text-transform: none; }
+/* Links inside admin tabs and panels that open another page. */
+.report-note a, .lb-admin-block td a { color: var(--accent-2); text-decoration: none; }
+.report-note a:hover, .lb-admin-block td a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Leaderboards tab (leaderboards.js) */
+.lb-admin-block + .lb-admin-block { margin-top: 30px; }
+.lb-admin-block > .in-section { margin-top: 0; }
+.lb-admin-block td { vertical-align: middle; }
+.lb-admin-block .field-row { max-width: 900px; }
+
+/* Announcements tab. Labels and fields share the modal styles in style.css. */
+.announce-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); }
+.announce-field { display: grid; gap: 6px; min-width: 0; }
 .announce-field--wide { grid-column: 1 / -1; }
-.announce-field :is(input, select, textarea) { box-sizing: border-box; width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line-2, #3a3f47); border-radius: 6px; background: var(--bg, #000); color: var(--ink, #fff); font: 400 15px/1.4 inherit; letter-spacing: 0; text-transform: none; }
-.announce-field textarea { resize: vertical; }
-.announce-field :is(input, select, textarea):focus { outline: none; border-color: var(--accent); }
+.announce-field :is(input, select, textarea) { width: 100%; }
+.announce-field textarea { min-height: 70px; }
 .announce-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
 .announce-status { flex: 1; margin: 0; color: var(--ink-3); font-size: 13px; }
-.announce-status.is-done { color: #4ade80; }
-.announce-status.is-error { color: #f87171; }
-.announce-item h3 { overflow-wrap: anywhere; }
-.announce-item.is-warning { border-left: 3px solid #e3a008; }
+.announce-status.is-done { color: var(--ok); }
+.announce-status.is-error { color: var(--danger); }
 @media (max-width: 640px) { .announce-form { grid-template-columns: 1fr; } }

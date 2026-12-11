@@ -38,6 +38,7 @@ import { registerKrillion } from "./krillion.js";
 import { registerHappyWheelsProxy } from "./hw-proxy.js";
 import { shieldGamePage } from "./ad-shield.js";
 import { registerSelfplay } from "./selfplay.js";
+import { selfplayOptedOut } from "./selfplay-optout.js";
 import { registerRobloxWebPlay } from "./roblox.js";
 import { registerLauncher } from "./launcher.js";
 import { SESSION_COOKIE } from "./session-cookie.js";
@@ -760,7 +761,9 @@ function serveHtmlFile(
     }
 
     const imported = /^\/games\/(?:downloaded|bundle-files|standalone|recovered-gn|recovered-lfg|vendor-gn|vendor-weblfg|emu[^/]*)\//.test(normalizedPath);
+    const noSelfplay = selfplayOptedOut(user);
     const filteredTags = imported ? [] : extraTags.filter((tag) => {
+      if (noSelfplay && tag.includes("/selfplay/bg.js")) return false;
       return !Object.entries(excludedTags).some(([pathKey, excludedTag]) => {
         const isMatchingPath =
           reqPath === pathKey || normalizedPath === pathKey;

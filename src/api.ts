@@ -1,6 +1,7 @@
 import { SESSION_COOKIE } from "./session-cookie.js";
 import { intervalReport, validTimeZone } from "./player-analytics.js";
 import { selfplayReport } from "./selfplay-stats.js";
+import { selfplayOptOuts, setSelfplayOptOut } from "./selfplay-optout.js";
 import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { coinHistory, db, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
@@ -783,6 +784,15 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
 
         reply.send({ success: true });
       },
+      "admin-selfplay-optout": async () => {
+        if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
+        const { username: target, optedOut } = (request.body ?? {}) as { username?: unknown; optedOut?: unknown };
+        if (typeof target !== "string" || !target.trim() || typeof optedOut !== "boolean") {
+          return reply.code(400).send({ error: "Send a username and optedOut true or false." });
+        }
+        if (!setSelfplayOptOut(target.trim(), optedOut, user)) return reply.code(404).send({ error: "No account with that username." });
+        return reply.header("Cache-Control", "private, no-store").send({ optOuts: selfplayOptOuts() });
+      },
       "admin-update-permissions": async () => {
         // Admin-only
         const currentUser = getCurrentUser();
@@ -1167,6 +1177,10 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         if (before !== undefined && (typeof before !== "string" || !/^\d{1,15}$/.test(before))) return reply.code(400).send("Invalid date");
         if (tz !== undefined && !validTimeZone(tz)) return reply.code(400).send("Invalid time zone");
         return reply.header("Cache-Control","private, no-store").send(intervalReport(unit,Date.now(),before === undefined ? undefined : Number(before),tz ?? "UTC"));
+      },
+      "admin-selfplay-optouts": async () => {
+        if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
+        return reply.header("Cache-Control", "private, no-store").send({ optOuts: selfplayOptOuts() });
       },
       "admin-selfplay-stats": async () => {
         if (user === "guest" || !getCurrentUser()?.permissions?.split(",").some(role => role.trim() === "admin"))

@@ -29,7 +29,7 @@ async function load() {
         count.textContent = open;
         render(reports);
     } catch {
-        body.replaceChildren(el("p", { className: "in-empty", textContent: "Reports couldn't load." }));
+        body.replaceChildren(el("p", { className: "in-empty", textContent: "Couldn't load reports. Use Refresh to try again." }));
     }
 }
 
