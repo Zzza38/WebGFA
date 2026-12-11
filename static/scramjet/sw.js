@@ -197,6 +197,84 @@ self.addEventListener("message", event => {
   if (data?.scramjet$type === "cookie" && !("scramjet$token" in data)) event.waitUntil(jarSaving);
 });
 
+// App sign-in sync (static/assets/js/app-logins.js). A tool page reads its app's cookies from this jar to encrypt and
+// upload them, and before the app opens it replaces them with the copy another device saved. Only the tool pages may
+// ask: proxied pages share this origin, and a website running through the proxy must not read other sites' cookies.
+const cookieDomain = cookie => String(cookie?.domain ?? "").replace(/^\./, "").toLowerCase();
+const inDomains = (host, domains) => domains.some(domain => host === domain || host.endsWith("." + domain));
+function appCookies(domains) {
+  const now = Date.now();
+  const result = {};
+  for (const [key, cookie] of Object.entries(scramjet.cookieStore.cookies)) {
+    if (!inDomains(cookieDomain(cookie), domains)) continue;
+    if (cookie.expires && new Date(cookie.expires).getTime() < now) continue;
+    result[key] = cookie;
+  }
+  return result;
+}
+// Rebuilt from known fields, so a synced copy can't add anything Scramjet doesn't expect.
+function cleanCookie(cookie, domains) {
+  if (!cookie || typeof cookie.name !== "string" || typeof cookie.value !== "string" || typeof cookie.path !== "string") return null;
+  if (typeof cookie.domain !== "string" || !inDomains(cookieDomain(cookie), domains)) return null;
+  const clean = {
+    name: cookie.name, value: cookie.value, domain: cookie.domain.startsWith(".") ? cookie.domain : "." + cookie.domain,
+    path: cookie.path || "/", secure: Boolean(cookie.secure), httpOnly: Boolean(cookie.httpOnly),
+    sameSite: typeof cookie.sameSite === "string" ? cookie.sameSite : "lax",
+  };
+  if (cookie.expires) clean.expires = String(cookie.expires);
+  return clean;
+}
+const objectOf = value => value && typeof value === "object" && !Array.isArray(value) ? value : {};
+function setAppCookies(domains, cookies) {
+  const jar = scramjet.cookieStore.cookies;
+  for (const cookie of Object.values(objectOf(cookies))) {
+    const clean = cleanCookie(cookie, domains);
+    if (clean) jar[`${clean.domain}@${clean.path}@${clean.name}`] = clean;
+  }
+}
+// Restoring another device's copy: this app's cookies become exactly that copy.
+function replaceAppCookies(domains, cookies) {
+  const jar = scramjet.cookieStore.cookies;
+  for (const [key, cookie] of Object.entries(jar)) if (inDomains(cookieDomain(cookie), domains)) delete jar[key];
+  setAppCookies(domains, cookies);
+}
+// Merging while the app is open: change only what the other device changed.
+function patchAppCookies(domains, set, remove) {
+  const jar = scramjet.cookieStore.cookies;
+  for (const key of Array.isArray(remove) ? remove : []) {
+    if (typeof key === "string" && jar[key] && inDomains(cookieDomain(jar[key]), domains)) delete jar[key];
+  }
+  setAppCookies(domains, set);
+}
+self.addEventListener("message", event => {
+  const data = event.data;
+  if (data?.type !== "webgfa-app-cookies") return;
+  const reply = event.ports[0];
+  const sourcePath = (() => { try { return new URL(event.source?.url ?? "").pathname; } catch { return ""; } })();
+  const domains = Array.isArray(data.domains)
+    ? data.domains.filter(domain => typeof domain === "string" && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain))
+    : [];
+  if (!reply) return;
+  if (!sourcePath.startsWith("/tools/") || !domains.length) {
+    reply.postMessage({ ok: false, error: "Not allowed." });
+    return;
+  }
+  event.waitUntil((async () => {
+    await jarLoaded;
+    if (data.op === "get") {
+      reply.postMessage({ ok: true, cookies: appCookies(domains) });
+    } else if (data.op === "replace" || data.op === "patch") {
+      if (data.op === "replace") replaceAppCookies(domains, data.cookies);
+      else patchAppCookies(domains, data.set, data.remove);
+      // Saved before answering, so a page that closes right after still finds the copy next time.
+      await saveJar();
+      reply.postMessage({ ok: true });
+    } else {
+      reply.postMessage({ ok: false, error: "Unknown request." });
+    }
+  })().catch(error => reply.postMessage({ ok: false, error: String(error?.message ?? error) })));
+});
+
 const PROXY_PREFIX = "/scramjet/go/";
 const TRANSPORT = LIB + "libcurl/index.mjs";
 const WISP = (SITE ?? self.location.origin).replace(/^http/, "ws") + "/wisp/";

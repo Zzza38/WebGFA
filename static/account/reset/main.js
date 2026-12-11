@@ -29,6 +29,11 @@ document.getElementById('resetPassword').addEventListener('click', async (event)
     if (resultFetch.ok) {
         alertText.classList.add('is-ok');
         alertText.textContent = 'Your account password has been changed!';
+        // Synced app sign-ins are encrypted with a key from the password. This stores the new key and, if this device
+        // still has the old one, re-encrypts them so other devices keep them (static/assets/js/app-logins.js).
+        import('/assets/js/app-logins.js')
+            .then(() => self.WebGFAAppLogins.passwordChanged(username, password))
+            .catch(() => {});
     } else if (resultFetch.status === 403) {
         alertText.textContent = 'You do not have the proper access to change this password. Either you aren\'t and admin, or you clicked on this link.';
     } else {

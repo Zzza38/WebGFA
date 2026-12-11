@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.0.95",
+    "date": "2026-12-11",
+    "notes": [
+      "Your sign-ins to Spotify, TikTok, Netflix, Disney+, Prime Video, GeForce NOW and Xbox follow your WebGFA account to other devices. They are encrypted in your browser with a key made from your password before they are saved."
+    ]
+  },
+  {
     "version": "2.0.94",
     "date": "2026-12-11",
     "notes": [

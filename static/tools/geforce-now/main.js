@@ -8,6 +8,8 @@ scramjetApp({
     name: "GeForce NOW",
     home: "https://play.geforcenow.com/mall/",
     domains: ["geforcenow.com"],
+    // GeForce NOW signs in through NVIDIA's login on nvidia.com.
+    syncDomains: ["geforcenow.com", "nvidia.com"],
     path: "/tools/geforce-now/",
     warmup: "https://play.geforcenow.com/robots.txt",
     frameId: "geforce-now-frame",

@@ -32,6 +32,10 @@ document.getElementById('createAccount').addEventListener('click', async (event)
     if (resultFetch.ok) {
         alertText.classList.add('is-ok');
         alertText.textContent = 'Your account has been created!';
+        // The key that encrypts synced app sign-ins comes from the password (static/assets/js/app-logins.js).
+        import('/assets/js/app-logins.js')
+            .then(() => self.WebGFAAppLogins.remember(newUsername, password))
+            .catch(() => {});
     } else if (resultFetch.status === 409) {
         alertText.textContent = 'The specified username exists. Please choose another one.';
     } else {

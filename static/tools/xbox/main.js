@@ -6,6 +6,8 @@ scramjetApp({
     name: "Xbox Cloud Gaming",
     home: "https://www.xbox.com/play",
     domains: ["xbox.com"],
+    // Xbox signs in with a Microsoft account, on live.com and microsoftonline.com.
+    syncDomains: ["xbox.com", "live.com", "microsoftonline.com"],
     path: "/tools/xbox/",
     warmup: "https://www.xbox.com/robots.txt",
     frameId: "xbox-frame",

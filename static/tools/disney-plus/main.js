@@ -6,6 +6,8 @@ scramjetApp({
     name: "Disney+",
     home: "https://www.disneyplus.com/",
     domains: ["disneyplus.com"],
+    // Disney+ signs in through MyDisney on disney.com.
+    syncDomains: ["disneyplus.com", "disney.com"],
     path: "/tools/disney-plus/",
     warmup: "https://www.disneyplus.com/robots.txt",
     frameId: "disney-plus-frame",

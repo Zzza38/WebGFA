@@ -6,6 +6,8 @@ scramjetApp({
     name: "Prime Video",
     home: "https://www.primevideo.com/",
     domains: ["primevideo.com"],
+    // Prime Video signs in with an Amazon account, whose cookies live on amazon.com.
+    syncDomains: ["primevideo.com", "amazon.com"],
     path: "/tools/prime-video/",
     warmup: "https://www.primevideo.com/robots.txt",
     frameId: "prime-video-frame",

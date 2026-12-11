@@ -88,6 +88,8 @@ document.addEventListener('keydown', function (event) {
 // Fetch stuff from the server
 async function logout() {
     localStorage.removeItem('loggedIn');
+    // Forget the key that decrypts synced app sign-ins (static/assets/js/app-logins.js).
+    await import('/assets/js/app-logins.js').then(() => self.WebGFAAppLogins.forget()).catch(() => {});
     await fetch('/api/logout', {
         method: 'POST'
     });

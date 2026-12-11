@@ -33,6 +33,7 @@ import { handleApiRequest, toolsPayload } from "./api.js";
 import { getArtworkBundle } from "./artwork.js";
 import { registerChat } from "./chat.js";
 import { registerSaves } from "./saves.js";
+import { registerAppLogins } from "./app-logins.js";
 import { registerWebSsh } from "./webssh.js";
 import { registerKrillion } from "./krillion.js";
 import { registerHappyWheelsProxy } from "./hw-proxy.js";
@@ -316,6 +317,7 @@ fastify.addHook("onRequest", async request => {
 });
 registerChat(fastify, path.resolve(__dirname, ".."));
 registerSaves(fastify);
+registerAppLogins(fastify);
 registerLeaderboards(fastify);
 registerKrillion(fastify);
 // Lets Happy Wheels reach its level API on totaljerkface.com (only that API).

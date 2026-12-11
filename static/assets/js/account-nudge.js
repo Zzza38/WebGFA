@@ -241,7 +241,12 @@ function buildDialog(emailReady) {
             const result = await post("/api/verify-signup", { username: details.username, code: codeInput.value });
             if (result.ok) {
                 show("done");
-                setTimeout(() => location.reload(), 900);
+                // Keep the key for syncing app sign-ins (static/assets/js/app-logins.js) while the password is here.
+                const keeping = import("/assets/js/app-logins.js")
+                    .then(() => self.WebGFAAppLogins.remember(details.username, details.password))
+                    .catch(() => {});
+                await Promise.all([keeping, new Promise(resolve => setTimeout(resolve, 900))]);
+                location.reload();
                 return;
             }
             setError(codeForm, result.message);

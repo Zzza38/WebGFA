@@ -9,7 +9,10 @@
 //
 // The page needs these elements: #gate (shown when signed out), #start, #status, #open, #new-tab, and for each
 // entry in signInNotes an #<id> note with #<id>-back and #<id>-dismiss buttons.
-window.scramjetApp = ({ name, home, domains, path, warmup, frameId, frameAllow = "autoplay; fullscreen; clipboard-write", signInNotes = [] }) => {
+//
+// Sign-ins follow the WebGFA account to other devices (static/assets/js/app-logins.js): the cookies and localStorage
+// of syncDomains (default: domains) are encrypted with the WebGFA password and saved under the tool's folder name.
+window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup, frameId, frameAllow = "autoplay; fullscreen; clipboard-write", signInNotes = [] }) => {
     const PREFIX = "/scramjet/go/";
     const LIB = "/tools/spotify-web/lib";
     const $ = id => document.getElementById(id);
@@ -102,6 +105,29 @@ window.scramjetApp = ({ name, home, domains, path, warmup, frameId, frameAllow =
         "^https://([a-z0-9-]+\\.)*(primevideo\\.com|amazon\\.com|media-amazon\\.com|ssl-images-amazon\\.com|siege-amazon\\.com|aiv-cdn\\.net)/": { captureErrors: false },
     };
 
+    // App sign-in sync. Anything going wrong here leaves sync off for this visit and never stops the app opening.
+    const APP = path.split("/").filter(Boolean).pop();
+    let sync = null;
+    // The Open button waits for this, so the app never opens before this account's sign-in is in place.
+    let syncReady = Promise.resolve();
+    async function loadSync() {
+        await import("/assets/js/app-logins.js");
+        return self.WebGFAAppLogins;
+    }
+    async function prepareSync(user) {
+        try {
+            const logins = await loadSync();
+            sync = logins.appSync({
+                app: APP, name, domains: syncDomains,
+                ui: { username: user, status: $("status"), start: $("start"), setStatus: text => status(text) },
+            });
+            await sync.prepare();
+        } catch (error) {
+            console.warn(`[${frameId}] App sign-in sync is off`, error);
+            sync = null;
+        }
+    }
+
     let starting = null;
     async function start() {
         status(`Starting ${name}…`);
@@ -121,6 +147,8 @@ window.scramjetApp = ({ name, home, domains, path, warmup, frameId, frameAllow =
         const script = onLauncher ? "/sw.js?" + new URLSearchParams({ scramjet: "1", site }) : "/scramjet/sw.js";
         const registration = await navigator.serviceWorker.register(script, { scope: "/scramjet/" });
         await waitForActive(registration);
+        // Before the first proxied page, so it already sends this account's cookies.
+        await sync?.restore(registration).catch(error => console.warn(`[${frameId}] Couldn't load the synced sign-in`, error));
 
         const wisp = site.replace(/^http/, "ws") + "/wisp/";
         const connection = new BareMux.BareMuxConnection(LIB + "/baremux/worker.js");
@@ -177,10 +205,11 @@ window.scramjetApp = ({ name, home, domains, path, warmup, frameId, frameAllow =
         document.body.appendChild(frame.frame);
         document.body.classList.add("scramjet-open");
         frame.go(target());
+        sync?.startPushing();
     }
 
     function open() {
-        starting ??= start().catch(error => {
+        starting ??= syncReady.then(start).catch(error => {
             starting = null;
             console.error(`[${frameId}]`, error);
             status(`${name} didn't start: ` + (error?.message || error), "error");
@@ -195,7 +224,12 @@ window.scramjetApp = ({ name, home, domains, path, warmup, frameId, frameAllow =
             user = me.user ?? null;
             if (typeof me.site === "string" && /^https?:\/\/[^/]+$/.test(me.site)) site = me.site;
         } catch { /* offline */ }
-        if (!user) { $("gate").hidden = false; return; }
+        if (!user) {
+            $("gate").hidden = false;
+            // Signed out of WebGFA (or the session ended): this device shouldn't keep a key for anyone's sign-ins.
+            loadSync().then(logins => logins.forget()).catch(() => {});
+            return;
+        }
 
         $("start").hidden = false;
         $("open").addEventListener("click", open);
@@ -209,6 +243,8 @@ window.scramjetApp = ({ name, home, domains, path, warmup, frameId, frameAllow =
             status(`${name} can't run in this tab. Open it in a new tab instead.`);
             return;
         }
+        syncReady = prepareSync(user);
+        await syncReady;
         open();
     }
 

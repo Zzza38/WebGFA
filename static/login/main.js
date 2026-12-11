@@ -21,6 +21,11 @@ form.addEventListener('submit', function (event) {
     event.preventDefault();
     const username = form.username.value;
     const password = form.password.value;
+    // The key that encrypts synced app sign-ins (Spotify, TikTok, ...) comes from the password, which only this page
+    // sees in the browser. Work it out while the login request runs, and keep it only if the login works.
+    const appKey = import('/assets/js/app-logins.js')
+        .then(() => self.WebGFAAppLogins.deriveKey(username, password))
+        .catch(() => null);
 
     fetch('/login', {
         method: 'POST',
@@ -29,8 +34,10 @@ form.addEventListener('submit', function (event) {
         },
         body: new URLSearchParams({ username, password })
     })
-        .then(response => {
+        .then(async response => {
             if (response.ok) {
+                const key = await Promise.race([appKey, new Promise(resolve => setTimeout(resolve, 8000, null))]);
+                if (key) await self.WebGFAAppLogins.saveKey(username, key).catch(() => {});
                 const next = new URLSearchParams(window.location.search).get('next');
                 window.location.href = next === '/tools/messages/' ? next : '/';
             } else {
