@@ -12,10 +12,16 @@ const siteKeys = new Set([
     "username", "hasEmail", "premCount", "loggedIn", "nameAB", "icoAB", "webgfa-recent-openings",
 ]);
 
+// Scramjet, behind the app tools (Spotify, TikTok, ...), keeps each proxied website's localStorage here as
+// "<host>@<key>" and its databases as "<origin>@<name>". Those hold app sign-ins, which sync encrypted on their own
+// (static/assets/js/app-logins.js), so game saves must never copy them in plain text.
+const proxiedStorageKey = /^([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?@/i;
+const proxiedDatabase = /^https?:\/\/[^/@]+@/i;
+
 export function isGameStorageKey(key) {
     // Ad scripts and storage feature tests write these on every page; they aren't progress.
     return typeof key === "string" && !siteKeys.has(key) && !/^webgpt-|^webgfa[-.]|^google_|^goog_|^__storage_test__$|^_?ga_/i.test(key)
-        && !key.startsWith("gameLinks-") && !key.startsWith("cus-");
+        && !key.startsWith("gameLinks-") && !key.startsWith("cus-") && !proxiedStorageKey.test(key);
 }
 
 export function isGameCookie(key, value) {
@@ -27,7 +33,8 @@ export function isGameDatabase(name) {
     // UnityCache stores downloaded builds. Unity player saves live in IDBFS. "$scramjet" and bare-mux's database
     // belong to the Scramjet proxy behind the Spotify and TikTok tools: proxy settings, not game progress, and a
     // restore into them fails because their stores are created by Scramjet, not by the backup.
-    return typeof name === "string" && name !== "UnityCache" && !/^webgfa|^webgpt|^\$scramjet|^bare-?mux/i.test(name);
+    return typeof name === "string" && name !== "UnityCache" && !/^webgfa|^webgpt|^\$scramjet|^bare-?mux/i.test(name)
+        && !proxiedDatabase.test(name);
 }
 
 export function emptyData() {

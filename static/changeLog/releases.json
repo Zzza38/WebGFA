@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.0.94",
+    "date": "2026-12-11",
+    "notes": [
+      "Game save sync no longer copies the sign-in data of Spotify, TikTok and the other apps."
+    ]
+  },
+  {
     "version": "2.0.93",
     "date": "2026-12-11",
     "notes": [
