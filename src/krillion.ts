@@ -1,6 +1,9 @@
 import { request as httpsRequest } from 'node:https';
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { isTestPlayer, users } from './database.js';
+import { playerKey } from './game-activity.js';
+import { krillionRoute, observeKrillion } from './leaderboards/games/krillion.js';
 
 // Krillion (https://krillion.io) refuses to be framed by other sites, so WebGFA serves it from its own
 // origin under PREFIX. A scoped service worker sends the app's root-relative requests (/_next/..., /api/...)
@@ -124,6 +127,35 @@ function rewriteHtml(html: string) {
   return /<head[^>]*>/i.test(prefixed) ? prefixed.replace(/<head[^>]*>/i, match => match + bootstrap) : bootstrap + prefixed;
 }
 
+// Leaderboards: the answers Krillion judges and the games it records pass through here, so the server notes
+// them for the player who sent them (src/leaderboards/games/krillion.ts). It only listens: the request and
+// response bytes flow through untouched and unbuffered, and only small JSON bodies on result routes are kept.
+const WATCH_REQUEST_BYTES = 16 * 1024;
+const WATCH_RESPONSE_BYTES = 64 * 1024;
+
+function watchedPlayer(cookieHeader: string | undefined): string | null {
+  const match = /(?:^|;\s*)uid=([^;]+)/.exec(cookieHeader ?? '');
+  if (!match) return null;
+  let session: string;
+  try { session = decodeURIComponent(match[1]); } catch { return null; }
+  if (session.startsWith('GUEST-ACCOUNT-')) return playerKey(undefined, session);
+  const user = users.getBySessionId(session);
+  if (!user) return null;
+  const player = playerKey(user.username, session);
+  // Test accounts are never recorded, same as analytics.
+  return isTestPlayer(player) ? null : player;
+}
+
+function teeBody(stream: NodeJS.ReadableStream, limit: number) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  stream.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size <= limit) chunks.push(chunk);
+  });
+  return () => size <= limit ? Buffer.concat(chunks).toString('utf8') : null;
+}
+
 export function registerKrillion(app: FastifyInstance) {
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
     if (req.url !== PREFIX && !req.url.startsWith(PREFIX + '/') && !req.url.startsWith(PREFIX + '?')) return;
@@ -149,6 +181,14 @@ export function registerKrillion(app: FastifyInstance) {
     if (req.headers.origin) headers.origin = `https://${UPSTREAM}`;
     if (req.headers.referer) headers.referer = `https://${UPSTREAM}/`;
 
+    let watch: { player: string; body: () => string | null } | null = null;
+    if (req.method === 'POST' && krillionRoute(path)) {
+      try {
+        const player = watchedPlayer(req.headers.cookie);
+        if (player) watch = { player, body: () => null };
+      } catch { /* never let leaderboard bookkeeping get in Krillion's way */ }
+    }
+
     reply.hijack();
     const upstream = httpsRequest({ hostname: UPSTREAM, port: 443, method: req.method, path, headers, timeout: 20_000 }, res => {
       const out: Record<string, string | string[]> = {};
@@ -163,6 +203,16 @@ export function registerKrillion(app: FastifyInstance) {
         reply.raw.writeHead(res.statusCode ?? 502, out);
         res.pipe(reply.raw);
         res.on('error', () => reply.raw.destroy());
+        if (watch && res.statusCode === 200 && String(res.headers['content-type'] ?? '').includes('json')) {
+          const seen = watch;
+          const response = teeBody(res, WATCH_RESPONSE_BYTES);
+          res.on('end', () => setImmediate(() => {
+            const { player } = seen;
+            const sent = seen.body();
+            const received = response();
+            if (sent !== null && received !== null) observeKrillion(player, path, sent, 200, received);
+          }));
+        }
         return;
       }
       const chunks: Buffer[] = [];
@@ -183,7 +233,10 @@ export function registerKrillion(app: FastifyInstance) {
     });
     reply.raw.on('close', () => upstream.destroy());
     if (req.method === 'GET' || req.method === 'HEAD') upstream.end();
-    else req.raw.pipe(upstream);
+    else {
+      req.raw.pipe(upstream);
+      if (watch) watch.body = teeBody(req.raw, WATCH_REQUEST_BYTES);
+    }
     return reply;
   });
 }

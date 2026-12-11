@@ -24,6 +24,7 @@ import games, { gamesFor, gamesPayload } from "./catalog.js";
 import { getArtworkBundle } from "./artwork.js";
 import { allowedTools, inheritGuestTaste } from "./recommendation-api.js";
 import { importLegacyBackup, legacyAccountBackup } from "./saves.js";
+import { mergeGuestProgress } from "./leaderboards/index.js";
 
 function isAdmin(user: DbUser | undefined) {
   return Boolean(user?.permissions?.split(",").some(role => role.trim() === "admin"));
@@ -321,6 +322,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
             coins: initialCoins,
           });
           inheritGuestTaste(sessionId, username);
+          mergeGuestProgress(sessionId, username);
           coinHistory.add({
             username,
             timestamp: new Date().toISOString(),
@@ -433,7 +435,10 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
             });
           }
 
-          if (!currentUser && user === "guest") inheritGuestTaste(sessionId, username);
+          if (!currentUser && user === "guest") {
+            inheritGuestTaste(sessionId, username);
+            mergeGuestProgress(sessionId, username);
+          }
           // Add initial coin history
           coinHistory.add({
             username,

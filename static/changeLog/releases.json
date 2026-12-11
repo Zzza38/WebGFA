@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.83",
+    "date": "2026-12-10",
+    "notes": [
+      "New Leaderboards page: see who's on top in Krillion and 2048, with graphs of how the top players improved.",
+      "Tap a player on any board to see their profile card with their stats and progress over time.",
+      "A trophy button in the toolbar opens the leaderboard for the game you're playing.",
+      "Playing as a guest? Your scores are kept, and they move onto your account when you sign up or log in."
+    ]
+  },
+  {
     "version": "2.0.82",
     "date": "2026-12-10",
     "note": "Drift Boss no longer restarts itself while loading, which left a tiny road and a giant orange block on screen."

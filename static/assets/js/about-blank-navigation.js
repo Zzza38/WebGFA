@@ -47,6 +47,9 @@ nav.innerHTML = `
             <a class="states-all" href="/tools/fileSave/" target="webgfa-page">All saves and states</a>
         </div>
     </div>
+    <button id="page-leaderboard" type="button" aria-label="Leaderboard" title="Leaderboard" hidden>
+        <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zm0 2H5v1a3 3 0 0 0 3 3m8-4h3v1a3 3 0 0 1-3 3m-4 3v4m-4 3h8m-6 0 .5-3h3l.5 3"/></svg>
+    </button>
     <div class="report">
         <button id="page-report" type="button" aria-label="Report a broken game" title="Report a broken game"
             aria-haspopup="dialog" aria-expanded="false" aria-controls="report-panel">
@@ -767,6 +770,35 @@ window.addEventListener("blur", () => setTimeout(() => {
     if (document.activeElement === frame) closeStates();
 }));
 
+// Leaderboard: while a game is open, a trophy opens that game's board in the frame.
+const leaderboardButton = nav.querySelector("#page-leaderboard");
+const leaderboardBoards = new Map();
+let leaderboardUrl = null;
+let leaderboardToken = 0;
+
+async function updateLeaderboardButton() {
+    const token = ++leaderboardToken;
+    let game = null;
+    try { game = await openGameName(); } catch { game = null; }
+    let board = null;
+    if (game) {
+        if (!leaderboardBoards.has(game)) {
+            leaderboardBoards.set(game, fetch(new URL(`/api/leaderboards/public/resolve?game=${encodeURIComponent(game)}`, home))
+                .then(response => response.ok ? response.json() : null).catch(() => null));
+        }
+        board = await leaderboardBoards.get(game);
+    }
+    if (token !== leaderboardToken) return;
+    leaderboardUrl = board ? new URL(board.url, home).href : null;
+    leaderboardButton.hidden = !board;
+    const label = board ? filterSafe(`${board.title} leaderboard`) : "Leaderboard";
+    leaderboardButton.title = label;
+    leaderboardButton.setAttribute("aria-label", label);
+}
+leaderboardButton.addEventListener("click", () => visit(leaderboardUrl));
+frame.addEventListener("load", updateLeaderboardButton);
+updateLeaderboardButton();
+
 // Friends button, drawer and friend request toasts, so they stay reachable while playing.
 const friendsScript = document.createElement("script");
 friendsScript.src = document.documentElement.dataset.friendsSrc
@@ -788,6 +820,7 @@ const tourStops = [
     { id: "search", title: "Search games and apps", hint: "Type a name, or click for picks", targets: ["#catalog-search"] },
     { id: "fullscreen", title: "Full screen", hint: "Just the game. Esc to exit", targets: ["#page-fullscreen"], cluster: true },
     { id: "states", title: "Save states", hint: "Snapshot your progress, load it later", targets: ["#page-states"], cluster: true },
+    { id: "leaderboard", title: "Leaderboard", hint: "See who's on top in this game", targets: ["#page-leaderboard"], cluster: true },
     { id: "report", title: "Report a problem", hint: "Tell us when a game is broken", targets: ["#page-report"], cluster: true },
     { id: "friends", title: "Friends", hint: "Friend requests and messages", targets: [".wgf-trigger--toolbar"], cluster: true },
 ];

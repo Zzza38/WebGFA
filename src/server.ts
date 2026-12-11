@@ -44,6 +44,8 @@ import { SESSION_COOKIE } from "./session-cookie.js";
 import { registerYouTube } from "./youtube.js";
 import { registerSpotify } from "./spotify.js";
 import { registerSpotifyWeb } from "./spotify-web.js";
+import { isBoardPage, leaderboardGameTag, publicLeaderboardPaths, registerLeaderboards } from "./leaderboards/routes.js";
+import { mergeGuestProgress } from "./leaderboards/index.js";
 
 // Dotenv
 import { config } from "dotenv";
@@ -120,7 +122,7 @@ const GOOGLE_FONTS_TAGS =
 const mediaAssetExt = /\.(?:woff2?|ttf|otf|eot|png|jpe?g|webp|gif|svg|ico|avif|mp3|ogg|wav|mp4|webm)$/i;
 const jsonAssetExt = /\.json$/i;
 const staticNoSessionExt = /\.(?:m?js|css|json|png|jpe?g|webp|gif|svg|ico|avif|woff2?|ttf|otf|eot|wasm|mp3|ogg|wav|mp4|webm|map|txt|data|unityweb|pck|bin|dat)$/i;
-const publicNoSessionPaths = new Set(["/api/artwork", "/api/announcements", "/api/game-report-reasons"]);
+const publicNoSessionPaths = new Set(["/api/artwork", "/api/announcements", "/api/game-report-reasons", ...publicLeaderboardPaths]);
 
 const excludedTags = {};
 
@@ -313,6 +315,7 @@ fastify.addHook("onRequest", async request => {
 });
 registerChat(fastify, path.resolve(__dirname, ".."));
 registerSaves(fastify);
+registerLeaderboards(fastify);
 registerKrillion(fastify);
 // Lets Happy Wheels reach its level API on totaljerkface.com (only that API).
 registerHappyWheelsProxy(fastify);
@@ -441,6 +444,9 @@ async function handleLogin(request: FastifyRequest, reply: FastifyReply) {
     const uid =
       username === "guest" ? "GUEST-ACCOUNT-" + generateUID() : generateUID();
     users.setSessionId(username, uid);
+    // Whatever this browser earned as a guest (leaderboard stats, plays, playtime) moves to the account.
+    const previous = String(request.cookies.uid ?? "");
+    if (username !== "guest" && previous.startsWith("GUEST-ACCOUNT-")) mergeGuestProgress(previous, username);
     // Only set cookie after DB write succeeds
     reply.cookie("uid", uid, SESSION_COOKIE);
     return reply.code(200).send("Login successful");
@@ -706,7 +712,9 @@ function serveHtmlFile(
     } catch {
       return reply.code(400).send();
     }
-    const fullPath = path.resolve(staticDir, normalizedPath.slice(1));
+    let fullPath = path.resolve(staticDir, normalizedPath.slice(1));
+    // Every /leaderboards/<board>/ page is one template that reads the board from its URL.
+    if (isBoardPage(normalizedPath) && !fs.existsSync(fullPath)) fullPath = path.join(staticDir, "leaderboards", "board.html");
 
     // Security check
     if (!fullPath.startsWith(staticDir + path.sep)) {
@@ -805,6 +813,9 @@ function serveHtmlFile(
         // Tells save-sync.js which game owns the saves this page writes.
         filteredTags.push(`<script type="module" src="${stampedAsset("/assets/js/save-sync.js")}" data-save-game="${encodeURIComponent(game[0])}"></script>`);
         filteredTags.push(`<script type="module" src="${stampedAsset("/assets/js/game-activity.js")}" data-game="${encodeURIComponent(game[0])}" data-view="${view}"></script>`);
+        // Guests on a game with a leaderboard: a one-time "get your score on the board" prompt after a game.
+        const leaderboardTag = leaderboardGameTag(game[0], signedIn, stampedAsset("/assets/js/leaderboard-nudge.js"));
+        if (leaderboardTag) filteredTags.push(leaderboardTag);
       } catch (error) {
         request.log.warn({ err: error }, "Unable to record game activity");
       }

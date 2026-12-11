@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="/favicon.ico">
+  <title>Leaderboard</title>
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="/leaderboards/leaderboards.css">
+</head>
+
+<body>
+  <script src="/assets/js/site.js"></script>
+
+  <header class="wg-masthead">
+    <div class="wg-shell wg-masthead__inner">
+      <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+      <nav class="wg-nav" aria-label="Site">
+        <a href="/">Catalog</a>
+        <a href="/leaderboards/" aria-current="page">Leaderboards</a>
+        <a href="/settings/">Settings</a>
+        <a href="/changeLog/">Change Log</a>
+        <a href="/login/">Login</a>
+        <a href="/account/">Account</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wg-shell wg-page lb-page lb-board">
+    <a class="lb-back" href="/leaderboards/">← All leaderboards</a>
+
+    <header class="lb-hero" id="lb-hero">
+      <div class="lb-hero-art"><img id="lb-art" src="/assets/media/images/webgfa-logo.png" alt=""></div>
+      <div class="lb-hero-text">
+        <span class="wg-kicker">Leaderboard</span>
+        <h1 class="wg-title" id="lb-title">Loading…</h1>
+        <p class="wg-lede" id="lb-summary"></p>
+        <div class="lb-hero-actions" id="lb-play"></div>
+      </div>
+    </header>
+
+    <div id="lb-missing" class="wg-panel" hidden>
+      <h2>No board here</h2>
+      <p>This game doesn't have a leaderboard, or it's switched off for now.</p>
+      <p><a class="wg-btn wg-btn--ghost" href="/leaderboards/">See all leaderboards</a></p>
+    </div>
+
+    <div id="lb-content" hidden>
+      <section id="lb-you" class="lb-you" hidden></section>
+
+      <div class="lb-controls">
+        <div class="lb-tabs" id="lb-tabs" role="tablist" aria-label="Stat"></div>
+        <div class="lb-filters">
+          <div id="lb-dims" class="lb-dims"></div>
+          <div class="lb-periods" id="lb-periods" role="group" aria-label="Time range">
+            <button type="button" data-period="all">All time</button>
+            <button type="button" data-period="month">This month</button>
+            <button type="button" data-period="week">This week</button>
+          </div>
+        </div>
+      </div>
+      <p class="lb-stat-note" id="lb-stat-note"></p>
+
+      <section class="lb-podium" id="lb-podium" aria-label="Top three"></section>
+
+      <div class="lb-layout">
+        <section class="lb-panel lb-table-panel" aria-labelledby="lb-table-title">
+          <div class="lb-panel-head"><h2 id="lb-table-title">Rankings</h2><span class="lb-muted" id="lb-count"></span></div>
+          <table class="lb-table">
+            <thead><tr><th class="lb-col-rank">#</th><th>Player</th><th class="lb-col-trend">Last 60 days</th><th class="lb-col-value" id="lb-value-head">Score</th></tr></thead>
+            <tbody id="lb-rows"></tbody>
+          </table>
+          <p class="lb-empty" id="lb-rows-empty" hidden></p>
+        </section>
+
+        <div class="lb-side">
+          <section class="lb-panel" aria-labelledby="lb-prog-title">
+            <div class="lb-panel-head"><h2 id="lb-prog-title">Top players over time</h2></div>
+            <div id="lb-progression"></div>
+          </section>
+          <section class="lb-panel" aria-labelledby="lb-dist-title">
+            <div class="lb-panel-head"><h2 id="lb-dist-title">How everyone's spread</h2><span class="lb-muted" id="lb-dist-note"></span></div>
+            <div id="lb-histogram"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <dialog class="lb-profile" id="lb-profile" aria-labelledby="lb-profile-name">
+    <div class="lb-profile-inner">
+      <button type="button" class="wg-close lb-profile-close" aria-label="Close" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <div id="lb-profile-body"></div>
+    </div>
+  </dialog>
+
+  <script src="/leaderboards/lb-common.js"></script>
+  <script src="/leaderboards/board.js"></script>
+</body>
+
+</html>

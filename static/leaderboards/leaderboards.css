@@ -1,0 +1,1090 @@
+/* Leaderboards: /leaderboards/ and /leaderboards/<board>/. Built on webgfa.css tokens. */
+
+.lb-page,
+.lb-profile {
+    --gold: #f5c84b;
+    --silver: #c4ccd8;
+    --bronze: #d08a52;
+    --lb-series-1: #338ced;
+}
+
+.lb-muted {
+    color: var(--ink-3);
+    font: 500 12px/1.4 var(--font-mono);
+}
+
+.lb-empty {
+    margin: 0;
+    padding: 18px 4px;
+    color: var(--ink-3);
+}
+
+.lb-section {
+    margin-top: 36px;
+}
+
+.lb-section-head,
+.lb-panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.lb-section-head h2 {
+    font-size: 24px;
+}
+
+.lb-panel-head h2 {
+    font-size: 17px;
+}
+
+.lb-chip {
+    flex: none;
+    padding: 2px 8px;
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    color: var(--ink-2);
+    font: 500 11px/1.5 var(--font-mono);
+}
+
+/* ---------- Guest / you card ---------- */
+
+.lb-you {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 16px 24px;
+    margin: 0 0 24px;
+    padding: 18px 20px;
+    border: 1px solid color-mix(in oklab, var(--accent), transparent 55%);
+    border-radius: var(--radius-lg);
+    background:
+        radial-gradient(120% 140% at 0% 0%, color-mix(in oklab, var(--accent), transparent 82%), transparent 60%),
+        var(--bg-2);
+}
+
+.lb-you h2 {
+    margin: 6px 0 4px;
+    font-size: 20px;
+}
+
+.lb-you p {
+    margin: 0;
+    max-width: 62ch;
+    color: var(--ink-2);
+}
+
+.lb-you-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--accent-soft);
+    color: var(--accent-2);
+    font: 600 10.5px/1.6 var(--font-mono);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.lb-you-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.lb-you .lb-tiles {
+    grid-column: 1 / -1;
+}
+
+/* ---------- Index ---------- */
+
+.lb-featured {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+    gap: 14px;
+}
+
+.lb-feature {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg-2);
+    color: var(--ink);
+    text-decoration: none;
+    transition: border-color .15s, transform .15s var(--ease);
+}
+
+.lb-feature:hover {
+    border-color: var(--line-2);
+    transform: translateY(-2px);
+    text-decoration: none;
+}
+
+.lb-feature-art {
+    height: 120px;
+    overflow: hidden;
+    background: var(--bg-3);
+}
+
+.lb-feature-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: saturate(1.1);
+}
+
+.lb-feature-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 16px 16px;
+}
+
+.lb-feature-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.lb-feature-title h3 {
+    font-size: 20px;
+}
+
+.lb-feature-body > p {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: 13.5px;
+}
+
+.lb-feature-stat {
+    margin-top: 4px;
+    color: var(--ink-3);
+    font: 500 11px/1.4 var(--font-mono);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.lb-mini {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.lb-mini li {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: var(--radius);
+    background: var(--bg-3);
+}
+
+.lb-mini-rank {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    color: #15120a;
+    font: 700 11px/1 var(--font-mono);
+}
+
+.lb-mini .is-gold .lb-mini-rank { background: var(--gold); }
+.lb-mini .is-silver .lb-mini-rank { background: var(--silver); }
+.lb-mini .is-bronze .lb-mini-rank { background: var(--bronze); }
+
+.lb-mini-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lb-mini b,
+.lb-col-value,
+.lb-tile b,
+.lb-step-value {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+}
+
+.lb-mini b {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.lb-card-empty {
+    margin: 0;
+    color: var(--ink-3);
+    font-size: 13px;
+}
+
+.lb-search input {
+    width: min(260px, 60vw);
+    min-height: 36px;
+    padding: 7px 12px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background: var(--bg-2);
+    color: var(--ink);
+    font: inherit;
+}
+
+.lb-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+    gap: 8px;
+}
+
+.lb-game {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px 8px 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg-2);
+    color: var(--ink);
+    text-decoration: none;
+}
+
+.lb-game:hover {
+    border-color: var(--line-2);
+    background: var(--bg-3);
+    text-decoration: none;
+}
+
+.lb-game img {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius);
+    object-fit: cover;
+    background: var(--bg-3);
+}
+
+.lb-game-text {
+    display: grid;
+    min-width: 0;
+}
+
+.lb-game-text strong,
+.lb-game-text small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lb-game-text small {
+    color: var(--ink-3);
+    font-size: 12.5px;
+}
+
+.lb-game-count {
+    color: var(--ink-3);
+    font: 500 12px/1 var(--font-mono);
+}
+
+.lb-game-count::after {
+    content: " ppl";
+}
+
+/* ---------- Board ---------- */
+
+.lb-back {
+    display: inline-block;
+    margin-bottom: 18px;
+    color: var(--ink-3);
+    font-size: 14px;
+    text-decoration: none;
+}
+
+.lb-back:hover {
+    color: var(--ink);
+}
+
+.lb-hero {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    align-items: center;
+    gap: 22px;
+    margin-bottom: 26px;
+}
+
+.lb-hero-art img {
+    width: 112px;
+    height: 112px;
+    border: 1px solid var(--line-2);
+    border-radius: 14px;
+    object-fit: cover;
+    background: var(--bg-3);
+    box-shadow: var(--shadow);
+}
+
+.lb-hero-text {
+    display: grid;
+    gap: 8px;
+}
+
+.lb-hero .wg-title {
+    font-size: clamp(30px, 5vw, 50px);
+}
+
+.lb-hero .wg-lede {
+    margin: 0;
+    font-size: 15px;
+}
+
+.lb-hero-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.lb-controls {
+    position: relative;
+    display: grid;
+    gap: 12px;
+}
+
+.lb-controls:has(.wg-select.is-open) {
+    z-index: 5;
+}
+
+.lb-tabs {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    border-bottom: 1px solid var(--line);
+    scrollbar-width: none;
+}
+
+.lb-tabs button {
+    flex: none;
+    margin-bottom: -3px;
+    padding: 10px 14px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--ink-2);
+    font: 600 14px/1 var(--font-display);
+    cursor: pointer;
+}
+
+.lb-tabs button:hover {
+    color: var(--ink);
+}
+
+.lb-tabs button[aria-selected="true"] {
+    border-bottom-color: var(--accent);
+    color: var(--ink);
+}
+
+.lb-filters {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.lb-dims {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.lb-dim {
+    display: grid;
+    gap: 4px;
+}
+
+.lb-dim > span {
+    color: var(--ink-2);
+    font: 500 11px/1.4 var(--font-mono);
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+/* The dropdown itself is .wg-select from webgfa.css. */
+.lb-dim .wg-select {
+    min-width: 170px;
+    max-width: 260px;
+}
+
+.lb-dim .wg-select__trigger {
+    background: var(--bg-2);
+}
+
+.lb-periods {
+    display: inline-flex;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg-2);
+}
+
+.lb-periods button {
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: var(--ink-2);
+    font: 500 13px/1.2 var(--font-display);
+    cursor: pointer;
+}
+
+.lb-periods button[aria-pressed="true"] {
+    background: var(--bg-4);
+    color: var(--ink);
+}
+
+.lb-periods button:disabled {
+    opacity: .4;
+    cursor: not-allowed;
+}
+
+.lb-stat-note {
+    min-height: 1.4em;
+    margin: 10px 0 0;
+    color: var(--ink-3);
+    font-size: 13.5px;
+}
+
+.lb-loading .lb-layout,
+.lb-loading .lb-podium {
+    opacity: .55;
+    transition: opacity .2s;
+}
+
+/* Podium */
+
+.lb-podium {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: end;
+    gap: 10px;
+    max-width: 640px;
+    margin: 22px auto 26px;
+}
+
+.lb-podium:has(> :only-child) {
+    grid-template-columns: minmax(0, 220px);
+    justify-content: center;
+}
+
+.lb-step {
+    --medal: var(--bronze);
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+}
+
+.lb-step.is-gold { --medal: var(--gold); }
+.lb-step.is-silver { --medal: var(--silver); }
+
+.lb-step-medal {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--medal);
+    color: #15120a;
+    font: 800 13px/1 var(--font-mono);
+}
+
+.lb-step-avatar {
+    display: grid;
+    place-items: center;
+    width: 54px;
+    height: 54px;
+    border: 2px solid var(--medal);
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--medal), var(--bg) 78%);
+    font: 800 22px/1 var(--font-display);
+}
+
+.lb-step.is-gold .lb-step-avatar {
+    width: 66px;
+    height: 66px;
+    font-size: 27px;
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--gold), transparent 88%);
+}
+
+.lb-step-name {
+    max-width: 100%;
+    overflow: hidden;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lb-step-value {
+    color: var(--ink-2);
+    font-size: 13px;
+}
+
+.lb-step-block {
+    width: 100%;
+    height: 46px;
+    border: 1px solid color-mix(in oklab, var(--medal), transparent 55%);
+    border-bottom: 0;
+    border-radius: 8px 8px 0 0;
+    background: linear-gradient(color-mix(in oklab, var(--medal), transparent 74%), color-mix(in oklab, var(--medal), transparent 94%));
+}
+
+.lb-step.is-gold .lb-step-block { height: 78px; }
+.lb-step.is-silver .lb-step-block { height: 60px; }
+
+.lb-step:hover .lb-step-name,
+.lb-step.is-own .lb-step-name {
+    color: var(--accent-2);
+}
+
+/* Layout */
+
+.lb-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+}
+
+.lb-side {
+    display: grid;
+    gap: 16px;
+}
+
+.lb-panel {
+    min-width: 0;
+    padding: 16px 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg-2);
+}
+
+/* Table */
+
+.lb-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+.lb-table th {
+    padding: 0 8px 8px;
+    color: var(--ink-3);
+    font: 500 10.5px/1.2 var(--font-mono);
+    letter-spacing: .08em;
+    text-align: left;
+    text-transform: uppercase;
+}
+
+.lb-table td {
+    padding: 7px 8px;
+    border-top: 1px solid var(--line);
+}
+
+.lb-table tr.is-own td {
+    background: var(--accent-soft);
+}
+
+.lb-col-rank {
+    width: 44px;
+}
+
+.lb-col-value,
+.lb-table th.lb-col-value {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.lb-col-trend {
+    width: 96px;
+}
+
+.lb-rank {
+    display: inline-grid;
+    place-items: center;
+    min-width: 26px;
+    height: 24px;
+    padding: 0 4px;
+    border-radius: 5px;
+    color: var(--ink-2);
+    font: 600 12.5px/1 var(--font-mono);
+}
+
+.lb-rank.is-gold { background: var(--gold); color: #15120a; }
+.lb-rank.is-silver { background: var(--silver); color: #15120a; }
+.lb-rank.is-bronze { background: var(--bronze); color: #15120a; }
+
+.lb-player {
+    max-width: 100%;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: 600 14px/1.3 var(--font-display);
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.lb-player:hover {
+    color: var(--accent-2);
+    text-decoration: underline;
+}
+
+/* ---------- Charts ---------- */
+
+.lb-chart {
+    position: relative;
+    min-width: 0;
+}
+
+.lb-chart svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    touch-action: pan-y;
+}
+
+.lb-grid line,
+.lb-gridline {
+    stroke: var(--line);
+    stroke-width: 1;
+}
+
+.lb-baseline {
+    stroke: var(--line-2);
+}
+
+.lb-axis {
+    fill: var(--ink-3);
+    font: 500 10px var(--font-mono);
+}
+
+.lb-line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.lb-line.is-own {
+    stroke-width: 3;
+}
+
+.lb-dot,
+.lb-end {
+    stroke: var(--bg-2);
+    stroke-width: 2;
+}
+
+.lb-endlabel {
+    fill: var(--ink-2);
+    font: 600 11px var(--font-display);
+}
+
+.lb-cross {
+    stroke: var(--ink-3);
+    stroke-dasharray: 3 3;
+}
+
+.lb-bar {
+    fill: var(--lb-series-1, #338ced);
+    opacity: .85;
+}
+
+.lb-bar.is-own {
+    fill: var(--gold, #f5c84b);
+    opacity: 1;
+}
+
+.lb-hit {
+    fill: transparent;
+}
+
+.lb-hit:hover + .lb-hit,
+.lb-chart svg:hover .lb-bar {
+    opacity: .7;
+}
+
+.lb-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin-top: 8px;
+    color: var(--ink-2);
+    font-size: 12.5px;
+}
+
+.lb-legend i,
+.lb-tip i,
+.lb-split-legend i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 6px;
+    border-radius: 2px;
+}
+
+.lb-tip {
+    position: absolute;
+    z-index: 5;
+    min-width: 120px;
+    padding: 8px 10px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background: color-mix(in oklab, var(--bg), var(--ink) 9%);
+    box-shadow: var(--shadow);
+    color: var(--ink);
+    font-size: 12.5px;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+.lb-tip-head {
+    margin-bottom: 4px;
+    color: var(--ink-3);
+    font: 500 11px var(--font-mono);
+}
+
+.lb-tip b {
+    margin-left: 6px;
+    font-family: var(--font-mono);
+}
+
+.lb-spark {
+    display: block;
+    overflow: visible;
+}
+
+.lb-spark-line {
+    fill: none;
+    stroke: var(--lb-series-1, #338ced);
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+}
+
+.lb-spark-dot {
+    fill: var(--lb-series-1, #338ced);
+}
+
+.lb-split-bar {
+    display: flex;
+    gap: 2px;
+    height: 14px;
+    overflow: hidden;
+    border-radius: 4px;
+}
+
+.lb-split-bar span {
+    min-width: 3px;
+}
+
+.lb-split-legend {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 4px 12px;
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ink-2);
+    font-size: 13px;
+}
+
+.lb-split-legend b {
+    margin-left: 6px;
+    color: var(--ink);
+    font-family: var(--font-mono);
+}
+
+.lb-split-legend small {
+    margin-left: 6px;
+    color: var(--ink-3);
+}
+
+/* ---------- Tiles and profile ---------- */
+
+.lb-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 8px;
+}
+
+.lb-tile {
+    display: grid;
+    gap: 2px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg-3);
+}
+
+.lb-tile span {
+    color: var(--ink-3);
+    font: 500 10.5px/1.3 var(--font-mono);
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.lb-tile b {
+    font-size: 19px;
+}
+
+.lb-tile small {
+    color: var(--accent-2);
+    font: 500 11.5px var(--font-mono);
+}
+
+.lb-profile {
+    width: min(760px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    padding: 0;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-lg);
+    background: var(--bg-2);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+}
+
+.lb-profile::backdrop {
+    background: var(--backdrop);
+    backdrop-filter: blur(3px);
+}
+
+.lb-profile-inner {
+    position: relative;
+    display: grid;
+    gap: 16px;
+    padding: 22px;
+}
+
+#lb-profile-body {
+    display: grid;
+    gap: 16px;
+}
+
+.lb-profile-close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+}
+
+.lb-profile-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding-right: 40px;
+}
+
+.lb-profile-head p {
+    margin: 4px 0 0;
+}
+
+.lb-profile-avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent-2);
+    font: 800 22px/1 var(--font-display);
+}
+
+.lb-profile-name {
+    font-size: 26px;
+}
+
+.lb-profile-charts,
+.lb-profile-extras {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.lb-profile-chart {
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+}
+
+.lb-profile-chart.is-main,
+.lb-profile-extras > :only-child,
+.lb-profile-extras > :first-child:nth-last-child(odd) {
+    grid-column: 1 / -1;
+}
+
+.lb-profile-chart h3 {
+    margin-bottom: 10px;
+    font-size: 14px;
+}
+
+.lb-profile-chart h3 small {
+    color: var(--ink-3);
+    font: 500 11px var(--font-mono);
+}
+
+.lb-breakdown {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+}
+
+.lb-breakdown summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: var(--radius-lg);
+    color: var(--ink-2);
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+}
+
+.lb-breakdown summary::-webkit-details-marker {
+    display: none;
+}
+
+/* Same chevron as the site's dropdowns. */
+.lb-breakdown summary::after {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin: -4px 2px 0 0;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform .2s var(--ease), margin .2s var(--ease);
+}
+
+.lb-breakdown[open] summary::after {
+    margin-top: 4px;
+    transform: rotate(-135deg);
+}
+
+.lb-breakdown summary:hover {
+    color: var(--ink);
+}
+
+.lb-breakdown ul {
+    margin: 0;
+    padding: 0 14px 10px;
+    list-style: none;
+}
+
+.lb-breakdown li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 5px 0;
+    border-top: 1px solid var(--line);
+    font-size: 13.5px;
+}
+
+.lb-breakdown b {
+    font-family: var(--font-mono);
+}
+
+/* ---------- Phones ---------- */
+
+@media (max-width: 860px) {
+    .lb-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 560px) {
+    .lb-you {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 16px;
+    }
+
+    .lb-hero {
+        grid-template-columns: 72px minmax(0, 1fr);
+        gap: 14px;
+    }
+
+    .lb-hero-art img {
+        width: 72px;
+        height: 72px;
+        border-radius: 10px;
+    }
+
+    .lb-hero .wg-lede {
+        grid-column: 1 / -1;
+    }
+
+    .lb-col-trend {
+        display: none;
+    }
+
+    .lb-panel {
+        padding: 14px 12px;
+    }
+
+    .lb-table td {
+        padding: 7px 6px;
+    }
+
+    .lb-filters {
+        align-items: stretch;
+    }
+
+    .lb-periods {
+        width: 100%;
+    }
+
+    .lb-periods button {
+        flex: 1;
+    }
+
+    .lb-step-avatar {
+        width: 44px;
+        height: 44px;
+        font-size: 18px;
+    }
+
+    .lb-step.is-gold .lb-step-avatar {
+        width: 54px;
+        height: 54px;
+    }
+
+    .lb-profile-inner {
+        padding: 18px 14px;
+    }
+
+    .lb-profile-charts,
+    .lb-profile-extras {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .lb-profile-tiles {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

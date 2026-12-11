@@ -622,6 +622,8 @@ li:nth-child(-n + 3) .rank-no {
     cursor: pointer;
 }
 .browse-tabs button[aria-pressed="true"] { color: var(--ink); }
+.browse-tabs .browse-link { padding: 13px 16px; color: var(--ink-2); font: 650 15px/1.2 var(--font-display); text-decoration: none; }
+.browse-tabs .browse-link:hover { color: var(--ink); text-decoration: none; }
 .browse-tabs button[aria-pressed="true"]::after {
     content: "";
     position: absolute;

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="/favicon.ico">
+  <title>Leaderboards</title>
+  <link rel="stylesheet" href="/assets/css/webgfa.css">
+  <link rel="stylesheet" href="/leaderboards/leaderboards.css">
+</head>
+
+<body>
+  <script src="/assets/js/site.js"></script>
+
+  <header class="wg-masthead">
+    <div class="wg-shell wg-masthead__inner">
+      <a class="wg-wordmark" href="/"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></a>
+      <nav class="wg-nav" aria-label="Site">
+        <a href="/">Catalog</a>
+        <a href="/leaderboards/" aria-current="page">Leaderboards</a>
+        <a href="/settings/">Settings</a>
+        <a href="/changeLog/">Change Log</a>
+        <a href="/login/">Login</a>
+        <a href="/account/">Account</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wg-shell wg-page lb-page">
+    <div class="wg-heading wg-rise">
+      <span class="wg-kicker">Hall of fame</span>
+      <h1 class="wg-title">Leaderboards</h1>
+      <p class="wg-lede">Who's on top across WebGFA. Signed-in players are ranked by the scores their games save.</p>
+    </div>
+
+    <section id="lb-you" class="lb-you" hidden></section>
+
+    <section class="lb-section" aria-labelledby="lb-featured-title">
+      <div class="lb-section-head">
+        <h2 id="lb-featured-title">Featured boards</h2>
+        <span class="lb-muted">Scores read from the game</span>
+      </div>
+      <div id="lb-featured" class="lb-featured"><p class="lb-empty">Loading…</p></div>
+    </section>
+
+    <!-- Plays and playtime boards for every game were removed: boards rank scores only. -->
+    <section class="lb-section" aria-labelledby="lb-games-title" hidden>
+      <div class="lb-section-head">
+        <h2 id="lb-games-title">Most played</h2>
+        <label class="lb-search"><span class="sr-only">Find a game</span>
+          <input id="lb-filter" type="search" placeholder="Find a game" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+      <div id="lb-games" class="lb-grid"></div>
+      <p id="lb-games-empty" class="lb-empty" hidden>No games match.</p>
+    </section>
+  </main>
+
+  <script src="/leaderboards/lb-common.js"></script>
+  <script src="/leaderboards/index.js"></script>
+</body>
+
+</html>

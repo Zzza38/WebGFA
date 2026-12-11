@@ -1036,3 +1036,17 @@ iframe {
         animation: none;
     }
 }
+
+/* The leaderboard trophy is the first button to go on narrow phones, so the search box keeps room.
+   Signed-in players also have the Friends button; the board stays one tap away in the site nav. */
+@media (max-width: 420px) {
+    .toolbar:has(.wgf-trigger--toolbar:not([hidden])) #page-leaderboard {
+        display: none;
+    }
+}
+
+@media (max-width: 340px) {
+    .toolbar #page-leaderboard {
+        display: none;
+    }
+}

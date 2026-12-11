@@ -4,6 +4,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { db, metadata, users } from "./database.js";
 import games from "./catalog.js";
+import { saveStored } from "./leaderboards/index.js";
 import {
   buildMatcher, cleanData, emptyData, groupData, guessGame, hashData, isEmptyData, mergeData,
   type SaveData,
@@ -399,6 +400,8 @@ export function registerSaves(fastify: FastifyInstance) {
           return { status: "saved", ...summary(row) };
         }).immediate();
         results[game] = outcome;
+        // Leaderboards read the games they know from the newly stored save (cheap no-op for other games).
+        if (outcome.status === "saved") saveStored(username, game, data, hash, (outcome as { updatedAt: number }).updatedAt);
       } catch (error) {
         if (!(error instanceof StorageFull)) throw error;
         full = true;
