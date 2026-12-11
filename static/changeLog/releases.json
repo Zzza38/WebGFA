@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.0.92",
+    "date": "2026-12-11",
+    "notes": [
+      "Spotify, TikTok, Netflix and the other apps keep you signed in after you close them more reliably."
+    ]
+  },
+  {
     "version": "2.0.91",
     "date": "2026-12-11",
     "notes": [

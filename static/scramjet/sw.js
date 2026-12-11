@@ -137,28 +137,37 @@ scramjet.dispatch = (client, data) => {
 // soon after the last Spotify tab closes. That signed everyone out of Spotify every time. Its own saving doesn't help:
 // it only saves after a page sets document.cookie, never for Set-Cookie headers (where Spotify's login cookie comes
 // from), and CookieStore.load() returns early when given the object it saved, so nothing is ever read back. This
-// keeps the jar in our own IndexedDB database instead: loaded before the first proxied request, saved after every
-// change.
+// keeps the jar in our own IndexedDB database instead: loaded before the first proxied request, with cookie updates
+// saved before the worker is allowed to stop.
 const JAR_DB = "webgfa-scramjet-cookies";
-function jarStore(mode) {
+function jarRequest(mode, run) {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(JAR_DB, 1);
     open.onupgradeneeded = () => open.result.createObjectStore("jar");
-    open.onsuccess = () => {
-      const tx = open.result.transaction("jar", mode);
-      tx.oncomplete = tx.onabort = () => open.result.close();
-      resolve(tx.objectStore("jar"));
-    };
     open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const tx = db.transaction("jar", mode);
+        // Start the request while the transaction is active and wait for the commit, even after put succeeds.
+        const request = run(tx.objectStore("jar"));
+        tx.oncomplete = () => {
+          db.close();
+          resolve(request.result);
+        };
+        tx.onabort = () => {
+          db.close();
+          reject(tx.error);
+        };
+      } catch (error) {
+        db.close();
+        reject(error);
+      }
+    };
   });
 }
 const jarLoaded = (async () => {
-  const store = await jarStore("readonly");
-  const saved = await new Promise((resolve, reject) => {
-    const read = store.get("cookies");
-    read.onsuccess = () => resolve(read.result);
-    read.onerror = () => reject(read.error);
-  });
+  const saved = await jarRequest("readonly", store => store.get("cookies"));
   if (typeof saved !== "string") return;
   // Anything a page set while the jar was loading is newer than the saved copy.
   scramjet.cookieStore.cookies = { ...JSON.parse(saved), ...scramjet.cookieStore.cookies };
@@ -168,19 +177,25 @@ let jarDirty = false;
 function saveJar() {
   if (jarDirty) return jarSaving;
   jarDirty = true;
-  jarSaving = jarLoaded.then(async () => {
+  jarSaving = jarSaving.then(() => jarLoaded).then(() => {
     jarDirty = false;
-    const store = await jarStore("readwrite");
-    store.put(scramjet.cookieStore.dump(), "cookies");
+    return jarRequest("readwrite", store => store.put(scramjet.cookieStore.dump(), "cookies"));
   }).catch(error => console.warn("Couldn't save cookies", error));
   return jarSaving;
 }
 const setCookies = scramjet.cookieStore.setCookies.bind(scramjet.cookieStore);
-scramjet.cookieStore.setCookies = (...args) => {
-  const result = setCookies(...args);
-  saveJar();
+scramjet.cookieStore.setCookies = (cookies, url) => {
+  const result = setCookies(cookies, url);
+  if (cookies.length) saveJar();
   return result;
 };
+
+// Scramjet applies document.cookie messages synchronously in its own listener, registered above.
+// That listener doesn't extend the worker's lifetime, so wait for the save here if the page closes.
+self.addEventListener("message", event => {
+  const data = event.data;
+  if (data?.scramjet$type === "cookie" && !("scramjet$token" in data)) event.waitUntil(jarSaving);
+});
 
 const PROXY_PREFIX = "/scramjet/go/";
 const TRANSPORT = LIB + "libcurl/index.mjs";
