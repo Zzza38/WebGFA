@@ -1,4 +1,11 @@
 import nodemailer from "nodemailer";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// The logo rides along as an inline attachment instead of a link to the site, so it shows without the mail app
+// fetching anything from a domain school filters may block, and without "load images" prompts.
+const LOGO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../static/assets/media/images/webgfa-logo.png");
+const LOGO_CID = "logo@webgfa";
 
 interface MailSettings {
   enabled: boolean;
@@ -24,34 +31,111 @@ function getTransport() {
   });
 }
 
+// Spam filters distrust mail that is only a code or a bare link from an address with no name, so every message
+// has a sender name, says who it's for and why it was sent, and comes as both plain text and simple HTML (just the
+// logo, no tracking, and link text that is the link itself).
+interface Message {
+  subject: string;
+  preheader: string;
+  intro: string;
+  code?: string;
+  link?: string;
+  outro: string;
+}
+
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+
+function render(settings: MailSettings, message: Message) {
+  const site = new URL(settings.url);
+  const footer = "You got this email because this address was entered on " + site.host + ". WebGFA never asks for your password by email.";
+  const text = [
+    message.intro,
+    message.code ? "Your code: " + message.code : "",
+    message.link ?? "",
+    message.outro,
+    "-- \nWebGFA (" + site.origin + ")\n" + footer,
+  ].filter(Boolean).join("\n\n");
+
+  const paragraph = (body: string) => `<p style="margin:0 0 16px">${body}</p>`;
+  const html = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(message.subject)}</title></head>
+<body style="margin:0;padding:24px;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1d2129">
+<div style="display:none;max-height:0;overflow:hidden">${escapeHtml(message.preheader)}</div>
+<div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:8px;padding:28px">
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 20px"><tr>
+<td style="padding-right:12px;vertical-align:middle"><img src="cid:${LOGO_CID}" width="40" height="40" alt="WebGFA logo" style="display:block;border:0"></td>
+<td style="font-size:20px;font-weight:bold;vertical-align:middle">WebGFA</td>
+</tr></table>
+${paragraph(escapeHtml(message.intro))}
+${message.code ? `<p style="margin:0 0 16px;font-size:30px;font-weight:bold;letter-spacing:6px">${escapeHtml(message.code)}</p>` : ""}
+${message.link ? paragraph(`<a href="${escapeHtml(message.link)}" style="color:#1a56db;word-break:break-all">${escapeHtml(message.link)}</a>`) : ""}
+${paragraph(escapeHtml(message.outro))}
+<p style="margin:24px 0 0;font-size:13px;color:#5f6673">${escapeHtml(footer)}</p>
+</div>
+</body>
+</html>`;
+
+  return {
+    from: { name: "WebGFA", address: settings.email },
+    to: "",
+    subject: message.subject,
+    text,
+    html,
+    attachments: [{ filename: "webgfa-logo.png", path: LOGO, cid: LOGO_CID, contentDisposition: "inline" as const }],
+    headers: { "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All" },
+  };
+}
+
+async function send(settings: MailSettings, recipient: string, message: Message) {
+  await getTransport().sendMail({ ...render(settings, message), to: recipient });
+}
+
 export async function sendSignupCode(settings: MailSettings, recipient: string, username: string, code: string) {
-  const subject = code + " is your WebGFA code";
-  await getTransport().sendMail({ from: settings.email, to: { name: "", address: recipient }, subject,
-    text: "Enter " + code + " to finish creating the WebGFA account " + username + ".\n\n" +
-      "The code works for 15 minutes. If you didn't sign up, you can ignore this email." });
+  await send(settings, recipient, {
+    subject: code + " is your WebGFA sign-up code",
+    preheader: "Use this code to finish creating your account.",
+    intro: "Hi " + username + ", enter this code on WebGFA to finish creating your account.",
+    code,
+    outro: "The code works for 15 minutes. If you didn't sign up for WebGFA, you can ignore this email and no account will be made.",
+  });
 }
 
 export async function sendEmailChangeCode(settings: MailSettings, recipient: string, username: string, code: string) {
-  const subject = code + " is your WebGFA email change code";
-  await getTransport().sendMail({ from: settings.email, to: { name: "", address: recipient }, subject,
-    text: "Enter " + code + " to make this the email for the WebGFA account " + username + ".\n\n" +
-      "The code works for 15 minutes. If you didn't ask for this, you can ignore this email." });
+  await send(settings, recipient, {
+    subject: code + " is your WebGFA email change code",
+    preheader: "Use this code to confirm your new email.",
+    intro: "Hi " + username + ", enter this code on WebGFA to use this email address for your account.",
+    code,
+    outro: "The code works for 15 minutes. If you didn't ask for this, you can ignore this email and nothing will change.",
+  });
 }
 
 export async function sendEmailChangedNotice(settings: MailSettings, recipient: string, username: string, newEmail: string) {
-  await getTransport().sendMail({ from: settings.email, to: { name: "", address: recipient },
+  await send(settings, recipient, {
     subject: "Your WebGFA email was changed",
-    text: "The email for the WebGFA account " + username + " was changed to " + newEmail + ".\n\n" +
-      "If you didn't do this, contact the site owner." });
+    preheader: "Your account now uses a different email address.",
+    intro: "Hi " + username + ", the email for your WebGFA account was changed to " + newEmail + ".",
+    outro: "If you made this change, you don't need to do anything. If you didn't, contact the site owner.",
+  });
 }
 
 export async function sendAccountLink(settings: MailSettings, recipient: string, username: string, purpose: "create" | "reset", token: string) {
-  const transport = getTransport();
   const link = new URL("/account/" + purpose + "/", settings.url);
   if (!["http:", "https:"].includes(link.protocol)) throw new Error("Invalid site URL");
   link.searchParams.set("username", username);
   link.searchParams.set(purpose === "create" ? "creationID" : "resetID", token);
-  const subject = purpose === "create" ? "Finish creating your WebGFA account" : "Reset your WebGFA password";
-  await transport.sendMail({ from: settings.email, to: { name: "", address: recipient }, subject,
-    text: subject + " for " + username + " using this link:\n\n" + link.href + "\n\nIf you didn't request this, you can ignore this email." });
+  const create = purpose === "create";
+  await send(settings, recipient, {
+    subject: create ? "Finish creating your WebGFA account" : "Reset your WebGFA password",
+    preheader: create ? "One more step to finish your account." : "Use this link to choose a new password.",
+    intro: "Hi " + username + ", " + (create
+      ? "open this link to finish creating your WebGFA account."
+      : "open this link to choose a new password for your WebGFA account."),
+    link: link.href,
+    outro: create
+      ? "If you didn't ask for a WebGFA account, you can ignore this email."
+      : "If you didn't ask to reset your password, you can ignore this email and your password stays the same.",
+  });
 }

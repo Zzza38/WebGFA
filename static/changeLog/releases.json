@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.0.91",
+    "date": "2026-12-11",
+    "notes": [
+      "Sign-up codes, password resets and other account emails come from \"WebGFA\" with the logo and a short explanation, so they're less likely to land in spam."
+    ]
+  },
+  {
     "version": "2.0.90",
     "date": "2026-12-11",
     "notes": [
