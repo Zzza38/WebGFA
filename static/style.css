@@ -626,7 +626,15 @@ li:nth-child(-n + 3) .rank-no {
 }
 .feed-icon:hover, .feed-icon:focus-visible { border-color: var(--accent); }
 .feed-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#refresh-feed:disabled { opacity: .45; cursor: wait; }
+#refresh-feed svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#refresh-feed:disabled { cursor: wait; }
+.browse-tabs button, .browse-tabs .browse-link { white-space: nowrap; }
+/* Phones: the tabs need the row, so Refresh keeps its icon and its label goes to screen readers only. */
+@media (max-width: 420px) {
+    .browse-bar .browse-tabs button, .browse-bar .browse-tabs .browse-link { padding-inline: 11px; }
+    #refresh-feed { width: 32px; padding: 0; }
+    #refresh-feed .refresh-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 #feed-status { margin-bottom: 1em; color: var(--ink-2); }
 #feed-status:empty { display: none; }
 #feed-panel h2 { font-size: clamp(20px, 2.5vw, 27px); margin-bottom: 13px; }
@@ -641,7 +649,7 @@ li:nth-child(-n + 3) .rank-no {
 .feed-card .tile-caption .tile-name { min-height: 1.2em; }
 .feed-card .feed-reason { color: var(--ink-2); font: 500 12px/1.3 var(--font-display); }
 .feed-card .tile-meta { font-size: 9px; }
-.card-feedback { position: absolute; right: 7px; top: 7px; width: 33px; height: 33px; background: #111d; border-color: #ffffff54; color: #fff; font: bold 20px/1 sans-serif; }
+.card-feedback { position: absolute; right: 7px; top: 7px; width: 33px; height: 33px; background: #111d; border-color: #ffffff54; color: #fff; }
 @media (hover: hover) {
     .card-feedback { opacity: 0; }
     .feed-card:hover .card-feedback, .feed-card:focus-within .card-feedback { opacity: 1; }
@@ -654,13 +662,6 @@ li:nth-child(-n + 3) .rank-no {
 .favorites-shelf .feed-reason { font-size: 11px; }
 #more-feed { display: block; margin: 20px auto; }
 #feed-panel, #catalog-panel, #tools-panel { margin-bottom: 34px; }
-.feed-feedback { position: fixed; inset: 0; width: min(92vw, 360px); margin: auto; padding: 22px; border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--bg-2); color: var(--ink); box-shadow: var(--shadow); }
-.feed-feedback::backdrop { background: #0009; }
-.feed-feedback h2 { font-size: 19px; margin: 3px 38px 17px 0; }
-.feed-feedback .feed-icon { float: right; width: 29px; height: 29px; font-size: 20px; }
-.feed-feedback > button { display: block; margin-top: 6px; padding: 10px; width: 100%; font: inherit; text-align: start; color: var(--ink); background: var(--bg-3); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
-.feed-feedback > button:hover { border-color: var(--accent); }
-.feed-feedback p:not(:empty) { margin-top: 10px; }
 .home-search:focus-within { z-index: 5; }
 .search-picks { position: absolute; inset: calc(100% + 5px) 0 auto; z-index: 6; padding: 6px; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
 .search-picks a, .suggest-heading { display: block; padding: 7px 9px; }
@@ -678,3 +679,8 @@ li:nth-child(-n + 3) .rank-no {
     .favorites-shelf .tile-caption { padding: 3px 6px; }
     #feed-panel .home-section + .home-section { margin-top: 19px; }
 }
+
+/* "Fewer games like this": the card fades out of the feed. */
+.feed-card--dismissed { opacity: 0; transform: scale(.96); transition: opacity .2s ease, transform .2s ease; pointer-events: none; }
+.card-feedback svg { width: 16px; height: 16px; }
+@media (prefers-reduced-motion: reduce) { .feed-card--dismissed { transition: none; } }

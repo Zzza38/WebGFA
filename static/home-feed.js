@@ -26,7 +26,6 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
     const returning = state && Date.now() - state.lastSeen < HOUR;
     const buttons = [...document.querySelectorAll('[data-browse]')];
     const picks = byId('search-picks');
-    const feedback = byId('feed-feedback');
     const refreshButton = byId('refresh-feed');
     const more = byId('more-feed');
     const favoritesList = byId('favorites-list');
@@ -49,7 +48,6 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
     let leftAt = document.hidden ? Date.now() : null;
     let wasNavigatedAway = false;
     let saveTimer;
-    let feedbackItem;
     let liveSuggestions = [];
     const timers = new Map();
     const seen = new Set();
@@ -126,30 +124,19 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
         if (tool) post({ type: 'tool', name: tool.name }).catch(() => {});
     });
 
-    function showFeedback(item) {
-        feedbackItem = item;
-        feedback.querySelector('[data-feedback="similar"]').textContent = 'Fewer games like ' + plainName(item.name);
-        const source = feedback.querySelector('[data-feedback="source"]');
-        source.hidden = !item.source;
-        source.textContent = item.source ? 'Fewer picks from ' + plainName(item.source) : '';
-        feedback.querySelector('[role="status"]').textContent = '';
-        feedback.showModal();
-    }
-
-    for (const action of feedback.querySelectorAll('[data-feedback]')) action.addEventListener('click', async () => {
-        const item = feedbackItem;
-        const actions = feedback.querySelectorAll('[data-feedback]');
-        for (const button of actions) button.disabled = true;
+    // One tap: fewer games like this one. The card leaves the feed right away.
+    async function fewerLike(item, wrapper, button) {
+        button.disabled = true;
         try {
-            await post({ type: action.dataset.feedback, game: item.name, source: item.source ?? '' });
-            feedback.close();
-            byId('feed-status').textContent = action.textContent + ' on your next refresh.';
+            await post({ type: 'similar', game: item.name, source: '' });
+            wrapper.classList.add('feed-card--dismissed');
+            setTimeout(() => wrapper.remove(), 220);
+            byId('feed-status').textContent = 'You’ll see fewer games like ' + plainName(item.name) + '.';
         } catch {
-            feedback.querySelector('[role="status"]').textContent = 'Couldn’t save that preference. Try again.';
-        } finally {
-            for (const button of actions) button.disabled = false;
+            button.disabled = false;
+            byId('feed-status').textContent = 'Couldn’t save that. Try again.';
         }
-    });
+    }
 
     function card(item, group) {
         const wrapper = document.createElement('div');
@@ -182,11 +169,10 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
             const menu = document.createElement('button');
             menu.type = 'button';
             menu.className = 'card-feedback feed-icon';
-            menu.textContent = '···';
-            menu.setAttribute('aria-label', 'Show me fewer like ' + plainName(item.name));
-            menu.setAttribute('aria-haspopup', 'dialog');
-            menu.title = 'Show me fewer like this';
-            menu.addEventListener('click', () => showFeedback(item));
+            menu.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg>';
+            menu.setAttribute('aria-label', 'Fewer games like ' + plainName(item.name));
+            menu.title = 'Fewer games like this';
+            menu.addEventListener('click', event => { event.preventDefault(); fewerLike(item, wrapper, menu); });
             wrapper.append(menu);
             observer?.observe(wrapper);
         }

@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.89",
+    "date": "2026-12-10",
+    "notes": [
+      "Tap the thumbs-down on a game in your home feed to see fewer games like it, without a pop-up.",
+      "Every changelog entry shows its date."
+    ]
+  },
+  {
     "version": "2.0.88",
     "date": "2026-12-10",
     "notes": [

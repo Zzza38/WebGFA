@@ -55,8 +55,9 @@
                 <button type="button" data-browse="tools" aria-pressed="false">Tools</button>
                 <a href="/leaderboards/" class="browse-link">Leaderboards</a>
             </nav>
-            <button type="button" id="refresh-feed" class="feed-icon" aria-label="Refresh discoveries" title="Refresh discoveries">
+            <button type="button" id="refresh-feed" class="wg-btn wg-btn--ghost wg-btn--sm" title="Refresh discoveries">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M19.4 12a7.4 7.4 0 1 0-2 5.2M20 12l-3-4"/></svg>
+                <span class="refresh-label">Refresh</span>
             </button>
         </div>
         <div id="feed-panel">
@@ -77,13 +78,6 @@
                 </div>
             </section>
         </div>
-        <dialog id="feed-feedback" class="feed-feedback">
-            <form method="dialog"><button class="feed-icon" type="submit" aria-label="Close">×</button></form>
-            <h2>Show me fewer like this</h2>
-            <button type="button" data-feedback="similar"></button>
-            <button type="button" data-feedback="source"></button>
-            <p role="status"></p>
-        </dialog>
 
         <div id="catalog-panel" hidden>
 

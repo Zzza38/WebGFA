@@ -13,6 +13,6 @@
     line-height: 1.1;
     letter-spacing: -.045em;
 }
-.release header :is(a, span) { color: var(--ink-2); font-size: .9rem; }
+.release header :is(a, span, time) { color: var(--ink-2); font-size: .9rem; }
 .release header a:hover { color: var(--ink); }
 .release p { margin: .8rem 0 0; overflow-wrap: anywhere; }
