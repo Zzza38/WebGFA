@@ -449,10 +449,12 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
 }
 
 async function handleLogin(request: FastifyRequest, reply: FastifyReply) {
-  const { username, password } = request.body as LoginRequest;
+  const { username: typed, password } = request.body as LoginRequest;
 
-  const dbUser = users.get(username);
+  // Usernames ignore capitalization at login ("sammy" logs into "Sammy"). Everything after uses the stored spelling.
+  const dbUser = typeof typed === "string" && typed.length <= 50 ? users.findByName(typed) : undefined;
   if (!dbUser) return reply.code(403).send("User doesn't exist");
+  const username = dbUser.username;
   if (dbUser.creation_id?.startsWith("signup:")) return reply.code(403).send("Finish verifying your email first.");
   if (dbUser.password === password) {
     // Set login cookies
@@ -464,6 +466,7 @@ async function handleLogin(request: FastifyRequest, reply: FastifyReply) {
     if (username !== "guest" && previous.startsWith("GUEST-ACCOUNT-")) mergeGuestProgress(previous, username);
     // Only set cookie after DB write succeeds
     reply.cookie("uid", uid, SESSION_COOKIE);
+    reply.header("X-WebGFA-Username", username);
     return reply.code(200).send("Login successful");
   }
 

@@ -58,41 +58,102 @@ document.getElementById("createAccount").addEventListener("click", async (event)
 });
 
 // Password Reset
+// Step 1 emails a 6-digit code, step 2 sends it back with the new password. The code is typed here instead of
+// opening a link because school filters block the site's own domain.
 
-document.getElementById("resetPassword").addEventListener("click", async (event) => {
-    event.preventDefault();
+(() => {
+    const requestForm = document.getElementById('resetRequestForm');
+    const codeForm = document.getElementById('resetCodeForm');
+    const login = document.getElementById('usernameReset');
+    const codeInput = document.getElementById('resetCode');
+    const password = document.getElementById('resetNewPassword');
+    const repeat = document.getElementById('resetRepeatPassword');
+    const alertText = document.getElementById('resetAlert');
 
-    const username = document.getElementById("usernameReset").value;
+    function say(message, ok = false) {
+        alertText.textContent = message;
+        alertText.classList.toggle('is-ok', ok);
+    }
 
-    const accountFetch = await fetch('/api/request-password-reset', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            username: username
-        })
+    async function post(path, body) {
+        try {
+            const response = await fetch(path, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const text = await response.text();
+            return { ok: response.ok, status: response.status, text };
+        } catch {
+            return { ok: false, status: 0, text: "Couldn't reach the server. Try again." };
+        }
+    }
+
+    function showCodeStep(show) {
+        requestForm.hidden = show;
+        codeForm.hidden = !show;
+        (show ? codeInput : login).focus();
+    }
+
+    requestForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = document.getElementById('resetPassword');
+        button.disabled = true;
+        const result = await post('/api/request-password-reset', { username: login.value.trim() });
+        button.disabled = false;
+        if (!result.ok) {
+            return say(result.status === 503 ? "Email is offline right now. Ask the site owner to reset it." : result.text || 'Something went wrong. Try again.');
+        }
+        codeInput.value = '';
+        password.value = '';
+        repeat.value = '';
+        say((result.text || 'If that account has an email, we sent it a 6-digit code.') + ' It can take a minute to show up.', true);
+        showCodeStep(true);
     });
 
-    const alertText = document.getElementById("resetAlert");
+    codeInput.addEventListener('input', () => {
+        codeInput.value = codeInput.value.replace(/\D/g, '').slice(0, 6);
+    });
 
-    if (accountFetch.ok) {
-        alertText.textContent = await accountFetch.text();
-        alertText.classList.add('is-ok');
-    } else {
-        alertText.textContent = "Email was not sent. Error: "
-        switch (accountFetch.status) {
-            case 404:
-                alertText.textContent += "Username not found.";
-                break;
-            case 503:
-                alertText.textContent += "Email delivery is unavailable.";
-                break;
-            default:
-                alertText.textContent += "Unknown Error: Please report this. CODE: " + accountFetch.status;
-                break;
+    codeForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (password.value !== repeat.value) return say("The passwords don't match.");
+        if (password.value.length < 6) return say('Passwords need at least 6 characters.');
+        const button = codeForm.querySelector('[type="submit"]');
+        button.disabled = true;
+        const result = await post('/api/confirm-password-reset', {
+            username: login.value.trim(),
+            code: codeInput.value,
+            password: password.value
+        });
+        button.disabled = false;
+        if (!result.ok) {
+            say(result.text || 'Something went wrong. Try again.');
+            if (/send a new one/i.test(result.text)) showCodeStep(false);
+            else codeInput.select();
+            return;
         }
-        alertText.classList.remove('is-ok');
-    }
-});
+        let username = login.value.trim();
+        try { username = JSON.parse(result.text).username || username; } catch {}
+        const newPassword = password.value;
+        password.value = '';
+        repeat.value = '';
+        codeInput.value = '';
+        showCodeStep(false);
+        say(`Password changed. Log in as ${username} with your new password.`, true);
+        // Synced app sign-ins are encrypted with a key from the password. This stores the new key and, if this device
+        // still has the old one, re-encrypts them so other devices keep them (static/assets/js/app-logins.js).
+        import('/assets/js/app-logins.js')
+            .then(() => self.WebGFAAppLogins.passwordChanged(username, newPassword))
+            .catch(() => {});
+    });
+
+    document.getElementById('resetBack').addEventListener('click', () => {
+        say('');
+        showCodeStep(false);
+    });
+})();
 
 // Change Email (logged-in users only)
 

@@ -9,9 +9,9 @@ import { playerKey, refreshPopularityPeriods } from "./game-activity.js";
 import { addGameReport, gameReports, reportReasons, resolveGameReport } from "./game-reports.js";
 import { activeAnnouncements, allAnnouncements, endAnnouncement, postAnnouncement } from "./announcements.js";
 
-import { createHash, randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { emailAvailable, sendAccountLink, sendEmailChangeCode, sendEmailChangedNotice, sendSignupCode } from "./account-email.js";
+import { emailAvailable, sendEmailChangeCode, sendEmailChangedNotice, sendPasswordResetCode, sendAccountLink, sendSignupCode } from "./account-email.js";
 import path from "path";
 import fs from "fs";
 
@@ -133,6 +133,25 @@ function emailTakenBy(email: string, now = Date.now()) {
   return holder;
 }
 
+// Password resets wait on a 6-digit code emailed to the account, typed back on the account page. Like email
+// changes they only live in memory, keyed by the exact username, so a restart just means sending a new code.
+const pendingPasswordResets = new Map<string, { code: string; expires: number; tries: number }>();
+const lastResetSend = new Map<string, number>();
+const resetResendGap = 60 * 1000;
+const genericResetReply = "If that account has an email, we sent it a 6-digit code.";
+
+// The reset form takes a username (any capitalization) or the account's email.
+function findResetAccount(login: unknown): DbUser | undefined {
+  if (typeof login !== "string") return undefined;
+  const value = login.trim();
+  if (!value || value.length > 254) return undefined;
+  return value.includes("@") ? users.getByEmail(value) : users.findByName(value);
+}
+
+function sameCode(typed: string, expected: string) {
+  return /^\d{6}$/.test(typed) && timingSafeEqual(Buffer.from(typed), Buffer.from(expected));
+}
+
 interface ResetPasswordRequest {
   username: string;
   resetID: string;
@@ -221,7 +240,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
             typeof email !== "string" || email.length > 254 || !/^[^\s@,;<>:"()]+@[^\s@,;<>:"()]+\.[^\s@,;<>:"()]+$/.test(email)) {
           return reply.code(400).send("Invalid username or email.");
         }
-        if (users.exists(username) || users.emailExists(email)) return reply.code(409).send("Username or email already in use.");
+        if (users.exists(username) || users.nameClash(username) || users.emailExists(email)) return reply.code(409).send("Username or email already in use.");
         const token = randomUUID();
         users.create({ username, password: randomUUID(), email, creation_id: token });
         try {
@@ -257,6 +276,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         const byName = users.get(username);
         const byEmail = users.getByEmail(email);
         const ownPending = (account: DbUser | undefined) => pendingSignup(account)?.session === session;
+        if (users.nameClash(username)) return reply.code(409).send("That username is taken.");
         if (byName && !ownPending(byName)) {
           return reply.code(409).send(pendingSignup(byName) ? "Someone is signing up with that username right now. Pick another one." : "That username is taken.");
         }
@@ -393,7 +413,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           if (!/^[a-zA-Z0-9_-]+$/.test(updatedUsername)) {
             return reply.code(400).send("Invalid username format");
           }
-          if (users.exists(updatedUsername)) {
+          if (users.exists(updatedUsername) || users.nameClash(updatedUsername)) {
             return reply
               .code(409)
               .send("Account with this username already exists.");
@@ -505,6 +525,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           return reply.code(409).send("Another account took that email in the meantime.");
         }
         pendingEmailChanges.delete(account.username);
+        pendingPasswordResets.delete(account.username);
         users.setEmail(account.username, pending.email);
         // Tell the old address, in case someone else made the change.
         if (account.email && emailPattern.test(account.email)) {
@@ -563,24 +584,70 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         }
         users.setEmail(targetUser, newEmail);
         pendingEmailChanges.delete(targetUser);
+        pendingPasswordResets.delete(targetUser);
         return reply.send({ success: true, email: newEmail });
       },
       "request-password-reset": async () => {
         const settings = webgfaConfig.features.login;
         if (!emailAvailable(settings)) return reply.code(503).send("Account email is unavailable.");
-        const { username } = (request.body ?? {}) as Record<string, unknown>;
-        if (typeof username !== "string" || !username || username.length > 50) return reply.code(400).send("Invalid username.");
-        const account = users.get(username);
-        if (account?.email && !account.creation_id) {
-          const token = randomUUID();
-          try {
-            await sendAccountLink(settings, account.email, username, "reset", token);
-          } catch {
-            return reply.code(503).send("Password reset email could not be sent.");
-          }
-          if (users.get(username)?.password === account.password) users.setResetId(username, token);
+        const { username: login } = (request.body ?? {}) as Record<string, unknown>;
+        if (typeof login !== "string" || !login.trim() || login.length > 254) {
+          return reply.code(400).send("Type your username or email.");
         }
-        return reply.send("If the account has an email, a reset link has been sent.");
+        // Per-IP cap first, counted for every request so it also slows down guessing which accounts exist.
+        // School networks share one IP, so it's looser than the signup cap.
+        const ip = String(request.headers["cf-connecting-ip"] ?? request.ip);
+        if (!allowSignupSend([["reset-ip:" + ip, 60]])) {
+          return reply.code(429).send("That's a lot of codes. Wait a few minutes and try again.");
+        }
+        const account = findResetAccount(login);
+        if (!account?.email || account.creation_id || !emailPattern.test(account.email)) return reply.send(genericResetReply);
+
+        // One email per account per minute, 5 per hour. Limited accounts get the same reply, so the
+        // answer never shows whether an account exists, and the code already sent keeps working.
+        const now = Date.now();
+        if (now - (lastResetSend.get(account.username) ?? 0) < resetResendGap) return reply.send(genericResetReply);
+        if (!allowSignupSend([["reset:" + account.username, 5], ["email:" + account.email.toLowerCase(), 5]])) {
+          return reply.send(genericResetReply);
+        }
+
+        const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+        const pending = { code, expires: now + signupCodeLifetime, tries: 0 };
+        if (lastResetSend.size > 10000) lastResetSend.clear();
+        lastResetSend.set(account.username, now);
+        pendingPasswordResets.set(account.username, pending);
+        // Not awaited, so accounts with and without an email answer equally fast.
+        sendPasswordResetCode(settings, account.email, account.username, code).catch(error => {
+          if (pendingPasswordResets.get(account.username) === pending) pendingPasswordResets.delete(account.username);
+          request.log.warn({ err: error }, "Password reset code email failed");
+        });
+        return reply.send(genericResetReply);
+      },
+      "confirm-password-reset": async () => {
+        const { username: login, code, password } = (request.body ?? {}) as Record<string, unknown>;
+        if (typeof password !== "string" || password.length < 6 || password.length > 100) {
+          return reply.code(400).send("Passwords need 6 to 100 characters.");
+        }
+        const account = findResetAccount(login);
+        const pending = account && pendingPasswordResets.get(account.username);
+        if (!account || !pending || pending.expires < Date.now()) {
+          if (account) pendingPasswordResets.delete(account.username);
+          return reply.code(410).send("That code expired or was never sent. Send a new one.");
+        }
+        const typed = typeof code === "string" ? code.replace(/\s/g, "") : "";
+        if (!sameCode(typed, pending.code)) {
+          pending.tries += 1;
+          if (pending.tries >= signupMaxTries) {
+            pendingPasswordResets.delete(account.username);
+            return reply.code(429).send("Too many wrong codes. Send a new one.");
+          }
+          const left = signupMaxTries - pending.tries;
+          return reply.code(400).send(`Wrong code. ${left} ${left === 1 ? "try" : "tries"} left.`);
+        }
+        pendingPasswordResets.delete(account.username);
+        users.setPassword(account.username, password);
+        users.setResetId(account.username, null);
+        return reply.send({ username: account.username });
       },
       "reset-password": async () => {
         const { username, resetID, password } =

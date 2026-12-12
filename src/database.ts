@@ -131,6 +131,7 @@ if (hasRetiredGameColumn.get()) {
 const statements = {
     // Users
     getUserByUsername: db.prepare('SELECT * FROM users WHERE username = ?'),
+    getUsersByUsernameNoCase: db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE LIMIT 2'),
     getUserBySessionId: db.prepare(`
         SELECT users.* FROM user_sessions JOIN users ON users.username = user_sessions.username
         WHERE user_sessions.session_id = ?
@@ -278,7 +279,17 @@ export const users = {
     get: (username: string): DbUser | undefined => statements.getUserByUsername.get(username) as DbUser | undefined,
     getBySessionId: (sessionId: string): DbUser | undefined => statements.getUserBySessionId.get(sessionId) as DbUser | undefined,
     getAll: (): DbUser[] => statements.getAllUsers.all() as DbUser[],
+    /** Exact match first, then a case-insensitive one, but only if a single account matches ("sammy" finds "Sammy"). */
+    findByName: (username: string): DbUser | undefined => {
+        const exact = statements.getUserByUsername.get(username) as DbUser | undefined;
+        if (exact) return exact;
+        const matches = statements.getUsersByUsernameNoCase.all(username) as DbUser[];
+        return matches.length === 1 ? matches[0] : undefined;
+    },
     exists: (username: string): boolean => !!statements.getUserByUsername.get(username),
+    /** True if some account other than `username` itself has the same name in another capitalization. */
+    nameClash: (username: string): boolean =>
+        (statements.getUsersByUsernameNoCase.all(username) as DbUser[]).some(u => u.username !== username),
     emailExists: (email: string) => Boolean(statements.emailExists.get(email)),
     getByEmail: (email: string): DbUser | undefined => statements.getUserByEmail.get(email) as DbUser | undefined,
     sessionExists: (sessionId: string): boolean => !!statements.sessionExists.get(sessionId),

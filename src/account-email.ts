@@ -41,6 +41,8 @@ interface Message {
   code?: string;
   link?: string;
   outro: string;
+  // Leaves the site's address out of the signature and footer, so mail apps have nothing to turn into a link.
+  noSiteAddress?: boolean;
 }
 
 const escapeHtml = (text: string) =>
@@ -48,13 +50,13 @@ const escapeHtml = (text: string) =>
 
 function render(settings: MailSettings, message: Message) {
   const site = new URL(settings.url);
-  const footer = "You got this email because this address was entered on " + site.host + ". WebGFA never asks for your password by email.";
+  const footer = "You got this email because this address was entered on " + (message.noSiteAddress ? "WebGFA" : site.host) + ". WebGFA never asks for your password by email.";
   const text = [
     message.intro,
     message.code ? "Your code: " + message.code : "",
     message.link ?? "",
     message.outro,
-    "-- \nWebGFA (" + site.origin + ")\n" + footer,
+    "-- \nWebGFA" + (message.noSiteAddress ? "" : " (" + site.origin + ")") + "\n" + footer,
   ].filter(Boolean).join("\n\n");
 
   const paragraph = (body: string) => `<p style="margin:0 0 16px">${body}</p>`;
@@ -109,6 +111,18 @@ export async function sendEmailChangeCode(settings: MailSettings, recipient: str
     intro: "Hi " + username + ", enter this code on WebGFA to use this email address for your account.",
     code,
     outro: "The code works for 15 minutes. If you didn't ask for this, you can ignore this email and nothing will change.",
+  });
+}
+
+// No link on purpose: school filters block the site's own domain, so the code is typed on whatever page they reached.
+export async function sendPasswordResetCode(settings: MailSettings, recipient: string, username: string, code: string) {
+  await send(settings, recipient, {
+    subject: "Your WebGFA password reset code",
+    preheader: "Use this code to choose a new password.",
+    intro: "Hi " + username + ", enter this code on the WebGFA account page to choose a new password. Your username is " + username + ".",
+    code,
+    outro: "The code works for 15 minutes. If you didn't ask to reset your password, you can ignore this email and your password stays the same.",
+    noSiteAddress: true,
   });
 }
 

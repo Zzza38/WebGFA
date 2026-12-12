@@ -36,8 +36,13 @@ form.addEventListener('submit', function (event) {
     })
         .then(async response => {
             if (response.ok) {
-                const key = await Promise.race([appKey, new Promise(resolve => setTimeout(resolve, 8000, null))]);
-                if (key) await self.WebGFAAppLogins.saveKey(username, key).catch(() => {});
+                // Login ignores capitalization, so the key has to use the account's real spelling.
+                const account = response.headers.get('X-WebGFA-Username') || username;
+                const keyFor = account === username ? appKey : import('/assets/js/app-logins.js')
+                    .then(() => self.WebGFAAppLogins.deriveKey(account, password))
+                    .catch(() => null);
+                const key = await Promise.race([keyFor, new Promise(resolve => setTimeout(resolve, 8000, null))]);
+                if (key) await self.WebGFAAppLogins.saveKey(account, key).catch(() => {});
                 const next = new URLSearchParams(window.location.search).get('next');
                 window.location.href = next === '/tools/messages/' ? next : '/';
             } else {

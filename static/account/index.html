@@ -89,14 +89,33 @@
             <section id="edit" class="accountBox wg-panel wg-rise" style="--i: 2">
                 <span class="wg-panel__tag">Reset</span>
                 <h2>Password reset</h2>
-                <p>Type your username. We email a reset link to the address on the account. Change your password there, then log in.</p>
-                <form>
+                <p>Type your username or email. We email a 6-digit code to the address on the account. Type it here with your new password.</p>
+                <form id="resetRequestForm">
                     <div class="wg-field">
-                        <label for="usernameReset">Username</label>
-                        <input id="usernameReset" type="text" autocomplete="username">
+                        <label for="usernameReset">Username or email</label>
+                        <input id="usernameReset" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" required>
                     </div>
                     <div class="wg-actions">
-                        <button id="resetPassword" class="wg-btn" type="submit">Send email</button>
+                        <button id="resetPassword" class="wg-btn" type="submit">Send code</button>
+                    </div>
+                </form>
+                <form id="resetCodeForm" hidden>
+                    <p class="spam-hint"><strong>Don't see it? Check your spam folder.</strong> If it's there, choose <b>Report not spam</b> (or "Not junk") so future emails land in your inbox.</p>
+                    <div class="wg-field">
+                        <label for="resetCode">Code from the email</label>
+                        <input id="resetCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+                    </div>
+                    <div class="wg-field">
+                        <label for="resetNewPassword">New password</label>
+                        <input id="resetNewPassword" type="password" autocomplete="new-password" minlength="6" maxlength="100" required>
+                    </div>
+                    <div class="wg-field">
+                        <label for="resetRepeatPassword">Repeat new password</label>
+                        <input id="resetRepeatPassword" type="password" autocomplete="new-password" minlength="6" maxlength="100" required>
+                    </div>
+                    <div class="wg-actions">
+                        <button class="wg-btn" type="submit">Change password</button>
+                        <button class="wg-btn wg-btn--ghost" type="button" id="resetBack">Back</button>
                     </div>
                 </form>
                 <p class="alertText" id="resetAlert" role="alert"></p>

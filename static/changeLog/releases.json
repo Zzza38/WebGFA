@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.99",
+    "date": "2026-12-12",
+    "notes": [
+      "Password reset works on school Chromebooks: the account page emails you a 6-digit code instead of a link, and you type it there with your new password. You can type your username in any capitalization, or the email on your account if you forgot your username.",
+      "Logging in ignores capitalization too, so \"sammy\" logs into \"Sammy\". New usernames can't differ from an existing one only by capitalization."
+    ]
+  },
+  {
     "version": "2.0.98",
     "date": "2026-12-11",
     "notes": [
