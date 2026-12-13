@@ -150,7 +150,7 @@ function setupUserManagement() {
         const query = e.target.value.toLowerCase();
         filteredUsers = allUsers.filter(u =>
             u.username.toLowerCase().includes(query) ||
-            u.email.toLowerCase().includes(query) ||
+            (u.email || '').toLowerCase().includes(query) ||
             u.permissions.toLowerCase().includes(query)
         );
         renderUsersTable(filteredUsers);
@@ -195,16 +195,25 @@ function setupUserManagement() {
 
 async function loadUsers() {
     try {
-        const response = await fetch('/api/admin-get-users');
+        const [response, optOuts] = await Promise.all([
+            fetch('/api/admin-get-users'),
+            fetch('/api/admin-selfplay-optouts', { cache: 'no-store' }).then(async response =>
+                response.ok ? (await response.json()).optOuts : null
+            ).catch(() => null),
+        ]);
         if (!response.ok) throw new Error('Failed to load users');
 
         const data = await response.json();
         allUsers = data.users;
+        if (optOuts) {
+            const excluded = new Set(optOuts.map(entry => entry.username));
+            for (const user of allUsers) user.selfplay = !excluded.has(user.username);
+        }
         filteredUsers = allUsers;
         renderUsersTable(filteredUsers);
     } catch (error) {
         console.error('Error loading users:', error);
-        document.getElementById('users-tbody').innerHTML = '<tr><td colspan="9" class="in-empty">Users couldn\'t load. Reload the page to try again.</td></tr>';
+        document.getElementById('users-tbody').innerHTML = '<tr><td colspan="10" class="in-empty">Users couldn\'t load. Reload the page to try again.</td></tr>';
     }
 }
 
@@ -225,7 +234,7 @@ function renderUsersTable(users) {
     });
 
     if (users.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="in-empty">No users match that search.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="in-empty">No users match that search.</td></tr>';
         return;
     }
 
@@ -244,6 +253,13 @@ function renderUsersTable(users) {
                 </div>
             </td>
             <td>${renderPermissionBadge(user.permissions)}</td>
+            <td>${user.selfplay === undefined ? '<span class="cell-empty">Unavailable</span>' : `
+                <label class="in-check">
+                    <input type="checkbox" class="selfplay-toggle" data-username="${escapeHtml(user.username)}"
+                        aria-label="Allow self-play for ${escapeHtml(user.username)}" ${user.selfplay ? 'checked' : ''}
+                        ${savingSelfplay.has(user.username) ? 'disabled' : ''}>
+                    ${user.selfplay ? 'On' : 'Off'}
+                </label>`}</td>
             <td class="num">${Number(user.plays || 0).toLocaleString()}</td>
             <td class="num">${user.playtimeMs ? window.WebGFA.formatPlaytime(user.playtimeMs) : '—'}</td>
             <td class="num">${user.lastPlayed ? formatDate(user.lastPlayed) : '—'}</td>
@@ -264,6 +280,30 @@ function renderUsersTable(users) {
     attachUserTableListeners();
 }
 
+const savingSelfplay = new Set();
+
+async function saveSelfplay(toggle) {
+    const username = toggle.dataset.username;
+    savingSelfplay.add(username);
+    toggle.disabled = true;
+    try {
+        const response = await fetch('/api/admin-selfplay-optout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, optedOut: !toggle.checked }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not update self-play.');
+        const user = allUsers.find(user => user.username === username);
+        if (user) user.selfplay = !data.optOuts.some(entry => entry.username === username);
+    } catch (error) {
+        showError(error.message);
+    } finally {
+        savingSelfplay.delete(username);
+        renderUsersTable(filteredUsers);
+    }
+}
+
 function attachUserTableListeners() {
     const tbody = document.getElementById('users-tbody');
 
@@ -272,6 +312,9 @@ function attachUserTableListeners() {
     tbody.parentNode.replaceChild(newTbody, tbody);
 
     // Attach new listeners with event delegation
+    newTbody.addEventListener('change', event => {
+        if (event.target.matches('.selfplay-toggle')) saveSelfplay(event.target);
+    });
     newTbody.addEventListener('click', (e) => {
         const target = e.target;
         const username = target.dataset.username;

@@ -235,6 +235,11 @@ tbody tr:hover {
     vertical-align: bottom;
 }
 
+@media (max-width: 1400px) {
+    #users-table :is(th, td) { padding-inline: 6px; }
+    #users-table .cell-truncate { max-width: clamp(100px, calc(100vw - 1160px), 200px); }
+}
+
 .cell-empty {
     color: var(--ink-3);
 }
@@ -645,13 +650,11 @@ a:is(.primary-btn, .secondary-btn, .cancel-btn, .danger-btn, .small-btn) {
 .sp-toggle input:focus-visible + span { outline: 2px solid var(--accent-2); outline-offset: 2px; }
 #sp-table :is(td,th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 #sp-since { margin: 14px 0 0; }
-#sp-optout-msg:empty { display: none; }
 @media (max-width: 560px) {
     #selfplay-tab { padding: 14px; }
     #sp-bars .sp-col { grid-template-rows: 110px 20px; }
 }
 
-.sp-optout-form { max-width: 420px; margin: 0 0 12px; }
 
 /* An inline form: fields and the buttons beside them share one height. */
 .field-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }

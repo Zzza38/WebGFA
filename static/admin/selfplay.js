@@ -78,7 +78,7 @@ function contributors() {
     rows.replaceChildren();
     if (!list.length) {
         const cell = rows.insertRow().insertCell();
-        cell.colSpan = 5;
+        cell.colSpan = 4;
         cell.className = "in-empty";
         cell.textContent = "No uploads in this range yet.";
         return;
@@ -87,86 +87,8 @@ function contributors() {
         const row = rows.insertRow();
         row.insertCell().textContent = a.account === "guest" ? "Guests (not signed in)" : a.account;
         for (const value of [a.positions, a.games, a.rejected]) row.insertCell().textContent = whole(value);
-        const action = row.insertCell();
-        if (a.account !== "guest") {
-            const out = optOuts.some(o => o.username === a.account);
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "small-btn";
-            button.textContent = out ? "Allow again" : "Opt out";
-            button.addEventListener("click", () => setOptOut(a.account, !out));
-            action.append(button);
-        }
     }
 }
-
-// ---------- Opt-outs (src/selfplay-optout.ts) ----------
-let optOuts = [];
-
-function renderOptOuts() {
-    const rows = $("optouts");
-    rows.replaceChildren();
-    if (!optOuts.length) {
-        const cell = rows.insertRow().insertCell();
-        cell.colSpan = 4;
-        cell.className = "in-empty";
-        cell.textContent = "Nobody is opted out.";
-    }
-    for (const o of optOuts) {
-        const row = rows.insertRow();
-        row.insertCell().textContent = o.username;
-        row.insertCell().textContent = new Date(o.at).toLocaleString();
-        row.insertCell().textContent = o.by;
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "small-btn";
-        button.textContent = "Allow again";
-        button.addEventListener("click", () => setOptOut(o.username, false));
-        row.insertCell().append(button);
-    }
-    if (report) contributors();
-}
-
-async function loadOptOuts() {
-    try {
-        const response = await fetch("/api/admin-selfplay-optouts", { cache: "no-store" });
-        if (!response.ok) throw new Error(`The server answered ${response.status}.`);
-        optOuts = (await response.json()).optOuts;
-        renderOptOuts();
-    } catch (error) {
-        $("optout-msg").textContent = "Couldn't load the opt-out list. " + (error?.message ?? "");
-    }
-}
-
-async function setOptOut(username, optedOut) {
-    $("optout-msg").textContent = "";
-    try {
-        const response = await fetch("/api/admin-selfplay-optout", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username, optedOut }),
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || `The server answered ${response.status}.`);
-        optOuts = data.optOuts;
-        renderOptOuts();
-        $("optout-msg").textContent = optedOut
-            ? `${username} is opted out. Open tabs stop at the next status check.`
-            : `${username} runs self-play again from their next page load.`;
-        return true;
-    } catch (error) {
-        $("optout-msg").textContent = error?.message ?? "That didn't work.";
-    }
-}
-
-$("optout-form").addEventListener("submit", event => {
-    event.preventDefault();
-    const name = $("optout-name").value.trim();
-    if (!name) return;
-    setOptOut(name, true).then(saved => {
-        if (saved && $("optout-name").value.trim() === name) $("optout-name").value = "";
-    });
-});
 
 function render(data) {
     report = data;
@@ -225,7 +147,7 @@ async function load() {
 function tick() {
     clearTimeout(timer);
     if (!tab.classList.contains("active") || document.hidden) return;
-    Promise.all([load(), loadOptOuts()]).finally(() => { timer = setTimeout(tick, 15_000); });
+    load().finally(() => { timer = setTimeout(tick, 15_000); });
 }
 document.querySelector('[data-tab="selfplay"]').addEventListener("click", () => setTimeout(tick));
 document.addEventListener("visibilitychange", tick);

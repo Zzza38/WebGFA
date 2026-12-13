@@ -66,6 +66,7 @@
                             <tr>
                                 <th data-sort="username" aria-sort="none"><button type="button" class="in-sort">Username &amp; password<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th data-sort="permissions" aria-sort="none"><button type="button" class="in-sort">Permissions<span class="in-sort-mark" aria-hidden="true"></span></button></th>
+                                <th data-sort="selfplay" aria-sort="none"><button type="button" class="in-sort">Self-play<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th class="num" data-sort="plays" aria-sort="none"><button type="button" class="in-sort">Plays<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th class="num" data-sort="playtimeMs" aria-sort="none"><button type="button" class="in-sort">Playtime<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th class="num" data-sort="lastPlayed" aria-sort="none"><button type="button" class="in-sort">Last played<span class="in-sort-mark" aria-hidden="true"></span></button></th>
@@ -76,7 +77,7 @@
                             </tr>
                         </thead>
                         <tbody id="users-tbody">
-                            <tr><td colspan="9" class="in-empty">Loading…</td></tr>
+                            <tr><td colspan="10" class="in-empty">Loading…</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -190,15 +191,6 @@
                 </div>
                 <p id="sp-error" class="in-empty" role="alert" hidden></p>
 
-                <h3 class="sp-section">Account controls</h3>
-                <p class="panel-note">Enter a username to stop self-play for that account. Open tabs check every 30 seconds. Choose Allow again to resume on the next page load. Guests have no username.</p>
-                <form id="sp-optout-form" class="sp-optout-form field-row">
-                    <input id="sp-optout-name" type="text" placeholder="Username" autocomplete="off" spellcheck="false" required aria-label="Username to opt out">
-                    <button type="submit" class="small-btn">Opt out</button>
-                </form>
-                <p id="sp-optout-msg" class="in-note" role="status"></p>
-                <div class="stats-table-container"><table id="sp-optout-table"><thead><tr><th>Account</th><th>Opted out</th><th>By</th><th><span class="analytics-sr">Undo</span></th></tr></thead><tbody id="sp-optouts"></tbody></table></div>
-
                 <h3 class="sp-section">Right now <span class="sp-muted">last 5 minutes</span></h3>
                 <div class="in-stats" id="sp-now"></div>
 
@@ -217,7 +209,7 @@
                 <div class="analytics-gamehead"><h3>Top contributors</h3>
                     <fieldset id="sp-range" class="sp-toggle"><legend class="analytics-sr">Time range</legend><label><input type="radio" name="sp-range" value="day" checked><span>24 hours</span></label><label><input type="radio" name="sp-range" value="allTime"><span>All time</span></label></fieldset>
                 </div>
-                <div class="stats-table-container"><table id="sp-table"><thead><tr><th>Account</th><th>Positions</th><th>Games</th><th>Rejected</th><th><span class="analytics-sr">Self-play</span></th></tr></thead><tbody id="sp-rows"></tbody></table></div>
+                <div class="stats-table-container"><table id="sp-table"><thead><tr><th>Account</th><th>Positions</th><th>Games</th><th>Rejected</th></tr></thead><tbody id="sp-rows"></tbody></table></div>
                 <p id="sp-since" class="in-note"></p>
 
             </section>
