@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.0.102",
+    "date": "2026-12-12",
+    "notes": [
+      "Krillion gets past the loading screen even when offline caching is active.",
+      "State.io loads its map and music again.",
+      "Madden NFL 2002 lets you open your own N64 file when the game download is unavailable."
+    ]
+  },
+  {
     "version": "2.0.101",
     "date": "2026-12-12",
     "note": "Admins can turn background chess self-play on or off for each account in the Users tab."

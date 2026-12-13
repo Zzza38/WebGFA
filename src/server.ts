@@ -294,6 +294,10 @@ fastify.addHook("onRequest", async (request, reply) => {
     return;
   }
   if (localBundleFile.test(file) || file.split("/").includes("..")) return;
+  // State.io lists MP3 first, but the pinned bundle only ships the M4A soundtrack.
+  if (match[1] === "05cfa1a7c25bbe3a2f44" && file === "state io/assets/sounds/track.mp3") {
+    file = "state io/assets/sounds/track.m4a";
+  }
   const encoded = file.split("/").map(encodeURIComponent).join("/");
   const candidates = [`${GAME_CDN}/games/bundle-files/${match[1]}/${encoded}`];
   // Locally patched ("keep") files differ from the repo, so only our own copy will do.
@@ -762,6 +766,13 @@ function serveHtmlFile(
 
     const signedIn = Boolean(user) && user !== "guest";
     const headExtras: string[] = [];
+    // State.io creates its WebGL textures from relative URLs. They redirect to the CDN,
+    // so the browser must request the images with CORS before the game sets their src.
+    if (normalizedPath === "/games/downloaded/161/index.html" || normalizedPath === "/games/vendor-gn/161/index.html") {
+      headExtras.push(`<script>window.Image = class extends Image {
+        constructor(...args) { super(...args); this.crossOrigin = "anonymous"; }
+      };</script>`);
+    }
     if (html.includes("/assets/css/webgfa.css") && !html.includes("fonts.googleapis.com")) {
       headExtras.push(GOOGLE_FONTS_TAGS);
     }

@@ -55,11 +55,25 @@ const hidePartyCss = partyPaths.map(p => `a[href="${p}"],a[href^="${p}?"],a[href
 
 const bootstrap = `<style>${hidePartyCss}</style><script>(() => {
   const P = ${JSON.stringify(PREFIX)};
-  if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
+  // The launcher routes Krillion itself. The site's general offline worker does not.
+  const controller = navigator.serviceWorker?.controller;
+  const worker = controller && new URL(controller.scriptURL);
+  const routed = worker && (worker.pathname === P + '/__webgfa-sw.js' || worker.searchParams.has('launcher'));
+  if ('serviceWorker' in navigator && !routed) {
     // The app's own chunk loader uses root paths, so let the service worker take over before it starts.
     window.stop();
     navigator.serviceWorker.register(P + '/__webgfa-sw.js', { scope: P + '/' })
-      .then(() => navigator.serviceWorker.ready)
+      // serviceWorker.ready can already be resolved for the root offline worker.
+      .then(registration => new Promise((resolve, reject) => {
+        const target = registration.active || registration.waiting || registration.installing;
+        if (!target) return reject();
+        const check = () => {
+          if (target.state === 'activated') resolve();
+          if (target.state === 'redundant') reject();
+        };
+        target.addEventListener('statechange', check);
+        check();
+      }))
       .then(() => location.reload(), () => {
         document.documentElement.innerHTML = '<body style="margin:0;display:grid;place-items:center;height:100vh;background:#04121f;color:#cfe8ff;font:16px system-ui;text-align:center;padding:16px;box-sizing:border-box"><p>Krillion couldn\\'t start because this browser blocked part of it (service workers).<br>Try a normal window instead of a private one.</p></body>';
       });
