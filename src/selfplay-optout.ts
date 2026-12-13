@@ -1,8 +1,7 @@
 import { db, users } from "./database.js";
 
-// Accounts an admin has taken out of background chess self-play (static/selfplay/bg.js). Their pages don't get the
-// self-play script, and the self-play proxy (src/selfplay.ts) refuses their requests, which also stops a worker that
-// was already running in an open tab. Guests can't be listed: they have no username.
+// Opted-out accounts skip the script on new pages. The proxy blocks requests immediately,
+// and open tabs check the setting periodically to stop their workers.
 db.exec(`CREATE TABLE IF NOT EXISTS selfplay_optouts (
   username TEXT PRIMARY KEY,
   at INTEGER NOT NULL,
@@ -25,7 +24,9 @@ export function selfplayOptedOutSession(session: string | undefined): boolean {
 }
 
 export function setSelfplayOptOut(username: string, optedOut: boolean, admin: string): boolean {
-  if (!users.exists(username)) return false;
+  const account = users.findByName(username);
+  if (!account || account.username === "guest") return false;
+  username = account.username;
   if (optedOut) add.run(username, Date.now(), admin);
   else remove.run(username);
   return true;

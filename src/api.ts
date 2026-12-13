@@ -1,7 +1,7 @@
 import { SESSION_COOKIE } from "./session-cookie.js";
 import { intervalReport, validTimeZone } from "./player-analytics.js";
 import { selfplayReport } from "./selfplay-stats.js";
-import { selfplayOptOuts, setSelfplayOptOut } from "./selfplay-optout.js";
+import { selfplayOptedOut, selfplayOptOuts, setSelfplayOptOut } from "./selfplay-optout.js";
 import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { coinHistory, db, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
@@ -1165,6 +1165,9 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           balance: coins,
           history: history.slice(0, 10), // Last 10 transactions (already ordered DESC)
         });
+      },
+      "selfplay-status": async () => {
+        return reply.header("Cache-Control", "private, no-store").send({ allowed: !selfplayOptedOut(user) });
       },
       // Admin Panel GET Endpoints
       "admin-get-users": async () => {

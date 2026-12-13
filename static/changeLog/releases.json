@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.100",
+    "date": "2026-12-12",
+    "note": "Admins can stop background chess self-play for a player even in open tabs and allow it again on the next page load."
+  },
+  {
     "version": "2.0.99",
     "date": "2026-12-12",
     "notes": [

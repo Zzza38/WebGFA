@@ -27,10 +27,20 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // The SDK retries on its own once running, but a failed start (the server allows only a few new sessions
 // per hour per visitor, so a 429 is normal) leaves that player stopped. Start a fresh one after a wait.
+// A rejected upload alone leaves the SDK computing games and retrying uploads.
+async function allowed() {
+  try {
+    const response = await fetch("/api/selfplay-status", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    return response.ok && (await response.json()).allowed === true;
+  } catch {
+    return false;
+  }
+}
+
 async function supervise() {
   const { create } = await import("/sdk/rookery.mjs");
   let backoff = 60_000;
-  for (;;) {
+  while (await allowed()) {
     const player = create({
       server: location.origin,
       cores: CORES,
@@ -42,9 +52,20 @@ async function supervise() {
     try {
       await player.start();
       // Running. Hold the lock for the page's lifetime unless the server stops this player.
-      const ended = await new Promise(resolve => player.on("status", s => {
-        if (s.phase === "error" || s.phase === "stopped") resolve(s);
-      }));
+      let timer;
+      const ended = await new Promise(resolve => {
+        player.on("status", s => {
+          if (s.phase === "error" || s.phase === "stopped") resolve(s);
+        });
+        timer = setInterval(async () => {
+          if (!await allowed()) resolve(null);
+        }, 30_000);
+      });
+      clearInterval(timer);
+      if (!ended) {
+        await player.stop().catch(() => {});
+        return;
+      }
       // Flagged by a failed spot check: stay off for this page.
       if (/flagged/i.test(ended.error ?? "")) return;
     } catch (e) {

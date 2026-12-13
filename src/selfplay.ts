@@ -52,8 +52,7 @@ export function registerSelfplay(app: FastifyInstance) {
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
     const path = req.url.split('?')[0];
     if (!PATHS.has(path)) return;
-    // An admin took this account out of self-play (src/selfplay-optout.ts). Refusing here also stops a worker that
-    // was already running in an open tab.
+    // An admin took this account out of self-play (src/selfplay-optout.ts). Block uploads even before the next status check.
     const uid = /(?:^|;\s*)uid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
     if (uid && selfplayOptedOutSession(decodeURIComponent(uid))) return reply.code(403).header('cache-control', 'no-store').send('Self-play is off for this account.');
 

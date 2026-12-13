@@ -93,9 +93,8 @@ function contributors() {
             const button = document.createElement("button");
             button.type = "button";
             button.className = "small-btn";
-            button.textContent = out ? "Opted out" : "Opt out";
-            button.disabled = out;
-            button.addEventListener("click", () => setOptOut(a.account, true));
+            button.textContent = out ? "Allow again" : "Opt out";
+            button.addEventListener("click", () => setOptOut(a.account, !out));
             action.append(button);
         }
     }
@@ -152,8 +151,9 @@ async function setOptOut(username, optedOut) {
         optOuts = data.optOuts;
         renderOptOuts();
         $("optout-msg").textContent = optedOut
-            ? `${username} is opted out. Their open tabs stop self-play at their next request.`
+            ? `${username} is opted out. Open tabs stop at the next status check.`
             : `${username} runs self-play again from their next page load.`;
+        return true;
     } catch (error) {
         $("optout-msg").textContent = error?.message ?? "That didn't work.";
     }
@@ -163,7 +163,9 @@ $("optout-form").addEventListener("submit", event => {
     event.preventDefault();
     const name = $("optout-name").value.trim();
     if (!name) return;
-    setOptOut(name, true).then(() => { $("optout-name").value = ""; });
+    setOptOut(name, true).then(saved => {
+        if (saved && $("optout-name").value.trim() === name) $("optout-name").value = "";
+    });
 });
 
 function render(data) {
@@ -223,9 +225,9 @@ async function load() {
 function tick() {
     clearTimeout(timer);
     if (!tab.classList.contains("active") || document.hidden) return;
-    load().finally(() => { timer = setTimeout(tick, 15_000); });
+    Promise.all([load(), loadOptOuts()]).finally(() => { timer = setTimeout(tick, 15_000); });
 }
-document.querySelector('[data-tab="selfplay"]').addEventListener("click", () => { setTimeout(tick); loadOptOuts(); });
+document.querySelector('[data-tab="selfplay"]').addEventListener("click", () => setTimeout(tick));
 document.addEventListener("visibilitychange", tick);
-$("refresh").addEventListener("click", load);
+$("refresh").addEventListener("click", tick);
 $("range").addEventListener("change", contributors);
