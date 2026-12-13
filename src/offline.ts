@@ -1,3 +1,4 @@
+import { gameAsset, gameAssetsIn } from "./game-assets.js";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readdir, realpath, stat } from "node:fs/promises";
@@ -181,6 +182,11 @@ export function registerOffline(fastify: FastifyInstance, staticRoot: string, re
       }
       return catalogDigest.hash;
     }
+    const asset = gameAsset(name);
+    if (asset) {
+      const { size, sha256 } = asset;
+      return { size, sha256, type: mime.getType(name) || mime.default_type };
+    }
     const file = await publicFile(name);
     if (!file) return;
     if (version !== null && version !== Math.floor(file.info.mtimeMs).toString(36)) return;
@@ -198,6 +204,11 @@ export function registerOffline(fastify: FastifyInstance, staticRoot: string, re
     const limit = 12_000;
     async function add(name: string) {
       if (files.length >= limit || /\.(?:part|localizing)$/i.test(name)) return;
+      const asset = gameAsset(name);
+      if (asset) {
+        files.push({ path: canonical(name), size: asset.size });
+        return;
+      }
       const file = await publicFile(name);
       if (!file) return;
       files.push({ path: canonical(name), size: file.info.size, ...(/\.html?$/i.test(name) ? { page: true } : {}) });
@@ -209,7 +220,7 @@ export function registerOffline(fastify: FastifyInstance, staticRoot: string, re
           if (files.length >= limit) return;
           if (item.name.startsWith(".")) continue;
           if (item.isDirectory()) await walk(dir + item.name + "/");
-          if (item.isFile()) await add(dir + item.name);
+          if (item.isFile() && !gameAsset(dir + item.name)) await add(dir + item.name);
         }
       } catch { /* The game can be removed while the catalog is open. */ }
     }
@@ -222,7 +233,11 @@ export function registerOffline(fastify: FastifyInstance, staticRoot: string, re
         await add(scope + "images/" + game + ".png");
         await add(scope + "files/" + game + ".swf");
       }
-      if (game === "bloons-td-5") await walk("/games/standalone/flash/ruffle/");
+      if (game === "bloons-td-5") {
+        const dir = "/games/standalone/flash/ruffle/";
+        await walk(dir);
+        for (const name of gameAssetsIn(dir)) await add(name);
+      }
     } else if (scope === "/games/99v-games/") {
       // This wrapper opens one title from its JSON catalog. The iframe's requests
       // fill the rest lazily, so opening one game never downloads the ROM library.
@@ -230,6 +245,7 @@ export function registerOffline(fastify: FastifyInstance, staticRoot: string, re
       await add(scope + "js/main.js");
     } else {
       await walk(scope);
+      for (const name of gameAssetsIn(scope)) await add(name);
     }
     return { files, complete: files.length < limit };
   }

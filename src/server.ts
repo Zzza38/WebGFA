@@ -44,6 +44,7 @@ import { registerRobloxWebPlay } from "./roblox.js";
 import { registerLauncher } from "./launcher.js";
 import { registerP2P } from "./p2p.js";
 import { registerDebugReports } from "./debug-reports.js";
+import { registerGameAssets } from "./game-assets.js";
 import { isOfflineAsset, registerOffline } from "./offline.js";
 import { SESSION_COOKIE } from "./session-cookie.js";
 import { registerYouTube } from "./youtube.js";
@@ -219,6 +220,7 @@ for (const [image, fallback] of run3ImageFallbacks) {
 // browsers won't start workers from another origin, and the S3 launcher's service
 // worker only proxies this site's own paths.
 const GAME_CDN = (process.env.WEBGFA_GAME_CDN || "https://cdn.ziona.dev").replace(/\/+$/, "");
+registerGameAssets(fastify, GAME_CDN);
 interface BundleCdnEntry { base: string; keep: string[] }
 interface BundleSource { owner: string; repo: string; rev: string; keep: Set<string> }
 const bundleCdnFile = path.join(staticRoot, "assets/json/bundle-cdn.json");
@@ -303,8 +305,7 @@ fastify.addHook("onRequest", async (request, reply) => {
   // Locally patched ("keep") files differ from the repo, so only our own copy will do.
   const source = bundleSources.get(match[1]);
   if (source && !source.keep.has(file)) candidates.push(...bundleMirrors(source, file));
-  // Remote copies come first even when the file is on disk, so game data uses CDN
-  // bandwidth and not the home connection. The local copy is the last resort.
+  // Only unindexed bundle files need mirror discovery.
   const target = await pickMirror(match[1] + "/" + file, candidates);
   if (!target) return;
   return reply.header("Cache-Control", "public, max-age=3600").redirect(target, 302);

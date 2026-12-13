@@ -373,7 +373,7 @@
 
   function publicBytes(response, url) {
     const control = response.headers.get("cache-control") || "";
-    const cdn = response.url && (isBundle(url.pathname) || url.origin === cdnOrigin) &&
+    const cdn = response.url && (playable(url.pathname) || url.origin === cdnOrigin) &&
       bundleHosts.has(new URL(response.url).hostname);
     const marked = response.headers.get("x-webgfa-offline") === "asset" || cdn;
     return response.status === 200 && response.type !== "opaque" && !response.headers.has("set-cookie") &&
@@ -436,6 +436,8 @@
     }
     const isShell = shellAsset(safeName(url));
     const stamped = url.searchParams.has("v");
+    // New cartridges arrive while the site is open. Keep the last index for offline launches.
+    if (url.pathname === "/games/99v-games/emu/cdn.json") force = true;
     if (cached && !force) {
       defer(addOwner(urlKey, group));
       if ((!stamped && isShell && Date.now() - entry.stored > 60_000) ||

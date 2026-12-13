@@ -148,8 +148,8 @@
     const location = response.headers.get("x-webgfa-location");
     if (location) {
       const next = local(new URL(location, target));
-      if (asset && BUNDLE_HOSTS.has(next.hostname) && /^\/games\/bundle-files\//.test(url.pathname)) {
-        // Fetch the final bundle bytes without moving the game to the CDN origin.
+      if (asset && BUNDLE_HOSTS.has(next.hostname) && url.pathname.startsWith("/games/")) {
+        // Fetch the final game bytes without moving the game to the CDN origin.
         try {
           const headers = new Headers();
           const range = request.headers.get("range");

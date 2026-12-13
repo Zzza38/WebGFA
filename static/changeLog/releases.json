@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.0.103",
+    "date": "2026-12-12",
+    "notes": [
+      "Madden NFL 2002 and hundreds of other console games now load their files from WebGFA's CDN.",
+      "You can choose a disc when opening Final Fantasy VII or Metal Gear Solid.",
+      "Game downloads use the CDN across the catalog, with offline copies still available in your browser."
+    ]
+  },
+  {
     "version": "2.0.102",
     "date": "2026-12-12",
     "notes": [
