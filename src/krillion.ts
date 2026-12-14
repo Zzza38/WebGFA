@@ -2,6 +2,7 @@ import { request as httpsRequest } from 'node:https';
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isTestPlayer, users } from './database.js';
+import { LAUNCHER_ORIGIN } from './launcher.js';
 import { playerKey } from './game-activity.js';
 import { krillionRoute, observeKrillion } from './leaderboards/games/krillion.js';
 
@@ -58,7 +59,11 @@ const bootstrap = `<style>${hidePartyCss}</style><script>(() => {
   // The launcher routes Krillion itself. The site's general offline worker does not.
   const controller = navigator.serviceWorker?.controller;
   const worker = controller && new URL(controller.scriptURL);
-  const routed = worker && (worker.pathname === P + '/__webgfa-sw.js' || worker.searchParams.has('launcher'));
+  // A direct visit can register the bucket worker without the launcher's query string.
+  // The main WebGFA origin also uses /sw.js, but that one only handles offline caching.
+  const launcher = worker && worker.origin === ${JSON.stringify(LAUNCHER_ORIGIN)} &&
+    worker.pathname === '/sw.js' && !worker.searchParams.has('scramjet');
+  const routed = launcher || worker?.pathname === P + '/__webgfa-sw.js';
   if ('serviceWorker' in navigator && !routed) {
     // The app's own chunk loader uses root paths, so let the service worker take over before it starts.
     window.stop();
@@ -66,16 +71,18 @@ const bootstrap = `<style>${hidePartyCss}</style><script>(() => {
       // serviceWorker.ready can already be resolved for the root offline worker.
       .then(registration => new Promise((resolve, reject) => {
         const target = registration.active || registration.waiting || registration.installing;
-        if (!target) return reject();
+        if (!target) return reject(new Error('No registered worker was found.'));
         const check = () => {
           if (target.state === 'activated') resolve();
-          if (target.state === 'redundant') reject();
+          if (target.state === 'redundant') reject(new Error('The worker stopped before activation.'));
         };
         target.addEventListener('statechange', check);
         check();
       }))
-      .then(() => location.reload(), () => {
-        document.documentElement.innerHTML = '<body style="margin:0;display:grid;place-items:center;height:100vh;background:#04121f;color:#cfe8ff;font:16px system-ui;text-align:center;padding:16px;box-sizing:border-box"><p>Krillion couldn\\'t start because this browser blocked part of it (service workers).<br>Try a normal window instead of a private one.</p></body>';
+      .then(() => location.reload(), error => {
+        document.documentElement.innerHTML = '<body style="margin:0;display:grid;place-items:center;height:100vh;background:#04121f;color:#cfe8ff;font:16px system-ui;text-align:center;padding:16px;box-sizing:border-box"><main><p>Krillion could not start its service worker.</p><p id="worker-error"></p><button type="button">Try again</button></main></body>';
+        document.getElementById('worker-error').textContent = String(error);
+        document.querySelector('button').onclick = () => location.reload();
       });
     return;
   }
@@ -190,6 +197,11 @@ export function registerKrillion(app: FastifyInstance) {
       'accept-encoding': 'identity',
     };
     for (const name of forwardHeaders) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
+    // Upstream validators describe the original HTML, not our injected startup code.
+    if (req.headers.accept?.includes('text/html')) {
+      delete headers['if-none-match'];
+      delete headers['if-modified-since'];
+    }
     const cookies = krillionCookies(req.headers.cookie);
     if (cookies) headers.cookie = cookies;
     if (req.headers.origin) headers.origin = `https://${UPSTREAM}`;
@@ -234,6 +246,8 @@ export function registerKrillion(app: FastifyInstance) {
       res.on('error', () => reply.raw.destroy());
       res.on('end', () => {
         const body = Buffer.from(rewriteHtml(Buffer.concat(chunks).toString('utf8')));
+        delete out.etag;
+        delete out['last-modified'];
         out['content-length'] = String(body.length);
         out['cache-control'] = 'no-cache';
         reply.raw.writeHead(res.statusCode ?? 502, out);
