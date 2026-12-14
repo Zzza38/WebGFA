@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; frame-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; frame-src 'self'; worker-src 'self'; connect-src 'self' https://webgfa.ziona.dev/api/debug-reports; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Open site</title>
+  <title>Education</title>
   <style>
     :root { color-scheme: dark; font: 1rem/1.5 system-ui, sans-serif; }
     body { min-height: 100dvh; display: grid; place-content: center; gap: .75rem; margin: 0; background: #0b0d11; }
@@ -30,11 +30,20 @@
     const destination = new URL("/toolbar.html", location.origin).href;
     let workerState = "registering";
     let launchState = "waiting";
-    const worker = "serviceWorker" in navigator
-      ? navigator.serviceWorker.register("/sw.js?launcher=" + encodeURIComponent(location.pathname), { scope: "/" })
-          .then(() => navigator.serviceWorker.ready)
-      : Promise.reject(new Error("This browser can't run the launcher (service workers are off)."));
-    worker.then(() => { workerState = "ready"; }, () => { workerState = "registration failed"; });
+    async function prepareWorker() {
+      if (!navigator.serviceWorker) throw new Error("Service workers are off in this browser.");
+      let timeout;
+      try {
+        const ready = navigator.serviceWorker.register("/sw.js?launcher=" + encodeURIComponent(location.pathname), { scope: "/" })
+          .then(() => navigator.serviceWorker.ready);
+        await Promise.race([ready, new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("The launcher took too long to start.")), 15000);
+        })]);
+        workerState = "ready";
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
 
     // S3 can run inline scripts only. This also covers the popup while its toolbar is still loading.
     function installDebug(origin, getState, useToolbar) {
@@ -126,14 +135,12 @@
         upload.hidden = false;
         upload.textContent = "Uploading to WebGFA…";
         try {
-          // The launcher worker forwards this same-origin request to WebGFA.
-          if (!workers?.controller) await Promise.race([
-            workers?.ready.then(() => workers.controller || new Promise(resolve => workers.addEventListener("controllerchange", resolve, { once: true }))),
-            new Promise(resolve => setTimeout(resolve, 1500)),
-          ]);
-          if (!workers?.controller) throw new Error();
-          const response = await fetch(origin + "/api/debug-reports", {
-            method: "POST", credentials: "same-origin", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000),
+          // A new about:blank tab can lack a controller even when its parent has one.
+          // Send only this redacted report to the upload endpoint if startup never completed.
+          const controlled = !!workers?.controller;
+          const endpoint = (controlled ? origin : "https://webgfa.ziona.dev") + "/api/debug-reports";
+          const response = await fetch(endpoint, {
+            method: "POST", credentials: controlled ? "same-origin" : "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000),
             headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: text,
           });
           if (response.status === 429) {
@@ -158,8 +165,35 @@
     const tabListener = `
       const origin = ${JSON.stringify(new URL(destination).origin)};
       (${installDebug.toString()})(origin, () => [
-        "popup: open", "toolbar frame: " + (document.getElementById("site-frame") ? "created" : "waiting"),
+        "popup: open", "startup: " + document.body.dataset.startup, "toolbar frame: " + (document.getElementById("site-frame") ? "created" : "waiting"),
       ], true);
+      addEventListener("launcher-start", () => {
+        const frame = document.getElementById("site-frame");
+        const progress = document.getElementById("launch-progress");
+        const check = () => {
+          const page = frame.contentDocument?.getElementById("webgfa-page");
+          if (!page) return false;
+          document.body.dataset.startup = "page frame created";
+          progress.remove();
+          return true;
+        };
+        const watch = () => setTimeout(() => {
+          if (check()) return;
+          document.body.dataset.startup = "toolbar timed out";
+          progress.style.cssText += ";position:fixed;inset:0 0 auto;margin:0;background:#0b0d11;z-index:1";
+          progress.textContent = "The toolbar is taking longer than expected. ";
+          const retry = document.createElement("button");
+          retry.textContent = "Try again";
+          retry.onclick = () => {
+            progress.textContent = "Starting the site…";
+            frame.src = frame.src;
+            watch();
+          };
+          progress.append(retry);
+        }, 15000);
+        frame.addEventListener("load", check);
+        watch();
+      }, { once: true });
       addEventListener("message", event => {
         const frame = document.getElementById("site-frame");
         const data = event.data;
@@ -177,7 +211,7 @@
         popup.focus();
         return;
       }
-      popup = window.open("about:blank", "_blank");
+      const tab = popup = window.open("about:blank", "_blank");
       const status = document.querySelector("#status");
       if (!popup || popup.closed) {
         launchState = "popup blocked";
@@ -188,7 +222,7 @@
       const doc = popup.document;
       launchState = "starting";
       doc.documentElement.lang = "en";
-      doc.title = "Game Library";
+      doc.title = "Education";
       doc.body.style.cssText = "margin:0;background:#0b0d11";
       const icon = doc.createElement("link");
       icon.id = "site-icon";
@@ -201,39 +235,43 @@
       const listener = doc.createElement("script");
       listener.textContent = tabListener;
       doc.body.append(listener);
+      start(tab, doc, status);
+    }
+    function start(tab, doc, status) {
       status.textContent = "Starting the site…";
-      worker.then(() => {
-        // The tab gets no iframe yet: this script runs inside it, waits until it's idle plus one
-        // animation frame, and only then adds the site frame.
-        const boot = doc.createElement("script");
-        boot.textContent = `(() => {
-          const whenIdle = callback => "requestIdleCallback" in window
-            ? requestIdleCallback(callback, { timeout: 1000 })
-            : setTimeout(callback, 50);
-          const addFrame = () => {
-            const frame = document.createElement("iframe");
-            frame.id = "site-frame";
-            frame.title = "Game library and navigation";
-            frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
-            frame.allowFullscreen = true;
-            frame.src = ${JSON.stringify(destination)};
-            document.body.append(frame);
-          };
-          const start = () => whenIdle(() => requestAnimationFrame(addFrame));
-          if (document.readyState === "complete") start();
-          else addEventListener("load", start, { once: true });
-        })();`;
-        doc.body.append(boot);
+      const progress = doc.createElement("p");
+      progress.id = "launch-progress";
+      progress.style.cssText = "color:#f1f4f8;font:1rem system-ui;padding:1rem";
+      progress.textContent = status.textContent;
+      doc.body.append(progress);
+      doc.body.dataset.startup = workerState = "registering";
+      prepareWorker().then(() => {
+        if (tab !== popup || tab.closed || tab.document !== doc) return;
+        // Start navigation before leaving the opener. Hidden tabs need not receive animation frames.
+        const frame = doc.createElement("iframe");
+        frame.id = "site-frame";
+        frame.title = "Game library and navigation";
+        frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+        frame.allowFullscreen = true;
+        frame.src = destination;
+        doc.body.dataset.startup = "loading toolbar";
+        doc.body.append(frame);
+        tab.dispatchEvent(new tab.Event("launcher-start"));
         launchState = "opened";
         status.textContent = "The site opened in a new tab.";
         const leave = () => location.replace("https://hwps.schoology.com");
         const report = document.querySelector("#webgfa-debug-overlay[open]");
         if (report) report.addEventListener("close", leave, { once: true });
         else leave();
-      }, error => {
-        popup.close();
+      }).catch(error => {
+        if (tab !== popup || tab.closed) return;
+        doc.body.dataset.startup = workerState = "registration failed";
         launchState = "failed to start";
-        status.textContent = `The site couldn't start: ${error.message}`;
+        progress.textContent = status.textContent = "The site couldn't start. " + error.message;
+        const retry = doc.createElement("button");
+        retry.textContent = "Try again";
+        retry.onclick = () => { retry.remove(); progress.remove(); start(tab, doc, status); };
+        doc.body.append(retry);
       });
     }
     document.querySelector("body > button").addEventListener("click", launch);

@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.108",
+    "date": "2026-12-14",
+    "note": "The S3 launcher now opens as Education and starts loading even in a background tab."
+  },
+  {
     "version": "2.0.107",
     "date": "2026-12-14",
     "note": "Quasar can recognize your verified email and let you connect another Google account."

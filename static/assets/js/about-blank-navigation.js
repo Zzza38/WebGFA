@@ -388,7 +388,8 @@ let tabUpdate = 0;
 function updateTabAppearance() {
     const name = localStorage.getItem("nameAB");
     const icon = localStorage.getItem("icoAB") ?? "/favicon.ico";
-    const title = filterSafe(name === "The Site" && icon === "/favicon.ico" ? "WеbGFА" : name ?? "WеbGFА");
+    const defaultTitle = location.hostname.includes(".s3.") ? "Education" : "WеbGFА";
+    const title = filterSafe(!name || name === "WеbGFА" || (name === "The Site" && icon === "/favicon.ico") ? defaultTitle : name);
     const iconUrl = new URL(icon, home).href;
     document.title = title;
     const favicon = document.querySelector('link[rel="icon"]');
