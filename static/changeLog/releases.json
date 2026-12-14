@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.111",
+    "date": "2026-12-14",
+    "note": "Poly Track now starts on slow connections and shows a retry button if the game files fail to load."
+  },
+  {
     "version": "2.0.110",
     "date": "2026-12-14",
     "note": "The launcher opens your page before the toolbar finishes loading and checks the server if the tab stays blank."

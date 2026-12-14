@@ -34,9 +34,13 @@ async function localLibrary(url) {
 for (const [name, route] of Object.entries(bundles)) {
   const file = path.join(staticDir, route, 'index.html');
   const original = await fs.readFile(file, 'utf8');
-  let html = original;
+  // Reapply the fixed loader when rebuilding the imported PolyTrack 0.5.2 page.
+  // A different bundle needs its own compatibility check before replacing its loader.
+  let html = name === 'Poly Track' && original.includes('<base href="/games/bundle-files/add7309ae0589e225e19/">')
+    ? await fs.readFile(new URL('./game-loaders/poly-track.html', import.meta.url), 'utf8')
+    : original;
   const remaining = [];
-  for (const [, url] of original.matchAll(attributes)) {
+  for (const [, url] of html.matchAll(attributes)) {
     if (!cache.has(url)) cache.set(url, localLibrary(url).catch(() => undefined));
     const local = await cache.get(url);
     if (local) html = html.replaceAll(url, local);

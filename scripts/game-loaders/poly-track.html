@@ -1,0 +1,134 @@
+<!doctype html>
+<html>
+
+<head>
+    <base href="/games/bundle-files/add7309ae0589e225e19/">
+    <script>
+        (() => {
+            const base = document.querySelector("base").href;
+            const workerFile = "simulation_worker.bundle.js";
+            const workerSource = new URL(workerFile, base).href;
+
+            // The physics worker has its own base URL baked in as "replacethisplease". Fetch it early, swap in
+            // ours and run it from a blob. If the game asks for the worker before that finishes (slow network),
+            // start a small loader worker that downloads and patches it synchronously before any message arrives.
+            let workerUrl = null;
+            fetch(workerSource)
+                .then(res => {
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    return res.text();
+                })
+                .then(text => {
+                    workerUrl = URL.createObjectURL(new Blob([text.replaceAll("replacethisplease", base)], { type: "text/javascript" }));
+                })
+                .catch(error => console.warn("PolyTrack: prefetching the physics worker failed, it will load on demand.", error));
+            const loader = () => URL.createObjectURL(new Blob([`
+                const base = ${JSON.stringify(base)};
+                const request = new XMLHttpRequest();
+                request.open("GET", ${JSON.stringify(workerSource)}, false);
+                request.send();
+                if (request.status !== 200) throw new Error("PolyTrack physics worker failed to load (HTTP " + request.status + ")");
+                importScripts(URL.createObjectURL(new Blob([request.responseText.replaceAll("replacethisplease", base)], { type: "text/javascript" })));
+            `], { type: "text/javascript" }));
+            const NativeWorker = window.Worker;
+            window.Worker = function Worker(scriptUrl, options) {
+                if (typeof scriptUrl === "string" && scriptUrl.toLowerCase() === workerFile) {
+                    return new NativeWorker(workerUrl || loader(), options);
+                }
+                return new NativeWorker(scriptUrl, options);
+            };
+            window.Worker.prototype = NativeWorker.prototype;
+
+            // Profiles, leaderboards and record uploads live on Kodub's server (vps.kodub.com), which only answers
+            // the official game site. Requests from here come back 403 (the game itself says "Unofficial versions
+            // of the game cannot access the leaderboard"). Fail them right away without touching the network, so
+            // the player's profile token never leaves the browser and the game falls back to its offline messages.
+            // Single player, the editor and local records keep working.
+            const ONLINE_API = /^https?:\/\/(?:vps\.kodub\.com|vpskodub\.tmena1565\.workers\.dev)(?:[/:?#]|$)/i;
+            const isOnlineApi = url => {
+                try {
+                    return ONLINE_API.test(new URL(String(url), location.href).href);
+                } catch {
+                    return false;
+                }
+            };
+            let announced = false;
+            const announce = () => {
+                if (announced) return;
+                announced = true;
+                console.info("PolyTrack: online profiles and leaderboards are only available on kodub.com. Playing offline.");
+            };
+
+            const nativeFetch = window.fetch;
+            window.fetch = function fetch(input, init) {
+                const url = input instanceof Request ? input.url : input;
+                if (isOnlineApi(url)) {
+                    announce();
+                    return Promise.reject(new TypeError("PolyTrack online services are unavailable on this site"));
+                }
+                return nativeFetch.call(this, input, init);
+            };
+
+            const offline = new WeakSet();
+            const nativeOpen = XMLHttpRequest.prototype.open;
+            const nativeSend = XMLHttpRequest.prototype.send;
+            XMLHttpRequest.prototype.open = function open(method, url, ...rest) {
+                if (isOnlineApi(url)) offline.add(this);
+                else offline.delete(this);
+                return nativeOpen.call(this, method, url, ...rest);
+            };
+            XMLHttpRequest.prototype.send = function send(body) {
+                if (!offline.has(this)) return nativeSend.call(this, body);
+                announce();
+                // Finish like a request the network refused: DONE with status 0 and an "error" event.
+                const fields = { readyState: XMLHttpRequest.DONE, status: 0, statusText: "", responseText: "", response: "", responseURL: "" };
+                for (const [name, value] of Object.entries(fields)) {
+                    Object.defineProperty(this, name, { value, configurable: true });
+                }
+                setTimeout(() => {
+                    for (const type of ["readystatechange", "error", "loadend"]) {
+                        this.dispatchEvent(new (type === "readystatechange" ? Event : ProgressEvent)(type));
+                    }
+                }, 0);
+            };
+
+            // If the game files can't be downloaded (CDN or site down), say so instead of leaving a blank page.
+            window.polytrackLoadFailed = () => {
+                const show = () => {
+                    if (document.getElementById("polytrack-load-error")) return;
+                    const box = document.createElement("div");
+                    box.id = "polytrack-load-error";
+                    box.setAttribute("role", "alert");
+                    box.style.cssText = "position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;background:#0f1a3a;color:#fff;font:18px system-ui,sans-serif;text-align:center;z-index:2147483647";
+                    const title = document.createElement("strong");
+                    title.textContent = "PolyTrack couldn't load its game files.";
+                    const detail = document.createElement("span");
+                    detail.textContent = "The game server may be down. Check your connection and try again in a few minutes.";
+                    const retry = document.createElement("button");
+                    retry.textContent = "Try again";
+                    retry.style.cssText = "font:inherit;padding:8px 20px;border:0;border-radius:6px;background:#2f6fed;color:#fff;cursor:pointer";
+                    retry.addEventListener("click", () => location.reload());
+                    box.append(title, detail, retry);
+                    document.body.append(box);
+                };
+                if (document.body) show();
+                else document.addEventListener("DOMContentLoaded", show, { once: true });
+            };
+        })();
+    </script>
+    <link rel="preload" href="forced_square.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+    <link rel="preload" href="images/logo.svg" as="image" type="image/svg+xml" />
+    <link rel="preload" href="images/discord.svg" as="image" type="image/svg+xml" />
+    <link rel="manifest" href="manifest.json" />
+    <script defer="defer" src="error_screen.bundle.js"></script>
+    <script defer="defer" src="main.bundle.js" onerror="polytrackLoadFailed()"></script>
+
+</head>
+
+<body><canvas id="screen"></canvas>
+    <div id="ui"></div>
+    <div id="transition-layer"></div>
+
+</body>
+
+</html>
