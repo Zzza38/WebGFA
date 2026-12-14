@@ -599,7 +599,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           if (!emailAvailable(webgfaConfig.features.login)) return reply.code(503).send("Email is unavailable.");
           const ip = String(request.headers["cf-connecting-ip"] ?? request.ip);
           if (!allowSignupSend([["ip:" + ip, 30], ["quasar:" + account.email.toLowerCase(), 5], ["quasar-session:" + hashSession(sessionId), 5]]))
-            return reply.code(429).send("Too many requests. Try again later.");
+            return reply.code(429).send("You requested too many codes. Wait an hour, then try again.");
           const pending = { email: account.email, code: String(randomInt(100000, 1000000)), expires: Date.now() + signupCodeLifetime, tries: 0 };
           for (const [key, entry] of quasarCodes) if (entry.expires <= Date.now()) quasarCodes.delete(key);
           quasarCodes.set(sessionId, pending);
@@ -608,16 +608,19 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
             if (quasarCodes.get(sessionId) === pending) quasarCodes.delete(sessionId);
             return reply.code(503).send("Could not send your code.");
           }
-          return reply.send({ sent: true });
+          return reply.header("Cache-Control", "private, no-store").send({ sent: true, email: pending.email });
         }
         const pending = quasarCodes.get(sessionId);
         if (!pending || pending.expires <= Date.now() || pending.email !== account.email) {
           quasarCodes.delete(sessionId);
-          return reply.code(410).send("Request a new code.");
+          return reply.code(410).send("This code no longer works. Tap Send another code and use the newest email.");
         }
         if (action !== "verify" || typeof code !== "string" || !sameCode(code.trim(), pending.code)) {
-          if (++pending.tries >= signupMaxTries) quasarCodes.delete(sessionId);
-          return reply.code(400).send("Check the code or request another.");
+          if (++pending.tries >= signupMaxTries) {
+            quasarCodes.delete(sessionId);
+            return reply.code(410).send("Too many guesses. Tap Send another code to start over.");
+          }
+          return reply.code(400).send("That code does not match. Enter the 6 digits from the newest WebGFA email.");
         }
         quasarCodes.delete(sessionId);
         markEmailVerified(account.username, pending.email);
@@ -1074,18 +1077,15 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
     }[service];
     const getHandler = {
       getCSV: async () => {
-        // Check permissions (make sure user has admin rights to get the csv)
-        const currentUser = getCurrentUser();
-        if (!currentUser?.permissions?.includes("admin")) {
+        if (!isAdmin(getCurrentUser())) {
           return reply.code(403).send("Forbidden");
         }
 
         try {
-          const csv = fs.readFileSync(
-            path.resolve(__dirname, "../logs/webgfa.csv"),
-            "utf8",
-          );
-          reply.header("Cache-Control", "private, no-store").type("text/csv").send(csv);
+          const csv = await fs.promises.open(path.resolve(apiDir, "../logs/webgfa.csv"), "r");
+          return reply.header("Cache-Control", "private, no-store")
+            .header("Content-Disposition", 'attachment; filename="webgfa.csv"')
+            .type("text/csv").send(csv.createReadStream());
         } catch (error) {
           const err = error as NodeJS.ErrnoException;
           if (err.code === "ENOENT") {

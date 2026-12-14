@@ -90,6 +90,13 @@
     }
 
     function leave(url) {
+        // Only our toolbar opts out of its leave prompt. Preserve any game's own unsaved-work warning.
+        for (let win = window; ; win = win.parent) {
+            try {
+                win.dispatchEvent(new win.Event("webgfa:panic"));
+                if (win === win.parent) break;
+            } catch { break; } // Cross-origin parent.
+        }
         // In the cloak or S3 launcher the top window is the visible tab. A keypress counts as user activation,
         // which browsers require before a frame may navigate a top window from another origin.
         try {

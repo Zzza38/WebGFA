@@ -326,7 +326,14 @@ function sameKeyPath(first, second) {
     return JSON.stringify(first) === JSON.stringify(second);
 }
 
-function writeStores(database, transaction, stores, canUpgrade) {
+function writeStores(database, transaction, stores, canUpgrade, previous) {
+    // Replace only keys captured for this game. A store can also contain other games'
+    // folders and values the encoder skipped. Delete first so unique index values can move.
+    for (const old of previous) {
+        if (!database.objectStoreNames.contains(old.name)) continue;
+        const store = transaction.objectStore(old.name);
+        for (const record of old.records) store.delete(decodeValue(record.key));
+    }
     for (const saved of stores) {
         const store = database.objectStoreNames.contains(saved.name)
             ? transaction.objectStore(saved.name)
@@ -356,10 +363,10 @@ function writeStores(database, transaction, stores, canUpgrade) {
     }
 }
 
-async function restoreDatabase({ name, version, stores }) {
+async function restoreDatabase({ name, version, stores }, previous) {
     let upgraded = false;
     const upgrade = (transaction, database) => {
-        writeStores(database, transaction, stores, true);
+        writeStores(database, transaction, stores, true, previous);
         upgraded = true;
     };
 
@@ -372,11 +379,14 @@ async function restoreDatabase({ name, version, stores }) {
     }
 
     try {
-        if (upgraded || !stores.length) return;
-        const transaction = database.transaction(stores.map(store => store.name), "readwrite");
+        if (upgraded) return;
+        const scope = new Set(stores.map(store => store.name));
+        for (const old of previous) if (database.objectStoreNames.contains(old.name)) scope.add(old.name);
+        if (!scope.size) return;
+        const transaction = database.transaction([...scope], "readwrite");
         const done = transactionDone(transaction);
         try {
-            writeStores(database, transaction, stores, false);
+            writeStores(database, transaction, stores, false, previous);
         } catch (error) {
             transaction.abort();
             await done.catch(() => {});
@@ -388,7 +398,8 @@ async function restoreDatabase({ name, version, stores }) {
     }
 }
 
-export async function restoreGameDatabases(input) {
+export async function restoreGameDatabases(input, previous = []) {
+    const remaining = new Map(readGameDatabases(previous).map(database => [database.name, database]));
     const databases = readGameDatabases(input).map(database => ({
         ...database,
         stores: database.stores.map(store => ({
@@ -403,7 +414,8 @@ export async function restoreGameDatabases(input) {
     const completed = [];
     for (const database of databases) {
         try {
-            await restoreDatabase(database);
+            await restoreDatabase(database, remaining.get(database.name)?.stores ?? []);
+            remaining.delete(database.name);
             completed.push(database.name);
         } catch (error) {
             const detail = error.message || "The IndexedDB transaction failed.";
@@ -411,6 +423,8 @@ export async function restoreGameDatabases(input) {
             throw new Error(`Couldn’t restore game database "${database.name}". ${detail}${progress}`, { cause: error });
         }
     }
+    // Databases omitted entirely need no writes. Defer their removal until the incoming saves succeeded.
+    if (remaining.size) await deleteGameRecords([...remaining.values()]);
 }
 
 

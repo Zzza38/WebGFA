@@ -22,13 +22,13 @@ pnpm start                     # Run production server from dist/server.js (runs
 pnpm run dev                   # Run development server with tsx watch mode
 ```
 
-### PM2 Deployment (Recommended for Production)
-```bash
-pnpm add -g pm2
-pm2 start ecosystem.config.cjs  # Start WebGFA and optional services (Interstellar, WebSSH)
-pm2 startup systemd            # Replace systemd with your init system
-pm2 save
-```
+### Production on the WebGFA host
+
+Run `pnpm exec playwright install chromium --only-shell` once, or set `CHROME` to a Chromium executable. Run `pnpm test` before deploying. The browser tests use local sites and fixture data.
+
+After committing, run `pnpm run deploy` from the clean checkout. The script builds the committed server, Messages and static files in a new release, checks the build, switches the current link and restarts the user webgfa.service. A failed health check switches back automatically. Check `/api/version` against HEAD. Use `systemctl --user status webgfa` and `journalctl --user -u webgfa` for diagnostics. Older releases remain in `~/.local/share/webgfa/releases` for rollback.
+
+The checkout still holds configuration, databases, logs, downloaded game libraries and the dependency cache. Run `pnpm install --frozen-lockfile` after dependency changes. S3 launcher objects and external game loaders are published separately. The user webgfa-backup.timer stores up to 14 daily SQLite snapshots in `~/.local/share/webgfa/backups` on this host.
 
 ## Architecture
 
@@ -37,7 +37,7 @@ The codebase is **fully TypeScript**:
 - **Core**: `src/server.ts`, `src/config.ts`, `src/database.ts`, `src/functions/classes.ts`
 - **Build output**: TypeScript compiles from `src/` to `dist/` (ES2022 + ESNext modules)
 - **Legacy**: `packages/build.js` remains CommonJS for npm lifecycle hooks
-- The server runs from `dist/server.js` after build, PM2 configuration points to compiled output
+- The server runs from `dist/server.js` in the current release
 
 ### Server Architecture (src/server.ts)
 Fastify-based server with several key systems:
@@ -69,7 +69,7 @@ Database access is through helper functions exported from `src/database.ts`:
 - `coinHistory.get()`, `coinHistory.add()`
 - `metadata.get()`, `metadata.set()`
 
-WAL mode is enabled for better concurrent access from PM2 cluster instances.
+WAL mode is enabled for better concurrent access during backup and normal requests.
 
 ### Configuration System
 Two-tier configuration with auto-generation:
@@ -124,9 +124,9 @@ Flat key-value maps:
 - Values are URL paths (e.g., `"/games/slope/"`)
 
 ### GitHub Auto-Pull Webhook
-If enabled, listens on `/webhook/github` for push events:
-- Executes `git pull` in repository root
-- Optionally runs `config.features.githubAutoPull.restartCommand` (e.g., `pm2 restart all`)
+Set `GITHUB_WEBHOOK_SECRET` and enable auto-pull to accept signed push events at `/webhook/github`. The production default is off.
+- Executes `git pull --ff-only` in the checkout
+- Optionally runs `config.features.githubAutoPull.restartCommand` (e.g., `pnpm run deploy`)
 
 ## File Structure Notes
 

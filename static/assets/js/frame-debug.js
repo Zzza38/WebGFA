@@ -393,9 +393,9 @@ export async function collectDebug() {
     const [username, versionInfo, browser, storage, workers, transport, sync, logs] = await Promise.all([
         account,
         attempt(async () => {
-            const response = await fetch(origin + "/changeLog/releases.json", { signal: AbortSignal.timeout(1400) });
-            const version = response.ok && (await response.json())[0]?.version;
-            return /^\d+\.\d+\.\d+$/.test(version) ? version : undefined;
+            const response = await fetch(origin + "/api/version", { cache: "no-store", signal: AbortSignal.timeout(1400) });
+            const { version, commit } = response.ok ? await response.json() : {};
+            return /^\d+\.\d+\.\d+$/.test(version) ? { version, commit: /^[a-f0-9]{40}$/.test(commit) ? commit : undefined } : undefined;
         }),
         attempt(browserInfo, 1800),
         attempt(() => storageInfo(document), 1800),
@@ -404,7 +404,7 @@ export async function collectDebug() {
         account.then(username => attempt(() => syncInfo(frames, username), 1800)),
         attempt(() => frameDiagnostics(frames)),
     ]);
-    lines.push(`version: ${versionInfo ?? "unavailable"}`, `account: ${username}`);
+    lines.push(`version: ${versionInfo?.version ?? "unavailable"}`, `commit: ${versionInfo?.commit ?? "unavailable"}`, `account: ${username}`);
     for (const [name, section] of [
         ["Browser", browser], ["Frames", tree], ["Storage", storage], ["Workers", workers],
         ["Transport", transport], ["Sync", sync], ["Logs", logs],

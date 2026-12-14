@@ -582,9 +582,23 @@
     return work;
   }
 
-  function offlinePage() {
-    return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><body style="font:1rem system-ui;background:#0b0d11;color:#e6e6e6;padding:2rem"><h1>You’re offline</h1><p>This page hasn’t been saved on this device.</p><p><a href="/" style="color:#b5c7ff">Back to the game library</a></p>', {
-      status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+  function offlinePage(status) {
+    const reason = status ? `The server returned HTTP ${status}.` : "The network request failed.";
+    return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>Can't reach the site</title>
+      <body style="font:1rem/1.5 system-ui;background:#0b0d11;color:#e6e6e6;padding:2rem">
+      <h1>Can't reach the site</h1><p>${reason} This page hasn't been saved on this device.</p>
+      <button onclick="location.reload()" style="font:inherit;background:#26344b;color:inherit;border:1px solid #53627d;border-radius:.55rem;padding:.55rem 1rem;cursor:pointer">Try again</button>
+      <p><a href="/" style="color:#b5c7ff">Back to the game library</a></p>
+      <script>
+        window.addEventListener("online", () => location.reload(), { once: true });
+        // Retry a brief server restart once. Never loop or overwrite a game's history state.
+        if (${Boolean(status)} && history.state === null) {
+          history.replaceState({ webgfaRetried: true }, "");
+          setTimeout(() => location.reload(), 5000);
+        }
+      </script>`, {
+      status: status || 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
     });
   }
 
@@ -610,9 +624,12 @@
         clientsByGame.set(event.resultingClientId, sourceGame);
         if (clientsByGame.size > 300) clientsByGame.delete(clientsByGame.keys().next().value);
       }
+      let failure;
       try {
         const response = await network(request);
-        if (response.type !== "error" && !response.headers.has("x-webgfa-upstream-unreachable")) {
+        const { status } = response;
+        const unavailable = (status >= 502 && status <= 504) || (status >= 520 && status <= 529);
+        if (response.type !== "error" && !response.headers.has("x-webgfa-upstream-unreachable") && !unavailable) {
           if (canSavePage && response.ok && (response.redirected === false || toUrl(response.url).origin === origin)) {
             defer(visit(sourceGame));
             defer(warmPage(url, network, sourceGame));
@@ -620,6 +637,7 @@
           }
           return response;
         }
+        failure = response;
       } catch { /* An offline navigation still gets a public copy if one was saved. */ }
       const state = canSavePage && await openIndex().catch(() => null);
       const key = pageUrl(url);
@@ -631,7 +649,9 @@
         }
         return decoded(cached);
       }
-      return offlinePage();
+      // The launcher already provides the browser's fetch error and a retry button.
+      if (failure?.headers.has("x-webgfa-upstream-unreachable")) return failure;
+      return offlinePage(failure?.status);
     }
     const owner = shellAsset(name) ? "" : (await gameForClient(event.clientId)) || group;
     if (!owner && !shellAsset(name)) return network(request);

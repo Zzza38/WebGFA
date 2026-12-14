@@ -1,0 +1,106 @@
+// node --test scripts/toolbar.test.mjs (set CHROME to use an existing Chromium install)
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test, before, after } from 'node:test';
+import { chromium } from 'playwright';
+
+const base = 'https://toolbar.test';
+const asset = path => readFile(new URL('../static' + path, import.meta.url), 'utf8');
+const panic = '<script src="/assets/js/panic-key.js"></script>';
+const toolbar = (await asset('/toolbar.html')).replace('<head>', '<head>' + panic.replace('<script', '<script defer'));
+const navigation = '/assets/js/about-blank-navigation.js';
+let browser;
+before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROME || undefined }); });
+after(() => browser?.close());
+
+async function open(t, { fail, wait, nested } = {}) {
+    const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 900, height: 430 } });
+    t.after(() => page.close());
+    page.setDefaultTimeout(10000);
+    if (wait) await page.clock.install();
+    await page.addInitScript(url => {
+        localStorage.setItem('webgfa-toolbar-tour-v1', '1');
+        localStorage.setItem('panicKey', JSON.stringify({ code: 'Backquote' }));
+        localStorage.setItem('panicUrl', url);
+    }, base + '/left');
+    await page.route('**/*', async route => {
+        const { pathname, origin } = new URL(route.request().url());
+        if (origin !== base) return route.abort();
+        const html = body => route.fulfill({ body: '<!doctype html>' + body, contentType: 'text/html' });
+        if (pathname === '/shell') return html('<iframe id="site-frame" src="/toolbar.html" style="width:100%;height:380px"></iframe>');
+        if (pathname === '/toolbar.html') return route.fulfill({ body: toolbar, contentType: 'text/html' });
+        if (pathname === '/') return html(panic + '<button>Play</button>');
+        if (pathname === '/left') return html('Left');
+        if (pathname === fail) return route.abort();
+        if (pathname === navigation && wait) await wait;
+        if (pathname === navigation && fail === 'runtime') {
+            return route.fulfill({ contentType: 'text/javascript', body: 'throw Error("private-message")' });
+        }
+        if (pathname === '/assets/css/about-blank.css') {
+            return route.fulfill({ contentType: 'text/css', body: await asset(pathname) });
+        }
+        if ([navigation, '/assets/js/offline-catalog.js', '/assets/js/panic-key.js', '/assets/js/frame-debug.js'].includes(pathname)) {
+            return route.fulfill({ contentType: 'text/javascript', body: await asset(pathname) });
+        }
+        if (pathname.endsWith('.js')) return route.fulfill({ contentType: 'text/javascript', body: '' });
+        return route.fulfill({ json: { base: {} } });
+    });
+    await page.goto(base + (nested ? '/shell' : '/toolbar.html'), { waitUntil: 'commit' });
+    return page;
+}
+
+test('the toolbar keeps its normal leave prompt but the panic key exits the entire nested tab without it', async t => {
+    const page = await open(t, { nested: true });
+    const shell = page.frameLocator('#site-frame');
+    await shell.locator('html[data-toolbar-ready=true] nav.toolbar').waitFor();
+    await shell.frameLocator('#webgfa-page').getByText('Play').click();
+    const dialogs = [];
+    page.on('dialog', async dialog => { dialogs.push(dialog.type()); await dialog.dismiss(); });
+    await page.evaluate(() => location.replace('/left'));
+    assert.deepEqual(dialogs, ['beforeunload']);
+    await shell.frameLocator('#webgfa-page').getByText('Play').click();
+    await page.keyboard.press('Backquote');
+    await page.waitForURL(base + '/left');
+    assert.deepEqual(dialogs, ['beforeunload']);
+});
+
+for (const [fail, reason] of [
+    [navigation, 'about-blank-navigation.js'],
+    ['/assets/css/about-blank.css', 'about-blank.css'],
+    ['runtime', 'Startup failed at line'],
+]) {
+    test('toolbar diagnostics and usable page after failure of ' + fail, async t => {
+        const page = await open(t, { fail });
+        const bar = page.locator('#toolbar-error');
+        await bar.waitFor();
+        assert.ok((await bar.innerText()).includes(reason));
+        await page.frameLocator('#webgfa-page').getByText('Play').click();
+        await bar.getByText('Debug info').click();
+        await page.waitForFunction(() => document.querySelector('#webgfa-debug-overlay textarea')?.value.includes('Toolbar:'));
+        const report = await page.locator('#webgfa-debug-overlay textarea').inputValue();
+        assert.ok(report.includes(reason));
+        assert.ok(!report.includes('private-message'));
+    });
+}
+
+test('a blocked external font does not trigger the fallback, even after the startup deadline', async t => {
+    const page = await open(t, { wait: Promise.resolve() });
+    await page.locator('html[data-toolbar-ready=true] nav.toolbar').waitFor();
+    await page.clock.fastForward(16000);
+    assert.equal(await page.locator('#toolbar-error').isVisible(), false);
+    assert.equal(await page.locator('nav.toolbar').isVisible(), true);
+});
+
+test('a delayed toolbar replaces the timeout notice without reloading the page', async t => {
+    const gate = Promise.withResolvers();
+    const page = await open(t, { wait: gate.promise });
+    const game = page.frameLocator('#webgfa-page').getByText('Play');
+    await game.evaluate(button => { button.dataset.active = 'yes'; });
+    await page.locator('#toolbar-script').waitFor({ state: 'attached' });
+    await page.clock.fastForward(16000);
+    await page.getByText(/Still waiting for about-blank-navigation.js/).waitFor();
+    gate.resolve();
+    await page.locator('nav.toolbar').waitFor();
+    assert.equal(await page.locator('#toolbar-error').isVisible(), false);
+    assert.equal(await game.getAttribute('data-active'), 'yes');
+});

@@ -37,8 +37,6 @@ src/sites
 # Ignore Custom config.json
 config.json
 
-# Ignore tests
-test
 
 # Ignore tsc output
 dist/*

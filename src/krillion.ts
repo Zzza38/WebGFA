@@ -197,8 +197,9 @@ export function registerKrillion(app: FastifyInstance) {
       'accept-encoding': 'identity',
     };
     for (const name of forwardHeaders) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
-    // Upstream validators describe the original HTML, not our injected startup code.
-    if (req.headers.accept?.includes('text/html')) {
+    // The launcher omits Accept on navigation. Only reuse upstream validators for Next assets,
+    // since a 304 for a page would keep an older copy of our injected startup code.
+    if (!path.startsWith('/_next/') || req.headers.accept?.includes('text/html')) {
       delete headers['if-none-match'];
       delete headers['if-modified-since'];
     }

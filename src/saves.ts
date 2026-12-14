@@ -16,6 +16,8 @@ import {
 export const GAME_SAVE_LIMIT = 10 * 1024 * 1024;
 export const ACCOUNT_SAVE_LIMIT = 40 * 1024 * 1024;
 const AUTO_STATES_PER_GAME = 5;
+const ROUTINE_BACKUP_INTERVAL = 4 * 60 * 60 * 1000;
+const ROUTINE_BACKUP_NAME = "Automatic account backup";
 const MANUAL_STATES_PER_GAME = 30;
 const BODY_LIMIT = GAME_SAVE_LIMIT + 2 * 1024 * 1024;
 
@@ -90,6 +92,8 @@ const sql = {
   renameState: db.prepare("UPDATE save_states SET name = ?, auto = 0 WHERE username = ? AND id = ?"),
   deleteState: db.prepare("DELETE FROM save_states WHERE username = ? AND id = ?"),
   gameStates: db.prepare("SELECT id, auto FROM save_states WHERE username = ? AND game = ? ORDER BY created_at DESC, id DESC"),
+  recentBackup: db.prepare(`SELECT 1 FROM save_states
+    WHERE username = ? AND game = ? AND auto = 1 AND name = ? AND created_at > ? LIMIT 1`),
   oldestAuto: db.prepare("SELECT id FROM save_states WHERE username = ? AND auto = 1 ORDER BY created_at ASC, id ASC LIMIT 1"),
   usage: db.prepare(`
     SELECT COALESCE((SELECT SUM(size) FROM game_saves WHERE username = @u), 0)
@@ -158,6 +162,9 @@ function makeRoom(username: string, extra: number) {
   }
 }
 
+// An optional backup that cannot fit must not evict the player's existing history.
+const reserveBackupSpace = db.transaction(makeRoom);
+
 function trimStates(username: string, game: string) {
   const rows = sql.gameStates.all(username, game) as { id: number; auto: number }[];
   let auto = 0;
@@ -171,7 +178,7 @@ function addState(username: string, game: string, name: string, data: string, ha
   const size = Buffer.byteLength(data);
   if (auto) {
     try {
-      makeRoom(username, size);
+      reserveBackupSpace(username, size);
     } catch (error) {
       // An automatic snapshot that doesn't fit is skipped, not fatal.
       if (error instanceof StorageFull) return undefined;
@@ -375,6 +382,7 @@ export function registerSaves(fastify: FastifyInstance) {
         const outcome = db.transaction(() => {
           const existing = sql.getSave.get(username, game) as GameSaveRow | undefined;
           if (existing?.hash === hash) return { status: "same", ...summary(existing) };
+          let backupReason: string | undefined;
           if (existing && existing.hash !== baseHash) {
             if (!force) {
               if (!rawUpdatedAt || rawUpdatedAt === existing.updated_at) {
@@ -383,10 +391,12 @@ export function registerSaves(fastify: FastifyInstance) {
               if (rawUpdatedAt < existing.updated_at) {
                 return { status: "stale", account: summary(existing) };
               }
-              snapshotAccountCopy(username, existing, `Account copy before newer save from ${source.site || "another device"}`);
+              backupReason = `Account copy before newer save from ${source.site || "another device"}`;
             } else {
-              snapshotAccountCopy(username, existing, `Account copy before upload from ${source.site || "another device"}`);
+              backupReason = `Account copy before upload from ${source.site || "another device"}`;
             }
+          } else if (existing && !sql.recentBackup.get(username, game, ROUTINE_BACKUP_NAME, now - ROUTINE_BACKUP_INTERVAL)) {
+            backupReason = ROUTINE_BACKUP_NAME;
           }
           let storedUpdatedAt = rawUpdatedAt || now;
           if (force && existing && storedUpdatedAt <= existing.updated_at) {
@@ -397,6 +407,8 @@ export function registerSaves(fastify: FastifyInstance) {
             username, game, data: text, hash, size, updated_at: storedUpdatedAt, uploaded_at: now, source: JSON.stringify(source),
           };
           sql.putSave.run(row);
+          // Reserve the new save first. The previous copy and its replacement commit together.
+          if (existing && backupReason) snapshotAccountCopy(username, existing, backupReason);
           return { status: "saved", ...summary(row) };
         }).immediate();
         results[game] = outcome;

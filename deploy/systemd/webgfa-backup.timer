@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily WebGFA database backup
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 UTC
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

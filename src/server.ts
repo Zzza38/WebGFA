@@ -31,6 +31,7 @@ import { handleRecommendations } from "./recommendation-api.js";
 // API
 import { handleApiRequest, toolsPayload } from "./api.js";
 import { getArtworkBundle } from "./artwork.js";
+import { registerWebhook, releaseInfo } from "./release.js";
 import { registerChat } from "./chat.js";
 import { registerSaves } from "./saves.js";
 import { registerAppLogins } from "./app-logins.js";
@@ -129,7 +130,7 @@ const GOOGLE_FONTS_TAGS =
 const mediaAssetExt = /\.(?:woff2?|ttf|otf|eot|png|jpe?g|webp|gif|svg|ico|avif|mp3|ogg|wav|mp4|webm)$/i;
 const jsonAssetExt = /\.json$/i;
 const staticNoSessionExt = /\.(?:m?js|css|json|png|jpe?g|webp|gif|svg|ico|avif|woff2?|ttf|otf|eot|wasm|mp3|ogg|wav|mp4|webm|map|txt|data|unityweb|pck|bin|dat)$/i;
-const publicNoSessionPaths = new Set(["/api/artwork", "/api/announcements", "/api/game-report-reasons", ...publicLeaderboardPaths]);
+const publicNoSessionPaths = new Set(["/api/version", "/api/artwork", "/api/announcements", "/api/game-report-reasons", ...publicLeaderboardPaths]);
 
 const excludedTags = {};
 
@@ -173,14 +174,14 @@ await fastify.register(fastifyStatic, {
   cacheControl: false,
   etag: true,
   lastModified: true,
-  setHeaders(res, filePath) {
+  setHeaders(res, filePath, stat) {
     const response = res as typeof res & { req?: { url?: string }; hasHeader(name: string): boolean };
     const reqUrl = response.req?.url || "";
     if (isOfflineAsset(reqUrl) && !response.hasHeader("Set-Cookie")) res.setHeader("X-WebGFA-Offline", "asset");
     if (filePath === path.join(staticRoot, "sw.js") || filePath === path.join(staticRoot, "scramjet/sw.js")
       || filePath.startsWith(path.join(staticRoot, "assets/sw/"))) {
       res.setHeader("Cache-Control", "no-cache");
-    } else if (/[?&]v=[0-9a-zA-Z_-]+(?:&|$)/.test(reqUrl)) {
+    } else if (reqUrl.split("?")[1] === "v=" + Math.floor(stat.mtimeMs).toString(36)) {
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     } else if (mediaAssetExt.test(filePath)) {
       res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
@@ -352,7 +353,9 @@ registerWebSsh(fastify, Number(webgfaConfig.ports.webssh) || 2222);
 registerOffline(fastify, staticRoot, (name, request, reply, game) => serveHtmlFile(name, request, reply, "", undefined, false, { game }));
 
 // Post Requests
-fastify.post("/webhook/github", handleGitHubWebhook);
+const release = releaseInfo();
+registerWebhook(fastify, webgfaConfig.features.githubAutoPull.pull, handleGitHubWebhook);
+fastify.get("/api/version", async (_request, reply) => reply.header("Cache-Control", "no-store").send(release));
 fastify.post("/login", handleLogin);
 
 // API
@@ -531,43 +534,34 @@ async function handleGameActivity(request: FastifyRequest, reply: FastifyReply) 
   if (player && typeof visit === "string") recordTasteSignal(player, game, tasteView ?? view, visit, signal, now, seq);
   return reply.code(204).send();
 }
-async function handleGitHubWebhook(
-  request: FastifyRequest,
-  reply: FastifyReply,
-) {
-  reply.code(202).send("Accepted");
+function handleGitHubWebhook() {
+  const cwd = process.env.WEBGFA_CHECKOUT || path.resolve(__dirname, "..");
+  exec(
+    "git pull --ff-only", { cwd },
+    (error, stdout, stderr) => {
+      if (error) {
+        console.error("Git pull failed:", error.message);
+        console.error("stderr:", stderr);
+        return;
+      }
+      console.log("Git pull successful:", stdout);
 
-  if (webgfaConfig.features.githubAutoPull.pull === false) return;
-
-  const event = request.headers["x-github-event"];
-  if (event === "push") {
-    exec(
-      `cd ${path.join(__dirname, "../")} && git pull`,
-      (error, stdout, stderr) => {
-        if (error) {
-          console.error("Git pull failed:", error.message);
-          console.error("stderr:", stderr);
-          return;
-        }
-        console.log("Git pull successful:", stdout);
-
-        // Only run restart command if git pull succeeded
-        if (webgfaConfig.features.githubAutoPull.restartCommand?.trim()) {
-          exec(
-            webgfaConfig.features.githubAutoPull.restartCommand,
-            (error, stdout, stderr) => {
-              if (error) {
-                console.error("Restart command failed:", error.message);
-                console.error("stderr:", stderr);
-                return;
-              }
-              console.log("Restart command successful:", stdout);
-            },
-          );
-        }
-      },
-    );
-  }
+      // Only run restart command if git pull succeeded
+      if (webgfaConfig.features.githubAutoPull.restartCommand?.trim()) {
+        exec(
+          webgfaConfig.features.githubAutoPull.restartCommand, { cwd },
+          (error, stdout, stderr) => {
+            if (error) {
+              console.error("Restart command failed:", error.message);
+              console.error("stderr:", stderr);
+              return;
+            }
+            console.log("Restart command successful:", stdout);
+          },
+        );
+      }
+    },
+  );
 }
 
 async function handleStatistics(
@@ -979,7 +973,10 @@ async function appendCsvRow(row: CSVRow, filePath: string) {
   await csvWriteLock;
 }
 
-process.on("SIGINT", async () => {
+let shuttingDown = false;
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
   console.log("🛑 Trying to shut down gracefully...");
 
   const forceTimeout = setTimeout(() => {
@@ -989,6 +986,7 @@ process.on("SIGINT", async () => {
 
   try {
     await fastify.close();
+    await csvWriteLock;
     clearTimeout(forceTimeout);
     console.log("✅ Server closed cleanly");
     process.exit(0);
@@ -996,4 +994,6 @@ process.on("SIGINT", async () => {
     console.error("⚠️ Error during shutdown:", err);
     process.exit(1);
   }
-});
+}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

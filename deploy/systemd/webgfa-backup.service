@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up and verify the WebGFA database
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/webgfa
+ExecStart=/usr/local/bin/node scripts/backup-db.mjs
+UMask=0077
+NoNewPrivileges=true
+TimeoutStartSec=30min

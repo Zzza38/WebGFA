@@ -19,6 +19,7 @@
                     return res.text();
                 })
                 .then(text => {
+                    if (!text.trim()) throw new Error("Empty physics worker file");
                     workerUrl = URL.createObjectURL(new Blob([text.replaceAll("replacethisplease", base)], { type: "text/javascript" }));
                 })
                 .catch(error => console.warn("PolyTrack: prefetching the physics worker failed, it will load on demand.", error));
@@ -26,14 +27,28 @@
                 const base = ${JSON.stringify(base)};
                 const request = new XMLHttpRequest();
                 request.open("GET", ${JSON.stringify(workerSource)}, false);
+                request.timeout = 60000;
                 request.send();
-                if (request.status !== 200) throw new Error("PolyTrack physics worker failed to load (HTTP " + request.status + ")");
+                if (request.status !== 200) throw new Error("HTTP " + request.status);
+                if (!request.responseText.trim()) throw new Error("Empty physics worker file");
                 importScripts(URL.createObjectURL(new Blob([request.responseText.replaceAll("replacethisplease", base)], { type: "text/javascript" })));
             `], { type: "text/javascript" }));
             const NativeWorker = window.Worker;
             window.Worker = function Worker(scriptUrl, options) {
                 if (typeof scriptUrl === "string" && scriptUrl.toLowerCase() === workerFile) {
-                    return new NativeWorker(workerUrl || loader(), options);
+                    const failed = error => window.polytrackLoadFailed(
+                        "The physics worker couldn't start. " + (error.message?.replace(/^Uncaught (?:Error: )?/, "") || "Check your connection and try again.")
+                    );
+                    try {
+                        const worker = new NativeWorker(workerUrl || loader(), options);
+                        worker.addEventListener("error", failed, { once: true });
+                        // Once physics is running, leave gameplay errors to the game.
+                        worker.addEventListener("message", () => worker.removeEventListener("error", failed), { once: true });
+                        return worker;
+                    } catch (error) {
+                        failed(error);
+                        throw error;
+                    }
                 }
                 return new NativeWorker(scriptUrl, options);
             };
@@ -93,7 +108,7 @@
             };
 
             // If the game files can't be downloaded (CDN or site down), say so instead of leaving a blank page.
-            window.polytrackLoadFailed = () => {
+            window.polytrackLoadFailed = message => {
                 const show = () => {
                     if (document.getElementById("polytrack-load-error")) return;
                     const box = document.createElement("div");
@@ -103,7 +118,7 @@
                     const title = document.createElement("strong");
                     title.textContent = "PolyTrack couldn't load its game files.";
                     const detail = document.createElement("span");
-                    detail.textContent = "The game server may be down. Check your connection and try again in a few minutes.";
+                    detail.textContent = message || "The game server may be down. Check your connection and try again in a few minutes.";
                     const retry = document.createElement("button");
                     retry.textContent = "Try again";
                     retry.style.cssText = "font:inherit;padding:8px 20px;border:0;border-radius:6px;background:#2f6fed;color:#fff;cursor:pointer";

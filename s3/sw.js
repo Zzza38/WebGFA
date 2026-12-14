@@ -20,7 +20,9 @@ if (workerUrl.searchParams.has("scramjet")) {
 // The original proxy is a fallback for a fresh launcher when its hosted script cannot load.
 function startLegacyLauncher() {
   const own = new URL(location.href);
-  const bypass = new Set([own.pathname, own.searchParams.get("launcher")].filter(Boolean));
+  // The bucket always owns /index.html. A bare /sw.js registration from an old
+  // Soundboard page must let the launcher load so it can repair the registration.
+  const bypass = new Set([own.pathname, "/index.html", own.searchParams.get("launcher")].filter(Boolean));
   const NULL_BODY = new Set([101, 103, 204, 205, 304]);
   const REDIRECTS = new Set([301, 302, 303, 307, 308]);
   // Headers that would force a CORS preflight on every request without changing the answer.
@@ -112,6 +114,16 @@ function startLegacyLauncher() {
     return new Response(empty ? null : response.body, { status: response.status, statusText: response.statusText, headers: out });
   }
 
+  // Only public game files can redirect to a CDN that refuses credentialed requests.
+  // Pages, API calls and embedded apps must never silently switch to a guest session.
+  function canRetryWithoutCookies(request, url) {
+    return (request.method === "GET" || request.method === "HEAD") &&
+      request.credentials !== "omit" && !request.headers.has("authorization") &&
+      !request.signal.aborted && !isFrameLoad(request) &&
+      /^\/games\/(?!roblox\/|catalog\/|krillion\/play\/).+\.[a-z0-9_]+$/i.test(url.pathname) &&
+      !/\/api\/|\.html?$/i.test(url.pathname);
+  }
+
   async function proxy(request, url) {
     const target = UPSTREAM + url.pathname + url.search;
     const headers = new Headers();
@@ -134,10 +146,9 @@ function startLegacyLauncher() {
 
     let response;
     try {
-      response = await fetch(target, { ...init, credentials: "include" });
+      response = await fetch(target, { ...init, credentials: request.credentials === "omit" ? "omit" : "include" });
     } catch (error) {
-      // A redirect cached by Cloudflare can still point at a CDN that won't accept credentials.
-      if (body !== undefined) return failure(request, error);
+      if (!canRetryWithoutCookies(request, url)) return failure(request, error);
       try {
         response = await fetch(target, { ...init, credentials: "omit" });
       } catch (retryError) {
@@ -171,7 +182,7 @@ function startLegacyLauncher() {
       `<p style="margin:0">The site didn't answer. Check your connection, then try again.</p>` +
       `<p style="margin:0;opacity:.6;font-size:.85rem">${reason}</p>` +
       `<button onclick="location.reload()" style="justify-self:start;padding:.55rem 1rem;font:inherit">Try again</button>`,
-      { status: 502, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
+      { status: 502, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-WebGFA-Upstream-Unreachable": "1" } },
     );
   }
 }

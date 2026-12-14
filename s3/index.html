@@ -35,7 +35,9 @@
       const started = performance.now();
       let timeout, registration;
       try {
-        const ready = navigator.serviceWorker.register("/sw.js?launcher=" + encodeURIComponent(location.pathname), { scope: "/" })
+        const ready = navigator.serviceWorker.register("/sw.js?launcher=" + encodeURIComponent(location.pathname), {
+          scope: "/", updateViaCache: "none",
+        })
           .then(result => {
             if (!timeout) return;
             registration = result;

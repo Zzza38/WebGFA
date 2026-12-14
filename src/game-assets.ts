@@ -41,7 +41,9 @@ export function registerGameAssets(app: FastifyInstance, cdn: string) {
     const mode = request.headers["sec-fetch-mode"];
     reply.header("Vary", "Sec-Fetch-Mode");
     if (mode !== "no-cors" && mode !== "same-origin") {
-      return reply.header("Cache-Control", "public, max-age=300").redirect(url, 302);
+      // Cloudflare ignores Vary: Sec-Fetch-Mode. A cached redirect would also
+      // redirect no-cors images and taint canvases. Only cache the bytes.
+      return reply.header("Cache-Control", "private, no-store").redirect(url, 302);
     }
 
     // An image loaded without CORS would taint WebGL canvases after a redirect.

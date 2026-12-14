@@ -213,14 +213,20 @@ async function removeData(data) {
     if (data.databases.length) await deleteGameRecords(data.databases);
 }
 
-async function writeData(data) {
+async function writeData(data, replaced, stale) {
     const previous = [];
     try {
+        for (const key of Object.keys(stale.localStorage)) {
+            previous.push([key, localStorage.getItem(key)]);
+            localStorage.removeItem(key);
+        }
         for (const [key, value] of Object.entries(data.localStorage)) {
             previous.push([key, localStorage.getItem(key)]);
             localStorage.setItem(key, value);
         }
-        if (data.databases.length) await restoreGameDatabases(data.databases);
+        if (data.databases.length || replaced.databases.length) {
+            await restoreGameDatabases(data.databases, replaced.databases);
+        }
     } catch (error) {
         for (const [key, value] of previous.reverse()) {
             if (value === null) localStorage.removeItem(key);
@@ -229,6 +235,7 @@ async function writeData(data) {
         if (error?.name === "QuotaExceededError") throw new Error("This browser is out of storage space for game saves.");
         throw error;
     }
+    for (const key of Object.keys(stale.cookies)) document.cookie = `${key}=; path=/; max-age=0`;
     for (const [key, value] of Object.entries(data.cookies)) document.cookie = `${key}=${value}; path=/; max-age=31536000`;
 }
 
@@ -774,10 +781,12 @@ export async function listStates(user) {
 
 export async function createState({ user, game, name, data, auto = false, fromAccount = false }) {
     if (user) {
-        return api("/api/saves/states", {
+        const result = await api("/api/saves/states", {
             action: "create", game, name, auto, source: currentSource(),
             ...(fromAccount ? { from: "account" } : { data }),
         });
+        if (!result?.id) throw new Error("Your account has no room for a backup. Free some space and try again.");
+        return result;
     }
     if (isEmptyData(data)) throw new Error("There's no save to snapshot.");
     return { id: await localStates.add({ game, name, data, auto, createdAt: Date.now(), source: currentSource(), hash: hashData(data) }) };
@@ -804,6 +813,19 @@ export function defaultStateName(date = new Date()) {
 
 // ---------- Changing this device's copy of a game ----------
 
+// An IDBFS mount such as /idbfs may belong to several games. Keep it while any other game uses it.
+function exclusiveData(groups, game) {
+    const mine = groups.get(game) ?? emptyData();
+    const shared = new Set(listUnits(mine).filter(unit => unit.shared).map(unit => unit.id));
+    if (!shared.size) return mine;
+    const keep = new Set();
+    for (const [other, data] of groups) {
+        if (other === game) continue;
+        for (const unit of listUnits(data)) if (shared.has(unit.id)) keep.add(unit.id);
+    }
+    return omitUnits(mine, keep);
+}
+
 // Replaces one game's saves on this device. The old copy is kept as an automatic save state first.
 // `meta` = { from: "account" | "file" | "state", source, updatedAt, label }
 export async function applyGame(game, incoming, meta, user) {
@@ -812,7 +834,8 @@ export async function applyGame(game, incoming, meta, user) {
     const initialCurrent = await captureData();
     const initialGroups = await groupLocal(initialCurrent, initialState);
     const initialMine = initialGroups.get(game) ?? emptyData();
-    if (!isEmptyData(initialMine) && hashData(initialMine) !== hashData(clean)) {
+    const initialHash = hashData(initialMine);
+    if (!isEmptyData(initialMine) && initialHash !== hashData(clean)) {
         try {
             await createState({ user, game, name: `Before ${meta.label ?? "loading another copy"}`, data: initialMine, auto: true });
         } catch (error) {
@@ -825,7 +848,10 @@ export async function applyGame(game, incoming, meta, user) {
         const state = readState();
         const current = await captureData();
         const groups = groupData(current, ownerOf(state, matcher));
-        const mine = groups.get(game) ?? emptyData();
+        if (hashData(groups.get(game) ?? emptyData()) !== initialHash) {
+            throw new Error("This game's save changed during the backup. Close the game and try again.");
+        }
+        const mine = exclusiveData(groups, game);
         const incomingIds = new Set(listUnits(clean).map(unit => unit.id));
         const stale = omitUnits(mine, incomingIds);
         await runSuppressed(async () => {
@@ -833,8 +859,7 @@ export async function applyGame(game, incoming, meta, user) {
             writeState(state);
             let applied = false;
             try {
-                await removeData(stale);
-                await writeData(clean);
+                await writeData(clean, mine, stale);
                 applied = true;
             } finally {
                 const next = readState();
@@ -881,7 +906,7 @@ export async function removeGameFromDevice(game, user) {
     await withLock(async () => {
         const state = readState();
         const current = await captureData();
-        const mine = groupData(current, ownerOf(state, matcher)).get(game);
+        const mine = exclusiveData(groupData(current, ownerOf(state, matcher)), game);
         if (!mine || isEmptyData(mine)) return;
         await runSuppressed(async () => {
             state.writeSeq = (state.writeSeq ?? 0) + 1;

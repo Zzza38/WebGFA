@@ -1,5 +1,17 @@
 [
   {
+    "version": "2.0.114",
+    "date": "2026-12-14",
+    "notes": [
+      "Soundboard no longer breaks the launcher, and a toolbar error now shows what failed while your page stays open.",
+      "The panic key now leaves the page without a confirmation prompt in the launcher.",
+      "Saved pages can open during server outages, and the launcher keeps you signed in when a request fails.",
+      "Loading a save replaces newer progress, and WebGFA keeps automatic backups when you have room.",
+      "Krillion loads the latest page, and Poly Track offers a retry if its physics files fail to load.",
+      "Quasar and Disney+ have updated icons in Tools, and Quasar tells you which inbox to check for your code."
+    ]
+  },
+  {
     "version": "2.0.113",
     "date": "2026-12-14",
     "note": "Open Quasar in Tools to use your WebGFA account, connect a verified Google account or merge your workspaces."

@@ -418,7 +418,11 @@ window.addEventListener("storage", event => {
     }
 });
 updateTabAppearance();
-window.onbeforeunload = () => "";
+const confirmExit = () => "";
+window.onbeforeunload = confirmExit;
+window.addEventListener("webgfa:panic", () => {
+    if (window.onbeforeunload === confirmExit) window.onbeforeunload = null;
+});
 
 // Report button: players flag whatever page is open in the frame, and admins see it in the admin panel.
 const reportButton = nav.querySelector("#page-report");
@@ -539,7 +543,7 @@ reportPanel.addEventListener("submit", async event => {
 });
 
 // Keep recent loads and size changes, since layout bugs often only show up after switching games.
-const frameLog = window.__webgfaFrameLog = [];
+const frameLog = window.__webgfaFrameLog ??= [];
 function logFrame(text) {
     frameLog.push(`${new Date().toTimeString().slice(0, 8)} ${text}`);
     if (frameLog.length > 40) frameLog.shift();
@@ -1155,3 +1159,4 @@ function startTourWhenReady() {
     setTimeout(begin, 6000);
 }
 startTourWhenReady();
+document.documentElement.dataset.toolbarReady = "true";

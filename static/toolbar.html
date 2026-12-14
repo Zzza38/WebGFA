@@ -10,16 +10,88 @@
     body { display: flex; flex-direction: column; margin: 0; height: 100vh; height: 100dvh; }
     #webgfa-page { flex: 1; min-height: 0; width: 100%; border: 0; }
     :where(.toolbar) { display: none; }
+    /* The fallback must also work when about-blank.css itself is unavailable. */
+    #toolbar-error:not([hidden]) {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px;
+      font: 14px/1.4 "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+      color: var(--ink, #f1f4f8); background: var(--bar, #0b0d11); border-bottom: 1px solid var(--line, #232831);
+    }
+    #toolbar-error:not([hidden]) ~ .toolbar { display: none; }
+    #toolbar-error [role="status"] { flex: 1 1 180px; overflow-wrap: anywhere; }
+    #toolbar-error button {
+      padding: 0 14px; height: 36px; border: 1px solid var(--line-2, #343b46); border-radius: 6px;
+      font: inherit; font-size: 13.5px; font-weight: 650; color: inherit; background: transparent; cursor: pointer;
+    }
+    #toolbar-error button:hover { background: var(--hover, #1f242c); }
+    #toolbar-error .report-debug { color: var(--ink-2, #aeb6c2); }
   </style>
 </head>
 <body>
+  <div id="toolbar-error" hidden>
+    <span role="status"></span>
+    <button type="button" class="report-debug">Debug info</button>
+    <button type="button" class="report-cancel">Reload tab</button>
+  </div>
   <script>
-    // Preserve startup exceptions for the launcher even if the page frame never gets created.
-    addEventListener("error", event => {
-      if (!event.message || document.getElementById("webgfa-page")) return;
-      document.documentElement.dataset.startupError = event.message +
-        (event.lineno ? " (line " + event.lineno + ", column " + event.colno + ")" : "");
-    });
+    // Start the watchdog before external CSS and scripts can block the parser.
+    (() => {
+      const state = document.documentElement.dataset;
+      const bar = document.getElementById("toolbar-error");
+      const status = bar.querySelector('[role="status"]');
+      const log = window.__webgfaFrameLog = [];
+      const timer = setTimeout(() => {
+        const waiting = document.getElementById("toolbar-script") ? "about-blank-navigation.js" : "toolbar assets";
+        fail("Still waiting for " + waiting + " after 15 seconds.");
+      }, 15000);
+
+      function fail(reason, detail = "") {
+        clearTimeout(timer);
+        // Exception messages can contain private data. Show them locally; only log the failed stage.
+        log.push("Toolbar: " + reason);
+        state.startupError = reason + detail;
+        status.textContent = "Toolbar unavailable. " + state.startupError;
+        bar.hidden = false;
+      }
+
+      addEventListener("error", event => {
+        if (event.target.id === "toolbar-script") fail("Could not load about-blank-navigation.js or one of its imports.");
+        else if (event.message && (!document.getElementById("webgfa-page") ||
+          (!state.toolbarReady && event.filename === document.getElementById("toolbar-script")?.src))) {
+          fail("Startup failed at line " + event.lineno + ", column " + event.colno + ".", " " + event.message);
+        }
+      }, true);
+      document.addEventListener("load", event => {
+        if (event.target.id !== "toolbar-script") return;
+        if (!state.toolbarReady) {
+          if (bar.hidden) fail("about-blank-navigation.js finished without starting the toolbar.");
+          return;
+        }
+        // A blocked font import also sends a stylesheet error. Check that the bar actually renders.
+        const recovered = !bar.hidden;
+        bar.hidden = true;
+        const nav = document.querySelector("nav.toolbar");
+        if (!nav || getComputedStyle(nav).display === "none") {
+          fail("Could not load about-blank.css.");
+          return;
+        }
+        clearTimeout(timer);
+        if (recovered) log.push("Toolbar recovered.");
+        delete state.startupError;
+      }, true);
+      bar.querySelector(".report-debug").onclick = async () => {
+        try {
+          const debug = await (window.WebGFA?.debug?.load() ?? import("/assets/js/frame-debug.js"));
+          await debug.showDebug();
+        } catch {
+          status.textContent = state.startupError + " Couldn't load debug info.";
+        }
+      };
+      bar.querySelector(".report-cancel").onclick = () => {
+        const current = document.getElementById("webgfa-page")?.contentDocument?.location.href;
+        if (current) history.replaceState(null, "", "#page=" + current);
+        location.reload();
+      };
+    })();
   </script>
   <script>
     // Start the page while other resources load. Background tabs may never get a paint callback.
@@ -49,6 +121,7 @@
     (() => {
       const navSrc = document.querySelector('meta[name="webgfa-cloak-assets"]')?.dataset.nav || "/assets/js/about-blank-navigation.js";
       const nav = document.createElement("script");
+      nav.id = "toolbar-script";
       nav.type = "module";
       nav.src = navSrc;
       document.body.append(nav);
