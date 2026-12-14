@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WebGFA</title>
   <link rel="icon" href="/favicon.ico">
+  <style>
+    /* Keep the page usable even if the toolbar stylesheet fails to load. */
+    body { display: flex; flex-direction: column; margin: 0; height: 100vh; height: 100dvh; }
+    #webgfa-page { flex: 1; min-height: 0; width: 100%; border: 0; }
+    :where(.toolbar) { display: none; }
+  </style>
   <link rel="stylesheet" href="/assets/css/about-blank.css">
 </head>
 <body>
@@ -24,7 +30,15 @@
         frame.name = "webgfa-page";
         frame.title = "WebGFA page";
         frame.allowFullscreen = true;
-        frame.src = "/";
+        // A direct launcher visit carries the original URL in the fragment, off the network.
+        let destination = "/";
+        if (location.hash.startsWith("#page=")) {
+          try {
+            const page = new URL(location.hash.slice(6));
+            if (page.origin === location.origin && page.pathname !== "/toolbar.html") destination = page.href;
+          } catch { /* Invalid links open the home page. */ }
+        }
+        frame.src = destination;
         document.body.append(frame);
         const nav = document.createElement("script");
         nav.type = "module";

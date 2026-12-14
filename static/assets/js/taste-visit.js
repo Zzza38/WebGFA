@@ -14,7 +14,8 @@ export function getTasteVisit() {
     if (pageVisit) return pageVisit;
     try {
         // A cloaked window stays alive as its WebGFA frame navigates. A new popup starts a new visit.
-        if (window !== window.top && window.frameElement?.id === "webgfa-page" && window.parent.location.href === "about:blank") {
+        if (window !== window.top && window.frameElement?.id === "webgfa-page" &&
+            (window.parent.location.href === "about:blank" || window.parent.location.pathname === "/toolbar.html")) {
             pageVisit = window.parent.webgfaTasteVisit ??= newVisitId();
             return pageVisit;
         }

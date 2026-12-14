@@ -373,7 +373,7 @@ function redact(report) {
 export async function collectDebug() {
     const top = topReadableWindow();
     const topUrl = documentUrl.call(top.document);
-    const launcher = top.document.getElementById("site-frame") || origin.includes(".s3.");
+    const launcher = origin.includes(".s3.");
     const mode = launcher ? (topUrl === "about:blank" ? "S3 launcher's about:blank tab" : "S3 launcher")
         : topUrl === "about:blank" ? "about:blank cloak" : "direct";
     const lines = ["WebGFA debug report", `time: ${new Date().toISOString()}`,

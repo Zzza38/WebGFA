@@ -403,6 +403,7 @@ function updateTabAppearance() {
         // The S3 launcher's tab shares this frame's origin, so set its icon directly.
         // Elsewhere the parent is cross-origin, so fall back to asking it.
         try {
+            if (window.parent.location.href === "about:blank") window.parent.document.title = title;
             const tabIcon = window.parent.document.getElementById("site-icon") ?? window.parent.document.querySelector('link[rel="icon"]');
             if (tabIcon) { tabIcon.href = src; return; }
         } catch { /* cross-origin parent */ }

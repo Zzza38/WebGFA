@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.105",
+    "date": "2026-12-14",
+    "note": "Fixed a glitch that opened WebGFA in a tiny box or left the launcher without its toolbar."
+  },
+  {
     "version": "2.0.104",
     "date": "2026-12-13",
     "note": "Removed the unavailable LQL Edition of Ice Hockey while keeping the original and Blue Ice Edition."
