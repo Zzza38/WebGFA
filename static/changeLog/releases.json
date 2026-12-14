@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.113",
+    "date": "2026-12-14",
+    "note": "Open Quasar in Tools to use your WebGFA account, connect a verified Google account or merge your workspaces."
+  },
+  {
     "version": "2.0.112",
     "date": "2026-12-14",
     "note": "Krillion now opens from the S3 toolbar without incorrectly asking you to leave private browsing."
