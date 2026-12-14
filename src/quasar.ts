@@ -1,8 +1,8 @@
 import { request as httpRequest, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { Transform } from 'node:stream';
-import { db, users } from './database.js';
+import { db, users, emailVerified } from './database.js';
 import { LAUNCHER_ORIGIN } from './launcher.js';
 
 // Quasar (the owner's school schedule app) runs as a WebGFA tool. A separate Quasar process, built with the base
@@ -19,7 +19,7 @@ const DROPPED = new Set(['cookie', 'authorization', 'connection', 'keep-alive', 
 const droppedPrefix = /^(x-webgfa-|x-forwarded-|cf-)/i;
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'set-cookie']);
 
-interface QuasarIdentity { id: string; username: string; email: string }
+interface QuasarIdentity { id: string; username: string; email: string; emailVerified: boolean }
 
 // Keep the identifier independent of editable contact information. Deleting a user retires its identifier.
 function accountId(username: string): string {
@@ -34,7 +34,7 @@ function identity(session: string | undefined): QuasarIdentity | undefined {
   const account = users.getBySessionId(session);
   // An account still waiting on its email code has a creation_id and isn't a member yet.
   if (!account || account.username === 'guest' || account.creation_id || !account.email) return undefined;
-  return { id: accountId(account.username), username: account.username, email: account.email.trim().toLowerCase() };
+  return { id: accountId(account.username), username: account.username, email: account.email.trim().toLowerCase(), emailVerified: emailVerified(account.username, account.email) };
 }
 
 function forwardedHeaders(req: FastifyRequest, secret: string, user: QuasarIdentity | undefined): OutgoingHttpHeaders {
@@ -59,7 +59,11 @@ function forwardedHeaders(req: FastifyRequest, secret: string, user: QuasarIdent
   // Cloudflare's address for the visitor when the request came through the tunnel, else the socket's.
   const ip = req.headers['cf-connecting-ip'];
   headers['cf-connecting-ip'] = (Array.isArray(ip) ? ip[0] : ip) || req.ip;
-  if (user) headers['x-webgfa-user'] = Buffer.from(JSON.stringify(user)).toString('base64url');
+  if (user) {
+    const session = createHmac('sha256', secret).update(req.cookies.uid!).digest('hex');
+    const signedAt = db.prepare('SELECT created_at FROM user_sessions WHERE session_id=?').pluck().get(req.cookies.uid);
+    headers['x-webgfa-user'] = Buffer.from(JSON.stringify({ ...user, session, signedAt })).toString('base64url');
+  }
   return headers;
 }
 

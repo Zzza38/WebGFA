@@ -14,7 +14,7 @@ test('Quasar receives only the current WebGFA identity and loses chat access on 
   process.env.WEBGFA_DB = join(dir, 'test.db');
   process.env.QUASAR_BRIDGE_SECRET = randomUUID();
   const { registerQuasar } = await import('../src/quasar.ts');
-  const { db, users } = await import('../src/database.ts');
+  const { db, users, markEmailVerified } = await import('../src/database.ts');
   const app = Fastify();
   const backend = createServer((req, res) => {
     if (req.url.endsWith('/events')) {
@@ -58,8 +58,15 @@ test('Quasar receives only the current WebGFA identity and loses chat access on 
   const first = await read();
   assert.equal(first.email, 'test@example.org');
   assert.equal(first.username, member.username);
+  assert.equal(first.emailVerified, false);
+  assert.match(first.session, /^[a-f0-9]{64}$/);
+  assert.ok(first.signedAt > 0);
+  markEmailVerified(member.username, member.email);
+  assert.equal((await read()).emailVerified, true);
+  assert.equal((await read()).session, first.session);
   db.prepare("UPDATE users SET email='other@example.org'").run();
   assert.equal((await read()).id, first.id);
+  assert.equal((await read()).emailVerified, false);
   const stream = await fetch(url + '/events', { headers, signal: AbortSignal.timeout(5000) });
   const reader = stream.body.getReader();
   assert.equal((await reader.read()).done, false);

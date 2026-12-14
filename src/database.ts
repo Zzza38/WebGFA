@@ -127,6 +127,23 @@ if (hasRetiredGameColumn.get()) {
     }).immediate();
 }
 
+// Only record proof from a completed email challenge. An admin edit is not proof of mailbox access.
+db.exec(`
+    CREATE TABLE IF NOT EXISTS verified_emails (
+        username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE,
+        email TEXT NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS clear_email_proof AFTER UPDATE OF email ON users
+    WHEN OLD.email IS NOT NEW.email BEGIN DELETE FROM verified_emails WHERE username=NEW.username; END;
+`);
+export function markEmailVerified(username: string, email: string) {
+    db.prepare('INSERT OR REPLACE INTO verified_emails SELECT username,lower(trim(email)) FROM users WHERE username=? AND email=? COLLATE NOCASE')
+        .run(username, email);
+}
+export function emailVerified(username: string, email: string) {
+    return !!db.prepare('SELECT 1 FROM verified_emails WHERE username=? AND email=?').get(username, email.trim().toLowerCase());
+}
+
 // Prepared statements for common operations
 const statements = {
     // Users

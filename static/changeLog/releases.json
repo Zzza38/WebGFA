@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.107",
+    "date": "2026-12-14",
+    "note": "Quasar can recognize your verified email and let you connect another Google account."
+  },
+  {
     "version": "2.0.106",
     "date": "2026-12-14",
     "note": "Prepared Quasar to use your WebGFA email when you first open it from Tools."

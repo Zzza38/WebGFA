@@ -153,3 +153,14 @@ export async function sendAccountLink(settings: MailSettings, recipient: string,
       : "If you didn't ask to reset your password, you can ignore this email and your password stays the same.",
   });
 }
+
+export async function sendQuasarCode(settings: MailSettings, recipient: string, username: string, code: string) {
+  await send(settings, recipient, {
+    subject: "Verify your email for Quasar",
+    preheader: "Confirm access to your Quasar account from WebGFA.",
+    intro: "Enter this code in Quasar only if you want the WebGFA account " + username + " to access your Quasar data.",
+    code,
+    outro: "This code expires in 15 minutes. Never share it. If you didn't start this, ignore this message.",
+    noSiteAddress: true,
+  });
+}

@@ -4,14 +4,14 @@ import { selfplayReport } from "./selfplay-stats.js";
 import { selfplayOptedOut, selfplayOptOuts, setSelfplayOptOut } from "./selfplay-optout.js";
 import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
 import { FastifyReply, FastifyRequest } from "fastify";
-import { coinHistory, db, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
+import { coinHistory, db, markEmailVerified, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
 import { playerKey, refreshPopularityPeriods } from "./game-activity.js";
 import { addGameReport, gameReports, reportReasons, resolveGameReport } from "./game-reports.js";
 import { activeAnnouncements, allAnnouncements, endAnnouncement, postAnnouncement } from "./announcements.js";
 
 import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { emailAvailable, sendEmailChangeCode, sendEmailChangedNotice, sendPasswordResetCode, sendAccountLink, sendSignupCode } from "./account-email.js";
+import { sendQuasarCode, emailAvailable, sendEmailChangeCode, sendEmailChangedNotice, sendPasswordResetCode, sendAccountLink, sendSignupCode } from "./account-email.js";
 import path from "path";
 import fs from "fs";
 
@@ -135,6 +135,7 @@ function emailTakenBy(email: string, now = Date.now()) {
 
 // Password resets wait on a 6-digit code emailed to the account, typed back on the account page. Like email
 // changes they only live in memory, keyed by the exact username, so a restart just means sending a new code.
+const quasarCodes = new Map<string, { email: string; code: string; expires: number; tries: number }>();
 const pendingPasswordResets = new Map<string, { code: string; expires: number; tries: number }>();
 const lastResetSend = new Map<string, number>();
 const resetResendGap = 60 * 1000;
@@ -342,6 +343,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
             creation_id: null,
             coins: initialCoins,
           });
+          if (account.email) markEmailVerified(username, account.email);
           inheritGuestTaste(sessionId, username);
           mergeGuestProgress(sessionId, username);
           coinHistory.add({
@@ -527,6 +529,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         pendingEmailChanges.delete(account.username);
         pendingPasswordResets.delete(account.username);
         users.setEmail(account.username, pending.email);
+        markEmailVerified(account.username, pending.email);
         // Tell the old address, in case someone else made the change.
         if (account.email && emailPattern.test(account.email)) {
           sendEmailChangedNotice(webgfaConfig.features.login, account.email, account.username, pending.email)
@@ -586,6 +589,39 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         pendingEmailChanges.delete(targetUser);
         pendingPasswordResets.delete(targetUser);
         return reply.send({ success: true, email: newEmail });
+      },
+      "verify-quasar-email": async () => {
+        const account = getCurrentUser();
+        if (!account?.email || account.creation_id || !emailPattern.test(account.email)) return reply.code(401).send("Sign in to WebGFA first.");
+        if (!request.headers["content-type"]?.startsWith("application/json")) return reply.code(415).send("JSON required.");
+        const { action, code } = (request.body ?? {}) as Record<string, unknown>;
+        if (action === "send") {
+          if (!emailAvailable(webgfaConfig.features.login)) return reply.code(503).send("Email is unavailable.");
+          const ip = String(request.headers["cf-connecting-ip"] ?? request.ip);
+          if (!allowSignupSend([["ip:" + ip, 30], ["quasar:" + account.email.toLowerCase(), 5], ["quasar-session:" + hashSession(sessionId), 5]]))
+            return reply.code(429).send("Too many requests. Try again later.");
+          const pending = { email: account.email, code: String(randomInt(100000, 1000000)), expires: Date.now() + signupCodeLifetime, tries: 0 };
+          for (const [key, entry] of quasarCodes) if (entry.expires <= Date.now()) quasarCodes.delete(key);
+          quasarCodes.set(sessionId, pending);
+          try { await sendQuasarCode(webgfaConfig.features.login, account.email, account.username, pending.code); }
+          catch {
+            if (quasarCodes.get(sessionId) === pending) quasarCodes.delete(sessionId);
+            return reply.code(503).send("Could not send your code.");
+          }
+          return reply.send({ sent: true });
+        }
+        const pending = quasarCodes.get(sessionId);
+        if (!pending || pending.expires <= Date.now() || pending.email !== account.email) {
+          quasarCodes.delete(sessionId);
+          return reply.code(410).send("Request a new code.");
+        }
+        if (action !== "verify" || typeof code !== "string" || !sameCode(code.trim(), pending.code)) {
+          if (++pending.tries >= signupMaxTries) quasarCodes.delete(sessionId);
+          return reply.code(400).send("Check the code or request another.");
+        }
+        quasarCodes.delete(sessionId);
+        markEmailVerified(account.username, pending.email);
+        return reply.send({ verified: true });
       },
       "request-password-reset": async () => {
         const settings = webgfaConfig.features.login;
