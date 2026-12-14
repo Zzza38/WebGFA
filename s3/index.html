@@ -30,19 +30,86 @@
     const destination = new URL("/toolbar.html", location.origin).href;
     let workerState = "registering";
     let launchState = "waiting";
-    async function prepareWorker() {
+    async function prepareWorker(doc) {
       if (!navigator.serviceWorker) throw new Error("Service workers are off in this browser.");
-      let timeout;
+      const started = performance.now();
+      let timeout, registration;
       try {
         const ready = navigator.serviceWorker.register("/sw.js?launcher=" + encodeURIComponent(location.pathname), { scope: "/" })
-          .then(() => navigator.serviceWorker.ready);
+          .then(result => {
+            if (!timeout) return;
+            registration = result;
+            doc.body.dataset.startup = workerState = "waiting for activation";
+            return navigator.serviceWorker.ready;
+          });
         await Promise.race([ready, new Promise((_, reject) => {
-          timeout = setTimeout(() => reject(new Error("The launcher took too long to start.")), 15000);
+          timeout = setTimeout(() => {
+            const elapsed = ((performance.now() - started) / 1000).toFixed(1);
+            const step = registration ? "waiting for navigator.serviceWorker.ready" : "registering /sw.js";
+            const worker = registration?.installing || registration?.waiting || registration?.active;
+            reject(new DOMException("Still " + step + " after " + elapsed + "s. Worker state: " +
+              (worker?.state || "unavailable") + ". No browser error was returned.", "TimeoutError"));
+          }, 15000);
         })]);
         workerState = "ready";
       } finally {
         clearTimeout(timeout);
+        timeout = undefined;
       }
+    }
+
+    // Runs in the popup after the launcher redirects away.
+    function monitorStartup() {
+      const frame = document.getElementById("site-frame");
+      const progress = document.getElementById("launch-progress");
+      let timer, started;
+      function inspect(target, path) {
+        const doc = target.contentDocument;
+        if (!doc) return { detail: path + " is inaccessible to the launcher." };
+        if (doc.URL === "about:blank") return { detail: "Waiting for " + path + " to return a document." };
+        const status = target.contentWindow.performance.getEntriesByType("navigation")[0]?.responseStatus;
+        const detail = path + (status ? " HTTP " + status : "") + " (" + doc.readyState + ").";
+        if (status >= 400 || doc.title === "Can't reach the site") {
+          const reason = doc.title === "Can't reach the site" ? doc.querySelectorAll("p")[1]?.textContent : "";
+          return { error: detail + (reason ? " " + reason : "") };
+        }
+        return { doc, detail };
+      }
+      function check(timedOut) {
+        const toolbar = inspect(frame, "/toolbar.html");
+        const page = toolbar.doc?.getElementById("webgfa-page");
+        const result = page ? inspect(page, "/") : toolbar;
+        if (page && result.doc?.body && result.doc.readyState !== "loading") {
+          clearTimeout(timer);
+          document.body.dataset.startup = "page ready";
+          progress.remove();
+          return;
+        }
+        if (!timedOut && !result.error) return;
+        clearTimeout(timer);
+        const step = page ? "site page" : "toolbar";
+        const elapsed = ((performance.now() - started) / 1000).toFixed(1);
+        const exception = !page && toolbar.doc?.documentElement?.dataset.startupError;
+        const detail = result.detail + (toolbar.doc && !page ? " Missing iframe #webgfa-page." : "");
+        document.body.dataset.startup = step + (result.error ? " failed" : " timed out");
+        progress.style.cssText += ";position:fixed;inset:0 0 auto;margin:0;background:#0b0d11;z-index:1";
+        progress.textContent = (result.error ? "Failed to load the " + step + ". " + result.error :
+          "TimeoutError: Still loading the " + step + " after " + elapsed + "s. " + detail + (exception ? " " + exception : " No browser error was returned.")) + " ";
+        const retry = document.createElement("button");
+        retry.textContent = "Try again";
+        retry.onclick = () => {
+          progress.textContent = "Starting the site…";
+          frame.src = frame.src;
+          watch();
+        };
+        progress.append(retry);
+      }
+      function watch() {
+        started = performance.now();
+        timer = setTimeout(() => check(true), 15000);
+      }
+      frame.addEventListener("load", () => check(false));
+      watch();
     }
 
     // S3 can run inline scripts only. This also covers the popup while its toolbar is still loading.
@@ -167,33 +234,7 @@
       (${installDebug.toString()})(origin, () => [
         "popup: open", "startup: " + document.body.dataset.startup, "toolbar frame: " + (document.getElementById("site-frame") ? "created" : "waiting"),
       ], true);
-      addEventListener("launcher-start", () => {
-        const frame = document.getElementById("site-frame");
-        const progress = document.getElementById("launch-progress");
-        const check = () => {
-          const page = frame.contentDocument?.getElementById("webgfa-page");
-          if (!page) return false;
-          document.body.dataset.startup = "page frame created";
-          progress.remove();
-          return true;
-        };
-        const watch = () => setTimeout(() => {
-          if (check()) return;
-          document.body.dataset.startup = "toolbar timed out";
-          progress.style.cssText += ";position:fixed;inset:0 0 auto;margin:0;background:#0b0d11;z-index:1";
-          progress.textContent = "The toolbar is taking longer than expected. ";
-          const retry = document.createElement("button");
-          retry.textContent = "Try again";
-          retry.onclick = () => {
-            progress.textContent = "Starting the site…";
-            frame.src = frame.src;
-            watch();
-          };
-          progress.append(retry);
-        }, 15000);
-        frame.addEventListener("load", check);
-        watch();
-      }, { once: true });
+      addEventListener("launcher-start", ${monitorStartup.toString()}, { once: true });
       addEventListener("message", event => {
         const frame = document.getElementById("site-frame");
         const data = event.data;
@@ -241,11 +282,12 @@
       status.textContent = "Starting the site…";
       const progress = doc.createElement("p");
       progress.id = "launch-progress";
-      progress.style.cssText = "color:#f1f4f8;font:1rem system-ui;padding:1rem";
+      progress.setAttribute("role", "status");
+      progress.style.cssText = "overflow-wrap:anywhere;color:#f1f4f8;font:1rem system-ui;padding:1rem";
       progress.textContent = status.textContent;
       doc.body.append(progress);
       doc.body.dataset.startup = workerState = "registering";
-      prepareWorker().then(() => {
+      prepareWorker(doc).then(() => {
         if (tab !== popup || tab.closed || tab.document !== doc) return;
         // Start navigation before leaving the opener. Hidden tabs need not receive animation frames.
         const frame = doc.createElement("iframe");
@@ -267,7 +309,8 @@
         if (tab !== popup || tab.closed) return;
         doc.body.dataset.startup = workerState = "registration failed";
         launchState = "failed to start";
-        progress.textContent = status.textContent = "The site couldn't start. " + error.message;
+        const reason = error?.name && error.message ? error.name + ": " + error.message : String(error);
+        progress.textContent = status.textContent = "The site couldn't start. " + reason;
         const retry = doc.createElement("button");
         retry.textContent = "Try again";
         retry.onclick = () => { retry.remove(); progress.remove(); start(tab, doc, status); };

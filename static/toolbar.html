@@ -14,6 +14,14 @@
   <link rel="stylesheet" href="/assets/css/about-blank.css">
 </head>
 <body>
+  <script>
+    // Preserve startup exceptions for the launcher even if the page frame never gets created.
+    addEventListener("error", event => {
+      if (!event.message || document.getElementById("webgfa-page")) return;
+      document.documentElement.dataset.startupError = event.message +
+        (event.lineno ? " (line " + event.lineno + ", column " + event.colno + ")" : "");
+    });
+  </script>
   <script src="/assets/js/site.js"></script>
   <script src="/assets/js/p2p.js" type="module"></script>
   <script>

@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.109",
+    "date": "2026-12-14",
+    "note": "If the launcher stalls, you can see which step stopped and any error the browser reported."
+  },
+  {
     "version": "2.0.108",
     "date": "2026-12-14",
     "note": "The S3 launcher now opens as Education and starts loading even in a background tab."
