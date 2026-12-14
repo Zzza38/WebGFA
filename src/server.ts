@@ -698,8 +698,8 @@ function stampedAsset(urlPath: string) {
   }
 }
 
-function panicTag() {
-  return `<script src="${stampedAsset("/assets/js/panic-key.js")}" data-debug="${stampedAsset("/assets/js/frame-debug.js")}"></script>`;
+function panicTag(defer = false) {
+  return `<script${defer ? " defer" : ""} src="${stampedAsset("/assets/js/panic-key.js")}" data-debug="${stampedAsset("/assets/js/frame-debug.js")}"></script>`;
 }
 
 // Save sync and shared ES modules import each other by plain URL. Browsers apply an
@@ -807,6 +807,7 @@ function serveHtmlFile(
 
     const imported = /^\/games\/(?:downloaded|bundle-files|standalone|recovered-gn|recovered-lfg|vendor-gn|vendor-weblfg|emu[^/]*)\//.test(normalizedPath);
     const noSelfplay = offline || selfplayOptedOut(user);
+    const isToolbar = normalizedPath === "/toolbar.html";
     const filteredTags = imported ? [] : extraTags.filter((tag) => {
       if (noSelfplay && tag.includes("/selfplay/bg.js")) return false;
       return !Object.entries(excludedTags).some(([pathKey, excludedTag]) => {
@@ -819,7 +820,6 @@ function serveHtmlFile(
     if (!imported) {
       const hasNav = html.includes("wg-nav");
       const hasMasthead = html.includes("wg-masthead");
-      const isToolbar = normalizedPath === "/toolbar.html";
       const hasFriendsDrawer = html.includes("data-friends-drawer");
       if (hasNav && !signedIn && !offline) {
         filteredTags.push("<script src='/assets/js/account-nudge.js' defer></script>");
@@ -839,7 +839,7 @@ function serveHtmlFile(
     // Start capturing diagnostics before the page's own scripts. Some games ship without a head tag.
     const head = /<head\b[^>]*>/i;
     if (head.test(html)) {
-      html = html.replace(head, opening => opening + headExtras.join("") + panicTag());
+      html = html.replace(head, opening => opening + headExtras.join("") + panicTag(isToolbar));
     } else if (/<body\b[^>]*>/i.test(html)) {
       html = html.replace(/<body\b[^>]*>/i, opening => opening + panicTag());
     } else {
@@ -883,6 +883,9 @@ function serveHtmlFile(
     if (externalBase) {
       const headTags = filteredTags.filter(tag => /^<(?:script|link)\b/i.test(tag));
       html = html.slice(0, externalBase.index) + headTags.join("") + html.slice(externalBase.index);
+    } else if (isToolbar && html.includes("<!-- toolbar-assets -->")) {
+      // Let the toolbar create its page before any external styles or scripts can block parsing.
+      html = html.replace("<!-- toolbar-assets -->", () => filteredTags.join(""));
     } else if (!html.includes("<body>")) {
       html += filteredTags.join("");
     } else {

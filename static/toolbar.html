@@ -11,7 +11,6 @@
     #webgfa-page { flex: 1; min-height: 0; width: 100%; border: 0; }
     :where(.toolbar) { display: none; }
   </style>
-  <link rel="stylesheet" href="/assets/css/about-blank.css">
 </head>
 <body>
   <script>
@@ -22,8 +21,6 @@
         (event.lineno ? " (line " + event.lineno + ", column " + event.colno + ")" : "");
     });
   </script>
-  <script src="/assets/js/site.js"></script>
-  <script src="/assets/js/p2p.js" type="module"></script>
   <script>
     // Start the page while other resources load. Background tabs may never get a paint callback.
     (() => {
@@ -42,6 +39,14 @@
       }
       frame.src = destination;
       document.body.append(frame);
+    })();
+  </script>
+  <!-- toolbar-assets -->
+  <link rel="stylesheet" href="/assets/css/about-blank.css">
+  <script src="/assets/js/site.js"></script>
+  <script src="/assets/js/p2p.js" type="module"></script>
+  <script>
+    (() => {
       const navSrc = document.querySelector('meta[name="webgfa-cloak-assets"]')?.dataset.nav || "/assets/js/about-blank-navigation.js";
       const nav = document.createElement("script");
       nav.type = "module";

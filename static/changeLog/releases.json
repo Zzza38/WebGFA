@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.110",
+    "date": "2026-12-14",
+    "note": "The launcher opens your page before the toolbar finishes loading and checks the server if the tab stays blank."
+  },
+  {
     "version": "2.0.109",
     "date": "2026-12-14",
     "note": "If the launcher stalls, you can see which step stopped and any error the browser reported."

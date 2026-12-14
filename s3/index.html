@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; frame-src 'self'; worker-src 'self'; connect-src 'self' https://webgfa.ziona.dev/api/debug-reports; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self'; frame-src 'self'; worker-src 'self'; connect-src 'self' https://webgfa.ziona.dev/api/debug-reports https://webgfa.ziona.dev/toolbar.html; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Education</title>
@@ -63,6 +63,49 @@
       const frame = document.getElementById("site-frame");
       const progress = document.getElementById("launch-progress");
       let timer, started;
+      // The blank parent often has no controller. Inspect the actual navigation and its worker instead.
+      function diagnostics(target, label) {
+        const doc = target.contentDocument;
+        if (!doc) return label + " document inaccessible";
+        if (doc.URL === "about:blank") return label + " still at about:blank (no document committed)";
+        const win = target.contentWindow;
+        const nav = win.performance.getEntriesByType("navigation")[0];
+        const lines = [label + " document " + doc.readyState + ", HTTP " + (nav?.responseStatus || "unknown") +
+          ", worker " + (win.navigator.serviceWorker?.controller?.state || "none")];
+        const assets = [...doc.querySelectorAll('script[src],link[rel="stylesheet"]')];
+        const completed = new Set(win.performance.getEntriesByType("resource").map(entry => entry.name));
+        const pending = assets.map(el => el.src || el.href).filter(url => !completed.has(url))
+          .map(url => new URL(url).pathname).filter(path => /^\/assets\/(js|css)\/[a-z0-9-]+\.(js|css)$/i.test(path));
+        if (pending.length) lines.push("No completed request recorded for " + pending.slice(0, 6).join(", "));
+        return lines.join(". ");
+      }
+      async function diagnose(page) {
+        const note = document.createElement("span");
+        note.style.cssText = "display:block;white-space:pre-wrap;margin:.5rem 0";
+        progress.append(note);
+        const details = [diagnostics(frame, "Toolbar")];
+        if (page) details.push(diagnostics(page, "Page"));
+        const show = result => {
+          if (!note.isConnected) return;
+          note.textContent = [...details, result].join("\n");
+          document.body.dataset.diagnostics = note.textContent;
+        };
+        if (page) { show("The toolbar created the page frame."); return; }
+        show("Checking the toolbar server…");
+        try {
+          const response = await fetch("https://webgfa.ziona.dev/toolbar.html", {
+            credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: AbortSignal.timeout(5000)
+          });
+          const type = response.headers.get("content-type")?.split(";")[0] || "unknown type";
+          const html = response.ok && type === "text/html" ? await response.text() : "";
+          const valid = html.includes('frame.id = "webgfa-page"');
+          show("Separate toolbar request: HTTP " + response.status + " (" + type + "). " +
+            (valid ? "The server returned the toolbar. The original frame did not finish starting." :
+              "The server did not return the expected toolbar."));
+        } catch (error) {
+          show("Separate toolbar request: " + error.name + ": " + error.message);
+        }
+      }
       function inspect(target, path) {
         const doc = target.contentDocument;
         if (!doc) return { detail: path + " is inaccessible to the launcher." };
@@ -95,6 +138,7 @@
         progress.style.cssText += ";position:fixed;inset:0 0 auto;margin:0;background:#0b0d11;z-index:1";
         progress.textContent = (result.error ? "Failed to load the " + step + ". " + result.error :
           "TimeoutError: Still loading the " + step + " after " + elapsed + "s. " + detail + (exception ? " " + exception : " No browser error was returned.")) + " ";
+        if (timedOut && !result.error) void diagnose(page);
         const retry = document.createElement("button");
         retry.textContent = "Try again";
         retry.onclick = () => {
@@ -105,6 +149,7 @@
         progress.append(retry);
       }
       function watch() {
+        delete document.body.dataset.diagnostics;
         started = performance.now();
         timer = setTimeout(() => check(true), 15000);
       }
@@ -127,7 +172,7 @@
         event.stopImmediatePropagation();
         const existing = document.getElementById("webgfa-debug-overlay");
         if (existing?.open) return;
-        if (useToolbar) {
+        if (useToolbar && !document.body.dataset.diagnostics) {
           try {
             const debug = document.getElementById("site-frame")?.contentWindow?.WebGFA?.debug;
             if (debug) {
@@ -232,6 +277,7 @@
     const tabListener = `
       const origin = ${JSON.stringify(new URL(destination).origin)};
       (${installDebug.toString()})(origin, () => [
+        ...(document.body.dataset.diagnostics ? [document.body.dataset.diagnostics] : []),
         "popup: open", "startup: " + document.body.dataset.startup, "toolbar frame: " + (document.getElementById("site-frame") ? "created" : "waiting"),
       ], true);
       addEventListener("launcher-start", ${monitorStartup.toString()}, { once: true });
