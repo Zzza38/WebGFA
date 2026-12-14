@@ -41,6 +41,7 @@ import { shieldGamePage } from "./ad-shield.js";
 import { registerSelfplay } from "./selfplay.js";
 import { selfplayOptedOut } from "./selfplay-optout.js";
 import { registerRobloxWebPlay } from "./roblox.js";
+import { registerQuasar } from "./quasar.js";
 import { registerLauncher } from "./launcher.js";
 import { registerP2P } from "./p2p.js";
 import { registerDebugReports } from "./debug-reports.js";
@@ -327,8 +328,12 @@ fastify.addHook("onRequest", async request => {
   if (request.method === "GET" && request.url.split("?")[0] === "/tools/messages/" && !isPrefetch(request)) {
     recordTool(requestPlayer(request), "Messaging");
   }
+  if (request.method === "GET" && request.url.split("?")[0] === "/tools/quasar" && !request.headers.rsc && !isPrefetch(request)) {
+    recordTool(requestPlayer(request), "Quasar");
+  }
 });
 registerChat(fastify, path.resolve(__dirname, ".."), panicTag);
+registerQuasar(fastify);
 registerSaves(fastify);
 registerAppLogins(fastify);
 registerP2P(fastify, () => stampedAsset("/assets/js/p2p.js"));

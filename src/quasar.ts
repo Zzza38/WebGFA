@@ -1,0 +1,132 @@
+import { request as httpRequest, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import { Transform } from 'node:stream';
+import { db, users } from './database.js';
+import { LAUNCHER_ORIGIN } from './launcher.js';
+
+// Quasar (the owner's school schedule app) runs as a WebGFA tool. A separate Quasar process, built with the base
+// path /tools/quasar, serves every page and API under that path; this file proxies to it unchanged. Quasar trusts
+// the x-webgfa-* headers below only when x-webgfa-bridge matches its WEBGFA_BRIDGE_SECRET, so the two secrets must
+// match. Quasar's side of the contract is docs/WEBGFA.md in the Quasar repo.
+const PREFIX = '/tools/quasar';
+
+// Headers that never reach Quasar: WebGFA's cookies (the session), anything a browser could use to pose as the
+// bridge, hop-by-hop headers, and proxy headers this file sets itself.
+const DROPPED = new Set(['cookie', 'authorization', 'connection', 'keep-alive', 'proxy-authorization',
+  'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'forwarded', 'x-real-ip', 'cdn-loop',
+  'origin', 'sec-fetch-site']);
+const droppedPrefix = /^(x-webgfa-|x-forwarded-|cf-)/i;
+const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'set-cookie']);
+
+interface QuasarIdentity { id: string; username: string; email: string }
+
+// Keep the identifier independent of editable contact information. Deleting a user retires its identifier.
+function accountId(username: string): string {
+  const row = db.prepare('SELECT id FROM quasar_identities WHERE username=?').get(username) as { id: string } | undefined;
+  if (row) return row.id;
+  return (db.prepare(`INSERT INTO quasar_identities(username,id) VALUES (?,?)
+    ON CONFLICT(username) DO UPDATE SET username=excluded.username RETURNING id`).get(username, randomUUID()) as { id: string }).id;
+}
+
+function identity(session: string | undefined): QuasarIdentity | undefined {
+  if (!session || session.startsWith('GUEST-ACCOUNT-')) return undefined;
+  const account = users.getBySessionId(session);
+  // An account still waiting on its email code has a creation_id and isn't a member yet.
+  if (!account || account.username === 'guest' || account.creation_id || !account.email) return undefined;
+  return { id: accountId(account.username), username: account.username, email: account.email.trim().toLowerCase() };
+}
+
+function forwardedHeaders(req: FastifyRequest, secret: string, user: QuasarIdentity | undefined): OutgoingHttpHeaders {
+  const headers: OutgoingHttpHeaders = {};
+  for (const [name, value] of Object.entries(req.headers as IncomingHttpHeaders)) {
+    if (value === undefined || DROPPED.has(name) || droppedPrefix.test(name)) continue;
+    headers[name] = value;
+  }
+  const https = req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
+  const publicOrigin = (https ? 'https://' : 'http://') + req.headers.host;
+  // The launcher's worker calls this server from the S3 origin, and src/launcher.ts already decided that origin may.
+  // Quasar checks a mutation's Origin against x-webgfa-origin, so both of ours become the public origin. Any other
+  // origin is passed on as it came, and Quasar refuses it.
+  // The browser's cross-site marking is kept for everything else, so Quasar still refuses requests other sites start.
+  const origin = req.headers.origin;
+  const ours = origin === publicOrigin || origin === LAUNCHER_ORIGIN;
+  if (origin) headers.origin = ours ? publicOrigin : origin;
+  const site = req.headers['sec-fetch-site'];
+  if (site && !ours) headers['sec-fetch-site'] = site;
+  headers['x-webgfa-bridge'] = secret;
+  headers['x-webgfa-origin'] = publicOrigin;
+  // Cloudflare's address for the visitor when the request came through the tunnel, else the socket's.
+  const ip = req.headers['cf-connecting-ip'];
+  headers['cf-connecting-ip'] = (Array.isArray(ip) ? ip[0] : ip) || req.ip;
+  if (user) headers['x-webgfa-user'] = Buffer.from(JSON.stringify(user)).toString('base64url');
+  return headers;
+}
+
+export function registerQuasar(app: FastifyInstance) {
+  const secret = process.env.QUASAR_BRIDGE_SECRET;
+  if (!secret || secret.length < 32) return;
+  db.exec(`CREATE TABLE IF NOT EXISTS quasar_identities (
+    username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE,
+    id TEXT NOT NULL UNIQUE
+  )`);
+  app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
+    const pathname = req.url.split('?')[0];
+    if (pathname !== PREFIX && !pathname.startsWith(PREFIX + '/')) return;
+    if (pathname.includes('..') || /%2e|%2f|%5c/i.test(pathname)) return reply.code(400).send();
+    let target: URL;
+    try { target = new URL(process.env.QUASAR_TOOL_URL || 'http://127.0.0.1:3013'); }
+    catch { return reply.code(503).type('text/plain').send('Quasar is not set up on this server.'); }
+
+    if (target.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(target.hostname)) {
+      return reply.code(503).send('Quasar must run on loopback.');
+    }
+    const session = req.cookies.uid;
+    const user = pathname.startsWith(PREFIX + '/_next/') ? undefined : identity(session);
+    if (!user && session && pathname === PREFIX && req.method === 'GET') {
+      const account = users.getBySessionId(session);
+      if (account && account.username !== 'guest' && !account.creation_id && !account.email) {
+        return reply.header('Cache-Control', 'no-store').redirect('/account/#changeEmail');
+      }
+    }
+    const headers = forwardedHeaders(req, secret, user);
+    reply.hijack();
+    const upstream = httpRequest({
+      hostname: target.hostname, port: target.port || 80, method: req.method, path: req.url, headers,
+    }, res => {
+      for (const [name, value] of Object.entries(res.headers)) {
+        if (value !== undefined && !HOP_BY_HOP.has(name)) reply.raw.setHeader(name, value);
+      }
+      if (!pathname.startsWith(PREFIX + '/_next/static/')) reply.raw.setHeader('cache-control', 'private, no-store');
+      reply.raw.writeHead(res.statusCode ?? 502);
+      // Server-sent events (Quasar's chat stream) have to arrive as they are written.
+      reply.raw.flushHeaders();
+      res.on('error', () => reply.raw.destroy());
+      // Chat streams can outlive a WebGFA logout. Recheck the session before each event or heartbeat.
+      if (user && session && res.headers['content-type']?.startsWith('text/event-stream')) {
+        const guard = new Transform({
+          transform(chunk, _encoding, done) {
+            if (users.getBySessionId(session)?.username === user.username) return done(null, chunk);
+            done();
+            reply.raw.end();
+            res.destroy();
+          },
+        });
+        res.pipe(guard).pipe(reply.raw);
+        return;
+      }
+      res.pipe(reply.raw);
+    });
+    upstream.on('error', error => {
+      req.log.warn({ err: error }, 'Quasar request failed');
+      if (!reply.raw.headersSent) {
+        reply.raw.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+        reply.raw.end('Quasar isn\'t responding right now. Try again in a minute.');
+      } else reply.raw.destroy();
+    });
+    reply.raw.on('close', () => upstream.destroy());
+    req.raw.on('error', () => upstream.destroy());
+    req.raw.pipe(upstream);
+    return reply;
+  });
+}

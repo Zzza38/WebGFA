@@ -9,8 +9,10 @@ import { mergeTasteActivity } from "./taste-activity.js";
 export const adminOnlyTools = new Set(["Admin Panel", "Web SSH"]);
 
 export function allowedTools(admin: boolean): Record<string, string> {
-  if (admin) return { ...catalog.tools };
-  return Object.fromEntries(Object.entries(catalog.tools).filter(([name]) => !adminOnlyTools.has(name)));
+  const tools: Record<string, string> = { ...catalog.tools };
+  if ((process.env.QUASAR_BRIDGE_SECRET?.length ?? 0) >= 32) tools.Quasar = "/tools/quasar";
+  if (!admin) for (const name of adminOnlyTools) delete tools[name];
+  return tools;
 }
 
 export const inheritGuestTaste = db.transaction((session: string, username: string) => {
