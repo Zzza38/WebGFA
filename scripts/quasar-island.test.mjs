@@ -12,6 +12,8 @@ import { chromium } from 'playwright';
 const source = file => readFile(new URL('../' + file, import.meta.url), 'utf8');
 const loopback = { host: '127.0.0.1', port: 0 };
 const api = '/tools/quasar/api/toolbar';
+// Set this to the Quasar tool build directory to exercise the real static React card.
+const quasarBuild = process.env.QUASAR_ISLAND_BUILD;
 const date = delta => new Date(Date.now() + delta).toISOString();
 
 function fixture() {
@@ -54,6 +56,22 @@ async function origins(t, state) {
       data-island="/assets/js/quasar-island.js" data-css="/assets/css/quasar-island.css"></head>`).replace('<!-- toolbar-assets -->', `
     <link rel="stylesheet" href="/assets/css/messages.css">
     <script defer data-autostart src="/assets/js/message-toasts.js"></script>`);
+  if (quasarBuild) await site.register(serveStatic, {
+    root: join(quasarBuild, 'static'), prefix: '/tools/quasar/_next/static/', decorateReply: false,
+  });
+  site.get('/tools/quasar/toolbar-block', async (_, reply) => {
+    reply.header('content-security-policy', "frame-ancestors 'self'").type('text/html');
+    if (quasarBuild) return readFile(join(quasarBuild, 'server/app/toolbar-block.html'), 'utf8');
+    return `<!doctype html><body><button title="Show seconds"></button><script>
+      window.onmessage = e => {
+        if (e.source !== parent || e.origin !== location.origin || e.data.type !== 'quasar:block-data') return;
+        document.querySelector('button').textContent = e.data.block.periods[0].class.name;
+        parent.postMessage({type:'quasar:block-height',height:180}, location.origin);
+      };
+      onkeydown = e => { if (e.key === 'Escape') parent.postMessage({type:'quasar:block-close'}, location.origin); };
+      parent.postMessage({type:'quasar:block-ready'}, location.origin);
+    </script>`;
+  });
   site.get('/toolbar.html', (_, reply) => reply.type('text/html').send(toolbar));
   site.get('/', (_, reply) => reply.type('text/html').send(`<!doctype html><title>Game</title>
     <meta name="webgfa-user" content="${state.data.webgfaUsername}">
@@ -88,7 +106,16 @@ async function origins(t, state) {
       task.className = data.classes.find(row => row.id === task.classId)?.name;
       task.version++;
     }
-    return { ...data, serverTime: date(0) };
+    const serverTime = date(0);
+    if (!data.native) return { ...data, serverTime };
+    const periods = data.periods.map((p, index) => ({
+      ...p, date: data.today, status: index ? 'upcoming' : 'current',
+      start: p.startAt.slice(11,16), end: p.endAt.slice(11,16),
+      class: { id: data.classes[index].id, name: p.name, room: p.room, teacher: index ? 'Ms. Rivera' : 'Mr. Lee',
+        color: index ? '#2667b8' : '#9034af' },
+    }));
+    return { ...data, serverTime, block: { serverTime, periods, today: data.today, timeZone: data.timeZone,
+      hasSetup: true, privateSchedule: false, noSchedule: false } };
   } });
   const upstream = await site.listen(loopback);
   return { launcher, upstream };
@@ -141,6 +168,39 @@ test('Quasar toolbar popup', async t => {
     return { page, toolbar, trigger, dialog };
   }
 
+  for (const mode of ['direct', 'cloak', 'launcher', 'phone']) await t.test(mode + ' embeds Quasar Block and handles Escape inside it', async sub => {
+    const phone = mode === 'phone';
+    const { page, trigger, dialog } = await visit(sub, phone ? 'direct' : mode, phone ? {
+      viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+    } : {}, data => { data.native = true; });
+    assert.equal(await dialog.locator('iframe').count(), 0);
+    await trigger.press('Enter');
+    const iframe = dialog.locator('iframe.quasar-block.loaded');
+    await iframe.waitFor();
+    await page.waitForTimeout(520);
+    const card = iframe.contentFrame();
+    await card.getByText('Algebra', { exact:true }).waitFor();
+    assert.equal(await dialog.locator('.schedule').isVisible(), false);
+    await dialog.getByText('Graph equations', { exact:true }).waitFor();
+    const clock = card.getByTitle('Show seconds');
+    if (quasarBuild) {
+      await card.getByText('Art', { exact:true }).waitFor();
+      await card.getByText('Ms. Rivera', { exact:true }).waitFor();
+      await card.getByRole('progressbar').waitFor();
+      assert.ok(await card.locator('#toolbar-block').evaluate(el => el.scrollWidth <= el.clientWidth));
+      await capture(page, 'block-' + mode);
+    }
+    await clock.click();
+    if (quasarBuild) {
+      await card.getByTitle('Hide seconds').waitFor();
+      await page.waitForTimeout(400);
+      await capture(page, 'block-hover-' + mode);
+    }
+    await page.keyboard.press('Escape');
+    await dialog.locator('iframe').waitFor({ state: 'detached' });
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+  });
+
   await t.test('hover reveals the schedule and leaves the game usable after dismissal', async sub => {
     const { page, toolbar, trigger, dialog } = await visit(sub, 'direct');
     await trigger.hover();
@@ -190,6 +250,44 @@ test('Quasar toolbar popup', async t => {
     assert.equal(new Set(state.writes.map(item => item.mutationId)).size, 3);
     assert.equal(state.data.tasks[1].completed, true);
     await capture(page, mode);
+  });
+
+  await t.test('pending homework stays above completed work through toggles, edits and reloads', async sub => {
+    const { page, trigger, dialog } = await visit(sub, 'direct', {}, data => {
+      const task = (title, dueDate, dueTime = null, completed = false) =>
+        ({ ...data.tasks[0], id: randomUUID(), title, dueDate, dueTime, completed });
+      data.tasks = [
+        ...Array.from({ length: 7 }, (_, i) => task('Old ' + i, '2025-09-01', null, true)),
+        task('Undated', null), task('Afternoon', '2026-09-01', '14:00'),
+        task('Overdue', '2026-08-01'), task('Morning', '2026-09-01', '08:00'),
+      ];
+    });
+    const list = dialog.locator('.list');
+    const names = () => list.locator('.label span').allTextContents();
+    const toggle = title => list.getByRole('button', { name: 'Toggle assignment ' + title, exact: true }).click();
+    const first = async title => {
+      await list.locator('.todo:first-child').getByText(title, { exact: true }).waitFor();
+      assert.equal(await list.evaluate(el => el.scrollTop), 0);
+    };
+    await trigger.press('Enter');
+    await first('Overdue');
+    assert.deepEqual((await names()).slice(0, 5), ['Overdue', 'Morning', 'Afternoon', 'Undated', 'Old 0']);
+    await toggle('Overdue');
+    await first('Morning');
+    await toggle('Overdue');
+    await first('Overdue');
+    await list.getByRole('button', { name: 'Edit Undated' }).click();
+    await dialog.locator('[name=due]').fill('2026-07-01');
+    await dialog.locator('.save').click();
+    await first('Undated');
+    await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.keyboard.press('Escape');
+    await trigger.press('Enter');
+    await first('Undated');
+    await page.reload();
+    await trigger.press('Enter');
+    await first('Undated');
+    assert.deepEqual((await names()).slice(0, 5), ['Undated', 'Overdue', 'Morning', 'Afternoon', 'Old 0']);
   });
 
   await t.test('only recent homework reminders appear and dismissal persists across reloads', async sub => {

@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.117",
+    "date": "2026-12-15",
+    "notes": [
+      "The toolbar now shows Quasar's Block card with your class colors, countdown and next period.",
+      "Homework shows unfinished assignments first, with the earliest due dates at the top."
+    ]
+  },
+  {
     "version": "2.0.116",
     "date": "2026-12-14",
     "note": "Open Quasar from the toolbar to check your class schedule and manage homework without leaving your game."

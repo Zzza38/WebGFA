@@ -61,6 +61,8 @@ test('Quasar receives only the current WebGFA identity and loses chat access on 
   db.prepare('UPDATE users SET creation_id=NULL').run();
   assert.deepEqual(await (await fetch(toolbar, { headers })).json(), { status: 'setup', webgfaUsername: member.username });
   assert.equal((await fetch(toolbar, { method: 'POST', headers })).status, 409);
+  const block = await (await fetch(url + '/toolbar-block', { headers })).json();
+  assert.equal(block['x-webgfa-user'], undefined);
   assert.equal(db.prepare('SELECT COUNT(*) FROM quasar_identities').pluck().get(), 0);
   const first = await read();
   const linked = await (await fetch(toolbar, { headers })).json();

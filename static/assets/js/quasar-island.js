@@ -202,6 +202,12 @@ function mountMotion(trigger, island, panel, signal) {
     };
 }
 
+function byHomeworkPriority(a, b) {
+    if (a.completed !== b.completed) return a.completed ? 1 : -1;
+    if (!a.dueDate || !b.dueDate) return Number(!!b.dueDate) - Number(!!a.dueDate);
+    return a.dueDate.localeCompare(b.dueDate) || (a.dueTime || "23:59").localeCompare(b.dueTime || "23:59");
+}
+
 function dueLabel(task, today) {
     if (task.completed) return "Done";
     if (!task.dueDate) return "";
@@ -275,6 +281,53 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
     document.body.append(island, reminder);
     const find = (selector) => island.querySelector(selector);
     const panel = find(".panel");
+    const fallback = find(".schedule");
+    let card, connected, retire;
+    function removeCard() {
+        clearTimeout(retire);
+        card?.remove();
+        card = null;
+        connected = false;
+        fallback.hidden = false;
+    }
+
+    function sendBlock() {
+        if (!open || !connected || !snapshot.block) return;
+        // The frame can take a few seconds to load. Advance the clock from receipt.
+        const serverTime = new Date(Date.parse(snapshot.serverTime) + Date.now() - savedAt).toISOString();
+        card.contentWindow.postMessage({
+            type: "quasar:block-data", block: { ...snapshot.block, serverTime },
+        }, location.origin);
+    }
+
+    function updateCard() {
+        if (!open || !snapshot.block) return removeCard();
+        if (!card) {
+            card = document.createElement("iframe");
+            card.title = "Quasar class schedule";
+            card.className = "quasar-block";
+            card.src = "/tools/quasar/toolbar-block";
+            fallback.after(card);
+        } else sendBlock();
+    }
+
+    window.addEventListener("message", (event) => {
+        if (!open || !card || event.origin !== location.origin || event.source !== card.contentWindow) return;
+        const { type, height } = event.data || {};
+        if (type === "quasar:block-ready") {
+            connected = true;
+            sendBlock();
+        } else if (type === "quasar:block-height" && connected && Number.isFinite(height) && height > 0) {
+            card.style.height = Math.min(4096, Math.ceil(height)) + "px";
+            card.classList.add("loaded");
+            fallback.hidden = true;
+        } else if (type === "quasar:block-close") close(true);
+        else if (type === "quasar:block-open") {
+            close();
+            controller.openQuasar();
+        }
+    }, { signal });
+    signal.addEventListener("abort", removeCard);
     const motion = mountMotion(trigger, island, panel, signal);
     const form = find("form");
     const fields = form.elements;
@@ -293,7 +346,7 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         activeSave = null;
 
     function tick() {
-        if (open && snapshot.status === "ready") {
+        if (open && !fallback.hidden && snapshot.status === "ready") {
             showSchedule(island, snapshot, (Date.parse(snapshot.serverTime) || savedAt) + Date.now() - savedAt);
         }
     }
@@ -317,6 +370,8 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         if (!open) return;
         held = open = false;
         clearInterval(tickTimer);
+        // Keep the card in place through the closing animation.
+        retire = setTimeout(removeCard, 380);
         island.inert = true;
         trigger.setAttribute("aria-expanded", "false");
         motion.set(false);
@@ -327,6 +382,8 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
     function show() {
         clearTimeout(leaveTimer);
         if (open) return;
+        removeCard();
+        list.scrollTop = panel.scrollTop = 0;
         onOpen?.();
         open = true;
         trigger.setAttribute("aria-expanded", "true");
@@ -377,6 +434,7 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
                     add.focus();
                 }
             }
+            list.scrollTop = 0;
         } catch (error) {
             if (activeSave === request) message(error.message || "Couldn’t save your assignment. Try again.");
         } finally {
@@ -385,7 +443,10 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
                 setBusy(false);
                 if (open && document.activeElement === document.body) {
                     const row = rowId && Array.from(list.children).find(item => item.dataset.id === rowId);
-                    const target = rowId ? row?.querySelector(".check") || add : focused;
+                    // Checking a task moves it below pending work. Keep keyboard focus visible.
+                    const visibleRow = row && row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom
+                        ? row : list.firstElementChild;
+                    const target = rowId ? visibleRow?.querySelector(".check") || add : focused;
                     target?.focus({ preventScroll: true });
                 }
             }
@@ -397,7 +458,7 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
     }
 
     function renderList() {
-        const tasks = snapshot.tasks || [];
+        const tasks = [...(snapshot.tasks || [])].sort(byHomeworkPriority);
         const focused = document.activeElement || document.body;
         const row = focused.closest(".todo");
         const focusClass = focused.classList[0];
@@ -479,12 +540,14 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
 
     const unsubscribe = controller.subscribe((data) => {
         const ready = data.status === "ready";
+        const firstLoad = snapshot.status !== "ready";
         const same =
             !!data.accountId &&
             data.accountId === snapshot.accountId &&
             ["ready", "loading", "error"].includes(data.status);
         const redraw = !same || snapshot.tasks !== data.tasks;
         if (!same) {
+            removeCard();
             activeSave = null;
             finishEdit();
             fields.classId.replaceChildren();
@@ -495,12 +558,15 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         }
         if (!same || data.serverTime !== snapshot.serverTime) savedAt = data.receivedAt || Date.now();
         snapshot = data;
+        if (ready) updateCard();
+        else removeCard();
 
         find(".state").hidden = ready;
         find(".blocks").hidden = !ready;
         if (ready) {
             tick();
             if (redraw) renderList();
+            if (firstLoad) list.scrollTop = 0;
             if (activeSave) setBusy(true);
         } else {
             const [text, label] = states[data.status] || states.error;
@@ -580,7 +646,7 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         "blur",
         () => {
             setTimeout(() => {
-                if (!signal.aborted && document.activeElement?.tagName === "IFRAME") close();
+                if (!signal.aborted && document.activeElement?.tagName === "IFRAME" && document.activeElement !== card) close();
             }, 0);
         },
         { signal },

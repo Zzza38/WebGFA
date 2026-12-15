@@ -92,7 +92,8 @@ export function registerQuasar(app: FastifyInstance) {
     const session = req.cookies.uid;
     // Loading a WebGFA toolbar must not enroll a member in Quasar, even on a write request.
     const toolbar = pathname === QUASAR_TOOLBAR;
-    const user = pathname.startsWith(PREFIX + '/_next/') ? undefined : identity(session, !toolbar);
+    const asset = pathname.startsWith(PREFIX + '/_next/') || pathname === PREFIX + '/toolbar-block';
+    const user = asset ? undefined : identity(session, !toolbar);
     if ((toolbar && !user) || user?.id === null) {
       reply.header('Cache-Control', 'private, no-store');
       if (req.method !== 'GET') return reply.code(user ? 409 : 401).send({ error: 'Open Quasar to sign in first.' });

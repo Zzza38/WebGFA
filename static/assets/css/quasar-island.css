@@ -70,6 +70,8 @@
     & .cap .name { gap:6px; font-size:13px; font-weight:600; letter-spacing:-.03em }
     & .cap .q { width:18px; height:18px }
     & .blocks { background:#08080c; border-radius:0 0 24px 24px; padding:10px; gap:9px }
+    & .quasar-block { display:block; position:absolute; visibility:hidden; width:100%; min-width:0; height:1px; border:0; border-radius:28px; background:transparent; color-scheme:normal }
+    & .quasar-block.loaded { position:static; visibility:visible }
     & .schedule { background:linear-gradient(150deg,#423965,#242039); padding:13px; border-radius:18px; min-width:0; overflow-wrap:anywhere }
     & .hw { background:#1b1b22; border-radius:18px; padding:11px; min-width:0 }
     & .now { display:block; padding:0 0 8px; justify-content:space-between; gap:10px }
