@@ -421,6 +421,39 @@ window.addEventListener("storage", event => {
     }
 });
 updateTabAppearance();
+
+// The cloak follows the WebGFA account (Settings saves it to /api/cloak), because each site (the launcher,
+// webgfa.ziona.dev) and each browser keeps its own localStorage. The newer of the two wins.
+(async () => {
+    try {
+        const res = await fetch("/api/cloak", { credentials: "same-origin", cache: "no-store" });
+        if (!res.ok) return;
+        const { cloak, signedIn } = await res.json();
+        const localAt = Number(localStorage.getItem("webgfa-cloak-at")) || 0;
+        const localName = localStorage.getItem("nameAB");
+        const localIcon = localStorage.getItem("icoAB");
+        if (cloak && cloak.updatedAt > localAt) {
+            if (cloak.title === localName && cloak.icon === localIcon) {
+                localStorage.setItem("webgfa-cloak-at", String(cloak.updatedAt));
+                return;
+            }
+            localStorage.setItem("nameAB", cloak.title);
+            localStorage.setItem("icoAB", cloak.icon);
+            localStorage.setItem("webgfa-cloak-at", String(cloak.updatedAt));
+            updateTabAppearance();
+        } else if (!cloak && localName && localIcon && signedIn) {
+            // A cloak picked before it was saved to the account: upload it once.
+            const up = await fetch("/api/cloak", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title: localName, icon: localIcon }),
+            });
+            const saved = up.ok ? (await up.json()).cloak : null;
+            if (saved) localStorage.setItem("webgfa-cloak-at", String(saved.updatedAt));
+        }
+    } catch { /* offline: keep this browser's cloak */ }
+})();
 const confirmExit = () => "";
 window.onbeforeunload = confirmExit;
 window.addEventListener("webgfa:panic", () => {

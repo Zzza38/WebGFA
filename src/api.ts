@@ -133,6 +133,15 @@ function emailTakenBy(email: string, now = Date.now()) {
   return holder;
 }
 
+function readCloak(username: string): { title: string; icon: string; updatedAt: number } | null {
+  try {
+    const cloak = JSON.parse(metadata.get("cloak:" + username) ?? "null");
+    return cloak && typeof cloak.title === "string" && typeof cloak.icon === "string" && Number.isFinite(cloak.updatedAt) ? cloak : null;
+  } catch {
+    return null;
+  }
+}
+
 // Password resets wait on a 6-digit code emailed to the account, typed back on the account page. Like email
 // changes they only live in memory, keyed by the exact username, so a restart just means sending a new code.
 const quasarCodes = new Map<string, { email: string; code: string; expires: number; tries: number }>();
@@ -626,6 +635,17 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         markEmailVerified(account.username, pending.email);
         return reply.send({ verified: true });
       },
+      cloak: async () => {
+        if (user === "guest") return reply.code(403).send({ error: "Log in to save your cloak." });
+        const { title, icon } = (request.body ?? {}) as Record<string, unknown>;
+        if (typeof title !== "string" || !title.trim() || title.length > 200 ||
+            typeof icon !== "string" || icon.length > 300 || !/^\/[^/\\]/.test(icon)) {
+          return reply.code(400).send({ error: "Invalid cloak." });
+        }
+        const cloak = { title, icon, updatedAt: Date.now() };
+        metadata.set("cloak:" + user, JSON.stringify(cloak));
+        return reply.send({ cloak });
+      },
       "request-password-reset": async () => {
         const settings = webgfaConfig.features.login;
         if (!emailAvailable(settings)) return reply.code(503).send("Account email is unavailable.");
@@ -1096,6 +1116,10 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       },
       "get-user": async () => {
         reply.header("Cache-Control", "private, no-store").send({ user });
+      },
+      // The tab cloak (Settings > Cloaking) follows the account, so the launcher, the site and every device match.
+      cloak: async () => {
+        reply.header("Cache-Control", "private, no-store").send({ signedIn: user !== "guest", cloak: user === "guest" ? null : readCloak(user) });
       },
       announcements: async () => {
         const json = JSON.stringify({ announcements: activeAnnouncements() });

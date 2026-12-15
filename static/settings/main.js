@@ -327,6 +327,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         localStorage.setItem('nameAB', preset.nameAB);
         localStorage.setItem('icoAB', preset.icoAB);
+        // Save it to the account too, so the launcher, the site and other devices show the same cloak.
+        localStorage.setItem('webgfa-cloak-at', String(Date.now()));
+        fetch('/api/cloak', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: preset.nameAB, icon: preset.icoAB }),
+        }).then(res => res.ok ? res.json() : null)
+            .then(body => { if (body?.cloak) localStorage.setItem('webgfa-cloak-at', String(body.cloak.updatedAt)); })
+            .catch(() => {});
         cloakStatus.textContent = `Saved “${key}”.`;
         closeCloaks(true);
     }

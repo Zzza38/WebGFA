@@ -39,37 +39,6 @@ async function revealReadyTitle() {
     title.classList.add('art-ready');
 }
 
-// The grid can move under a stationary mouse as the page scrolls.
-let wheelOnPage = true;
-let pointerX;
-let pointerY;
-document.addEventListener('pointermove', event => {
-    if (event.pointerType !== 'mouse') return;
-    if (event.clientX === pointerX && event.clientY === pointerY) return;
-    pointerX = event.clientX;
-    pointerY = event.clientY;
-    wheelOnPage = !event.target.closest?.('.game-scroll');
-}, { passive: true });
-document.addEventListener('wheel', event => {
-    if (event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-    const panel = event.target.closest?.('.game-scroll');
-    pointerX = event.clientX;
-    pointerY = event.clientY;
-    if (!panel) {
-        wheelOnPage = true;
-        return;
-    }
-    const atEdge = event.deltaY < 0
-        ? panel.scrollTop <= 0
-        : panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 1;
-    if (atEdge) wheelOnPage = true;
-    if (wheelOnPage && event.cancelable) {
-        event.preventDefault();
-        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
-        window.scrollBy({ top: event.deltaY * unit, behavior: 'instant' });
-    }
-}, { capture: true, passive: false });
-
 // Keydown Function (Put any events that happen on a key press here)
 document.addEventListener('keydown', function (event) {
     if (event.ctrlKey && event.shiftKey && event.key === 'L') {
