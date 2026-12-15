@@ -1,5 +1,5 @@
-// The real Spotify (open.spotify.com), TikTok (www.tiktok.com), GeForce NOW (play.geforcenow.com) and Xbox Cloud
-// Gaming (www.xbox.com/play) websites for signed-in users, through Scramjet.
+// The real Spotify (open.spotify.com), TikTok (www.tiktok.com), Instagram (www.instagram.com), GeForce NOW
+// (play.geforcenow.com) and Xbox Cloud Gaming (www.xbox.com/play) websites for signed-in users, through Scramjet.
 // The browser does all of the work: Scramjet's service worker rewrites their pages, and libcurl.js (TLS inside the
 // page) sends the traffic as raw TCP streams over one Wisp websocket. This server only relays those encrypted
 // streams, so it sees hostnames and never request contents, cookies or anyone's Spotify or TikTok login.
@@ -15,6 +15,7 @@
 //   /scramjet/go/<url>     proxied pages, answered by the service worker; the server only sends a fallback
 //   /tools/spotify-web/, /tools/tiktok/  the pages that set this up and show Spotify or TikTok in one
 //                         full-window frame (static; both use static/assets/js/scramjet-app.js)
+//   /tools/instagram/      the same for Instagram
 //   /tools/geforce-now/    the same for GeForce NOW
 //   /tools/xbox/           the same for Xbox Cloud Gaming
 import type { FastifyInstance } from "fastify";
@@ -194,6 +195,29 @@ const PRIME_HOSTS = [
   // The sign-in page's script that encrypts the password before it's sent (Amazon's "Siege")
   "static.siege-amazon.com",
 ];
+// Instagram (www.instagram.com, /tools/instagram/), seen in real traffic logged out: the home and login page, the
+// sign-up page, a profile and a reel playing (December 2026). The signed-in hosts come from the web app's code.
+// Left out: www.facebook.com ("Log in with Facebook" and a login-status check on every page; Facebook refuses
+// proxies, and the page shows a note pointing to Instagram's own login instead, see static/tools/instagram/) and
+// scontent.xx.fbcdn.net (an ad blocker check image).
+const INSTAGRAM_DOMAINS = [
+  // www (pages, GraphQL and /api/v1/ APIs), graph (logging). From the web app's code, used signed in: edge-chat
+  // (the DM websocket, wss://edge-chat.instagram.com/chat, and its /mqtt/pull fallback), gateway (realtime),
+  // i (photo and video uploads, /rupload_igphoto/ and /rupload_igvideo/), lookaside (audio covers),
+  // accountscenter (account settings)
+  "instagram.com",
+  // static (scripts, styles, icons) and scontent-<site>.cdninstagram.com (images and video, scontent-lga3-1/-2/-3
+  // from this server)
+  "cdninstagram.com",
+];
+const INSTAGRAM_HOSTS = [
+  // From the web app's code: Meta's captcha frame, which Instagram shows when a login looks unusual. It loads
+  // reCAPTCHA from www.google.com and www.gstatic.com, already allowed for Spotify.
+  "www.fbsbx.com",
+  // Reel audio covers (from the web app's code), and DM photos and attachments (/ig_messaging_cdn/, the address
+  // Instagram's DM media links use; DMs need an account, so not seen here)
+  "lookaside.fbsbx.com",
+];
 // Hosts that only a pattern can name. Prime Video's backup video CDN is Akamai, at a<number>vod-dash-pv-ta-amazon
 // .akamaized.net (seen: a25, a56, a186, a237). akamaized.net is shared by every Akamai customer, so only that exact
 // shape is allowed. Each playback response lists it after CloudFront, and the player switches to it when a CloudFront
@@ -216,6 +240,8 @@ const DOMAINS = [
   ...DISNEY_DOMAINS,
   // Prime Video (see PRIME_DOMAINS above)
   ...PRIME_DOMAINS,
+  // Instagram (see INSTAGRAM_DOMAINS above)
+  ...INSTAGRAM_DOMAINS,
 ];
 const HOSTS = [
   // Spotify audio served from Akamai (not seen logged out; playback needs a Spotify login)
@@ -241,6 +267,8 @@ const HOSTS = [
   ...DISNEY_HOSTS,
   // Prime Video (see PRIME_HOSTS above)
   ...PRIME_HOSTS,
+  // Instagram (see INSTAGRAM_HOSTS above)
+  ...INSTAGRAM_HOSTS,
 ];
 const HOST_SET = new Set(HOSTS);
 // The video CDNs of the streaming tools. Only streams to these are counted, and limited when the owner turns that on
@@ -406,7 +434,7 @@ function dropEndedSessions() {
 const FALLBACK_PAGE = `<!doctype html><meta charset="utf-8"><title>Reload</title>
 <p style="font:16px system-ui;color:#ccc">This page didn't load. Reload the page to try again.</p>
 <script>(() => {
-  if (["spotify-frame", "tiktok-frame", "geforce-now-frame", "xbox-frame", "netflix-frame", "disney-plus-frame", "prime-video-frame"].includes(window.frameElement?.id)) return;
+  if (["spotify-frame", "tiktok-frame", "geforce-now-frame", "xbox-frame", "netflix-frame", "disney-plus-frame", "prime-video-frame", "instagram-frame"].includes(window.frameElement?.id)) return;
   const tail = location.pathname.slice(${JSON.stringify(PROXY_PREFIX.length)});
   let host = "";
   try { host = new URL(decodeURIComponent(tail)).hostname; } catch {}
@@ -418,6 +446,7 @@ const FALLBACK_PAGE = `<!doctype html><meta charset="utf-8"><title>Reload</title
   if (/(^|\\.)netflix\\.com$/.test(host)) tool = "/tools/netflix/";
   if (/(^|\\.)(disneyplus\\.com|disney\\.com)$/.test(host)) tool = "/tools/disney-plus/";
   if (/(^|\\.)(primevideo\\.com|amazon\\.com)$/.test(host)) tool = "/tools/prime-video/";
+  if (/(^|\\.)instagram\\.com$/.test(host)) tool = "/tools/instagram/";
   location.replace(tool + "?to=" + encodeURIComponent(tail));
 })();</script>`;
 

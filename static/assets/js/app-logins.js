@@ -537,7 +537,7 @@
         // Count the key's record without reading the CryptoKey. Only export sync timestamps from metadata.
         const keyPresent = Boolean(await keyStore("readonly", store => store.count(userId(username)), false).catch(() => 0));
         const lastSyncByApp = {};
-        for (const app of ["spotify-web", "tiktok", "netflix", "disney-plus", "prime-video", "geforce-now", "xbox"]) {
+        for (const app of ["spotify-web", "tiktok", "netflix", "disney-plus", "prime-video", "geforce-now", "xbox", "instagram"]) {
             const time = readJson(metaKey(username, app))?.syncedAt;
             lastSyncByApp[app] = Number.isFinite(time) ? time : null;
         }

@@ -2,6 +2,7 @@
 // Also GeForce NOW (/tools/geforce-now/).
 // Also Xbox Cloud Gaming (/tools/xbox/).
 // Also Netflix (/tools/netflix/), Disney+ (/tools/disney-plus/) and Prime Video (/tools/prime-video/).
+// Also Instagram (/tools/instagram/).
 // Registered with scope /scramjet/, so it only sees proxied pages under /scramjet/go/ and never the rest of the site.
 //
 // It also runs on the S3 launcher's origin (s3/index.html), where every path is the bucket's and the launcher's
@@ -400,6 +401,8 @@ function toolPage(tail) {
   if (/(^|\.)(disneyplus\.com|disney\.com)$/.test(host)) return "/tools/disney-plus/";
   // Prime Video: its own pages and Amazon's sign-in
   if (/(^|\.)(primevideo\.com|amazon\.com)$/.test(host)) return "/tools/prime-video/";
+  // Instagram
+  if (/(^|\.)instagram\.com$/.test(host)) return "/tools/instagram/";
   return /(^|\.)tiktok\.com$/.test(host) ? "/tools/tiktok/" : "/tools/spotify-web/";
 }
 

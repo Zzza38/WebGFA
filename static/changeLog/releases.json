@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.120",
+    "date": "2026-12-15",
+    "note": "Instagram is now in Tools. Log in with your Instagram username and password, and your login follows your WebGFA account to your other devices."
+  },
+  {
     "version": "2.0.119",
     "date": "2026-12-15",
     "note": "The Quasar popup gives class details and assignment titles more room and restores the previous homework order and dates."

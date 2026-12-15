@@ -6,7 +6,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { db, users } from "./database.js";
 
 // The app tools that sync, named after their folder under static/tools/.
-export const APP_LOGIN_APPS = new Set(["spotify-web", "tiktok", "netflix", "disney-plus", "prime-video", "geforce-now", "xbox"]);
+export const APP_LOGIN_APPS = new Set(["spotify-web", "tiktok", "netflix", "disney-plus", "prime-video", "geforce-now", "xbox", "instagram"]);
 // One app's encrypted sign-in. Cookies are small; the cap is for apps that keep a lot in localStorage.
 export const APP_LOGIN_LIMIT = 1024 * 1024;
 
