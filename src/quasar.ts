@@ -10,6 +10,7 @@ import { LAUNCHER_ORIGIN } from './launcher.js';
 // the x-webgfa-* headers below only when x-webgfa-bridge matches its WEBGFA_BRIDGE_SECRET, so the two secrets must
 // match. Quasar's side of the contract is docs/WEBGFA.md in the Quasar repo.
 const PREFIX = '/tools/quasar';
+export const QUASAR_TOOLBAR = PREFIX + '/api/toolbar';
 
 // Headers that never reach Quasar: WebGFA's cookies (the session), anything a browser could use to pose as the
 // bridge, hop-by-hop headers, and proxy headers this file sets itself.
@@ -22,19 +23,22 @@ const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'se
 interface QuasarIdentity { id: string; username: string; email: string; emailVerified: boolean }
 
 // Keep the identifier independent of editable contact information. Deleting a user retires its identifier.
-function accountId(username: string): string {
+function accountId(username: string, create: boolean): string | undefined {
   const row = db.prepare('SELECT id FROM quasar_identities WHERE username=?').get(username) as { id: string } | undefined;
   if (row) return row.id;
+  if (!create) return;
   return (db.prepare(`INSERT INTO quasar_identities(username,id) VALUES (?,?)
     ON CONFLICT(username) DO UPDATE SET username=excluded.username RETURNING id`).get(username, randomUUID()) as { id: string }).id;
 }
 
-function identity(session: string | undefined): QuasarIdentity | undefined {
+function identity(session: string | undefined, create: boolean): QuasarIdentity | { username: string; id: null } | undefined {
   if (!session || session.startsWith('GUEST-ACCOUNT-')) return undefined;
   const account = users.getBySessionId(session);
   // An account still waiting on its email code has a creation_id and isn't a member yet.
   if (!account || account.username === 'guest' || account.creation_id || !account.email) return undefined;
-  return { id: accountId(account.username), username: account.username, email: account.email.trim().toLowerCase(), emailVerified: emailVerified(account.username, account.email) };
+  const id = accountId(account.username, create);
+  if (!id) return { username: account.username, id: null };
+  return { id, username: account.username, email: account.email.trim().toLowerCase(), emailVerified: emailVerified(account.username, account.email) };
 }
 
 function forwardedHeaders(req: FastifyRequest, secret: string, user: QuasarIdentity | undefined): OutgoingHttpHeaders {
@@ -86,7 +90,14 @@ export function registerQuasar(app: FastifyInstance) {
       return reply.code(503).send('Quasar must run on loopback.');
     }
     const session = req.cookies.uid;
-    const user = pathname.startsWith(PREFIX + '/_next/') ? undefined : identity(session);
+    // Loading a WebGFA toolbar must not enroll a member in Quasar, even on a write request.
+    const toolbar = pathname === QUASAR_TOOLBAR;
+    const user = pathname.startsWith(PREFIX + '/_next/') ? undefined : identity(session, !toolbar);
+    if ((toolbar && !user) || user?.id === null) {
+      reply.header('Cache-Control', 'private, no-store');
+      if (req.method !== 'GET') return reply.code(user ? 409 : 401).send({ error: 'Open Quasar to sign in first.' });
+      return reply.send(user ? { status: 'setup', webgfaUsername: user.username } : { status: 'guest' });
+    }
     if (!user && session && pathname === PREFIX && req.method === 'GET') {
       const account = users.getBySessionId(session);
       if (account && account.username !== 'guest' && !account.creation_id && !account.email) {

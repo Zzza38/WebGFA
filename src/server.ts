@@ -42,7 +42,7 @@ import { shieldGamePage } from "./ad-shield.js";
 import { registerSelfplay } from "./selfplay.js";
 import { selfplayOptedOut } from "./selfplay-optout.js";
 import { registerRobloxWebPlay } from "./roblox.js";
-import { registerQuasar } from "./quasar.js";
+import { QUASAR_TOOLBAR, registerQuasar } from "./quasar.js";
 import { registerLauncher } from "./launcher.js";
 import { registerP2P } from "./p2p.js";
 import { registerDebugReports } from "./debug-reports.js";
@@ -130,7 +130,7 @@ const GOOGLE_FONTS_TAGS =
 const mediaAssetExt = /\.(?:woff2?|ttf|otf|eot|png|jpe?g|webp|gif|svg|ico|avif|mp3|ogg|wav|mp4|webm)$/i;
 const jsonAssetExt = /\.json$/i;
 const staticNoSessionExt = /\.(?:m?js|css|json|png|jpe?g|webp|gif|svg|ico|avif|woff2?|ttf|otf|eot|wasm|mp3|ogg|wav|mp4|webm|map|txt|data|unityweb|pck|bin|dat)$/i;
-const publicNoSessionPaths = new Set(["/api/version", "/api/artwork", "/api/announcements", "/api/game-report-reasons", ...publicLeaderboardPaths]);
+const publicNoSessionPaths = new Set(["/api/version", "/api/artwork", "/api/announcements", "/api/game-report-reasons", QUASAR_TOOLBAR, ...publicLeaderboardPaths]);
 
 const excludedTags = {};
 
@@ -802,6 +802,10 @@ function serveHtmlFile(
     const imported = /^\/games\/(?:downloaded|bundle-files|standalone|recovered-gn|recovered-lfg|vendor-gn|vendor-weblfg|emu[^/]*)\//.test(normalizedPath);
     const noSelfplay = offline || selfplayOptedOut(user);
     const isToolbar = normalizedPath === "/toolbar.html";
+    if (isToolbar && (process.env.QUASAR_BRIDGE_SECRET?.length ?? 0) >= 32) {
+      headExtras.push(`<meta name="webgfa-quasar" data-controller="${stampedAsset("/assets/js/quasar-toolbar.js")}" ` +
+        `data-island="${stampedAsset("/assets/js/quasar-island.js")}" data-css="${stampedAsset("/assets/css/quasar-island.css")}">`);
+    }
     const filteredTags = imported ? [] : extraTags.filter((tag) => {
       if (noSelfplay && tag.includes("/selfplay/bg.js")) return false;
       return !Object.entries(excludedTags).some(([pathKey, excludedTag]) => {

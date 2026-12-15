@@ -827,6 +827,12 @@ iframe {
         width: 34px;
     }
 
+    /* Leave room for the page title with Quasar, Messages and Save states on a phone. */
+    .toolbar:has(#page-quasar:not([hidden])) > button,
+    .toolbar:has(#page-quasar:not([hidden])) > div > button {
+        width: clamp(26px, 7.5vw, 34px);
+    }
+
     .search {
         margin-inline-start: 2px;
     }

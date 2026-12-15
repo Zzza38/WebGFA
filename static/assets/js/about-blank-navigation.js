@@ -29,6 +29,7 @@ nav.innerHTML = `
             <p class="search-status" role="status"></p>
         </div>
     </div>
+    <button id="page-quasar" type="button" aria-label="Open Quasar" title="Quasar" aria-expanded="false" hidden></button>
     <button id="page-fullscreen" type="button" aria-label="Full screen" title="Full screen (Esc to exit)">
         <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
     </button>
@@ -1157,3 +1158,42 @@ function startTourWhenReady() {
 }
 startTourWhenReady();
 document.documentElement.dataset.toolbarReady = "true";
+
+// Quasar is optional. Never make toolbar startup wait for its assets, API or account setup.
+async function startQuasar({ controller, island, css }) {
+    const trigger = nav.querySelector("#page-quasar");
+    const style = document.createElement("link");
+    style.rel = "stylesheet";
+    style.href = css;
+    const styled = new Promise((resolve, reject) => {
+        style.onload = resolve;
+        style.onerror = reject;
+    });
+    document.head.append(style);
+    const [{ createQuasarController }, { mountQuasarIsland }] = await Promise.all([
+        import(controller), import(island), styled,
+    ]);
+    const data = createQuasarController({
+        frame,
+        openQuasar() {
+            popup.close();
+            visit(new URL("/tools/quasar", home).href);
+        },
+    });
+    const popup = mountQuasarIsland({
+        trigger, controller: data,
+        onOpen() {
+            hideResults();
+            closeReport();
+            closeStates();
+        },
+    });
+    trigger.hidden = false;
+    window.addEventListener("pagehide", event => {
+        if (event.persisted) return;
+        data.destroy();
+        popup.destroy();
+    });
+}
+const quasar = document.querySelector('meta[name="webgfa-quasar"]');
+if (quasar) startQuasar(quasar.dataset).catch(() => logFrame("Quasar toolbar assets failed to load."));
