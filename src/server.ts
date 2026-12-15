@@ -23,7 +23,7 @@ import {
   isTestAccount,
   users,
 } from "./database.js";
-import { playerKey, recordGameView, recordGameActivity } from "./game-activity.js";
+import { playerKey, recordGameView, recordGameActivity, recordToolView, recordToolActivity } from "./game-activity.js";
 import { recordTasteSignal } from "./taste-activity.js";
 import { recordTool } from "./recommendations.js";
 import { handleRecommendations } from "./recommendation-api.js";
@@ -324,16 +324,8 @@ fastify.register(fastifyMultipart, {
 
 // Handlers
 fastify.addHook("onRequest", handleGuestSession);
-fastify.addHook("onRequest", async request => {
-  if (request.method === "GET" && request.url.split("?")[0] === "/tools/messages/" && !isPrefetch(request)) {
-    recordTool(requestPlayer(request), "Messaging");
-  }
-  if (request.method === "GET" && request.url.split("?")[0] === "/tools/quasar" && !request.headers.rsc && !isPrefetch(request)) {
-    recordTool(requestPlayer(request), "Quasar");
-  }
-});
-registerChat(fastify, path.resolve(__dirname, ".."), panicTag);
-registerQuasar(fastify);
+registerChat(fastify, path.resolve(__dirname, ".."), req => panicTag() + toolTag(req, "Messaging"));
+registerQuasar(fastify, req => toolTag(req, "Quasar"));
 registerSaves(fastify);
 registerAppLogins(fastify);
 registerP2P(fastify, () => stampedAsset("/assets/js/p2p.js"));
@@ -348,7 +340,9 @@ registerRobloxWebPlay(fastify);
 registerYouTube(fastify, path.resolve(__dirname, ".."));
 registerSpotify(fastify, path.resolve(__dirname, ".."));
 registerSpotifyWeb(fastify);
-registerWebSsh(fastify, Number(webgfaConfig.ports.webssh) || 2222);
+registerWebSsh(fastify, Number(webgfaConfig.ports.webssh) || 2222, req => {
+  if (!isPrefetch(req)) recordTool(requestPlayer(req), "Web SSH");
+});
 registerOffline(fastify, staticRoot, (name, request, reply, game) => serveHtmlFile(name, request, reply, "", undefined, false, { game }));
 
 // Post Requests
@@ -359,6 +353,16 @@ fastify.post("/login", handleLogin);
 
 // API
 fastify.post("/api/game-activity", handleGameActivity);
+fastify.post("/api/tool-activity", async (req, reply) => {
+  const { view, signal, seq } = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof view !== "string" || !/^[a-f0-9-]{36}$/i.test(view) ||
+      typeof seq !== "number" || !Number.isSafeInteger(seq) || seq <= 0 ||
+      (signal !== "start" && signal !== "tick" && signal !== "stop")) {
+    return reply.code(400).send({ error: "Invalid tool activity" });
+  }
+  recordToolActivity(requestPlayer(req), view, signal, seq);
+  return reply.code(204).send();
+});
 fastify.get("/api/recommendations", handleRecommendations);
 fastify.post("/api/recommendation-event", handleRecommendations);
 fastify.post("/api/save-data", { bodyLimit: 10 * 1024 * 1024 + 1024 }, handleApiRequest);
@@ -492,6 +496,17 @@ function requestPlayer(request: FastifyRequest) {
 
 function isPrefetch(request: FastifyRequest) {
   return [request.headers.purpose, request.headers["sec-purpose"]].some(value => String(value).includes("prefetch"));
+}
+
+function toolTag(request: FastifyRequest, name: string) {
+  if (isPrefetch(request) || request.headers.rsc) return "";
+  try {
+    const view = recordToolView(requestPlayer(request), name);
+    return view ? `<script defer src="${stampedAsset("/assets/js/tool-activity.js")}" data-tool-view="${view}"></script>` : "";
+  } catch {
+    request.log.warn("Unable to record tool activity");
+    return "";
+  }
 }
 
 async function handleGameActivity(request: FastifyRequest, reply: FastifyReply) {
@@ -758,7 +773,7 @@ function serveHtmlFile(
     if (!offline && !isPrefetch(request) && (normalizedPath.startsWith("/tools/") || normalizedPath === "/admin/index.html")) {
       const tool = Object.entries(games.tools).find(([name, route]) =>
         name !== "Messaging" && route.startsWith("/") && !route.includes("#") && normalizePath(route) === normalizedPath);
-      if (tool) recordTool(player, tool[0]);
+      if (tool) headExtras.push(toolTag(request, tool[0]));
     }
 
     const imported = /^\/games\/(?:downloaded|bundle-files|standalone|recovered-gn|recovered-lfg|vendor-gn|vendor-weblfg|emu[^/]*)\//.test(normalizedPath);

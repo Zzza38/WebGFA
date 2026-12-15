@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { db, gamePopularity, isTestPlayer, metadata } from "./database.js";
+import { countToolSpan } from "./player-analytics.js";
+import { recordTool } from "./recommendations.js";
 
 const playCooldownMs = 60 * 60 * 1000;
 const maxHeartbeatGapMs = 30_000;
@@ -74,6 +76,17 @@ export const recordGameView = db.transaction((player: string, game: string, url:
   return view;
 }).immediate;
 
+// A tool can own the foreground clock but can never add game plays or leaderboard time.
+const toolPrefix = "tool:";
+export const recordToolView = db.transaction((player: string, name: string, now = Date.now()) => {
+  if (isTestPlayer(player)) return;
+  recordTool(player, name, now);
+  const view = randomUUID();
+  pruneViews.run(now - viewRetentionMs);
+  insertView.run(view, player, toolPrefix + name, now);
+  return view;
+}).immediate;
+
 const getClock = db.prepare("SELECT game_name, view_id, last_seen_at FROM active_game_play WHERE player_key = ?");
 const hasGame = db.prepare("SELECT 1 FROM user_game_activity WHERE player_key = ? AND game_name = ?");
 const setClock = db.prepare(`
@@ -90,7 +103,7 @@ const addPlaytime = db.prepare(`
 
 export type ActivitySignal = "start" | "tick" | "stop";
 
-function recordSignal(player: string, game: string, view: string, signal: ActivitySignal, now: number) {
+function recordSignal(player: string, game: string, view: string, signal: ActivitySignal, now: number, tool?: string) {
   const clock = getClock.get(player) as { game_name: string; view_id: string; last_seen_at: number } | undefined;
   const ownsClock = clock?.game_name === game && clock.view_id === view;
   const elapsed = clock ? now - clock.last_seen_at : 0;
@@ -98,14 +111,16 @@ function recordSignal(player: string, game: string, view: string, signal: Activi
 
   if (elapsed < 0) return;
   if ((signal === "start" || signal === "tick" && (!clock || expired)) && !ownsClock) {
-    if (hasGame.get(player, game)) setClock.run(player, game, view, now);
+    if (tool || hasGame.get(player, game)) setClock.run(player, game, view, now);
     return;
   }
   if (!ownsClock) return;
   // A live heartbeat can arrive late when the browser throttles timers.
   // Credit at most one capped interval and leave stale starts/stops uncredited.
   if (elapsed > 0 && (!expired || signal === "tick")) {
-    addPlaytime.run(Math.min(elapsed, maxHeartbeatGapMs), player, game);
+    const duration = Math.min(elapsed, maxHeartbeatGapMs);
+    if (tool) countToolSpan(player, tool, now, duration);
+    else addPlaytime.run(duration, player, game);
   }
   if (signal === "stop") clearClock.run(player);
   else setClock.run(player, game, view, now);
@@ -130,4 +145,15 @@ export const recordGameActivity = db.transaction((
   }
   recordSignal(player, game, view, signal, now);
   return player;
+}).immediate;
+
+export const recordToolActivity = db.transaction((
+  player: string, view: string, signal: ActivitySignal, sequence: number, now = Date.now(),
+) => {
+  const registered = getView.get(view) as { player_key: string; game_name: string; sequence: number } | undefined;
+  if (!registered?.game_name.startsWith(toolPrefix) || sequence <= registered.sequence) return;
+  // Never transfer a running page's time to a new login.
+  if (player !== registered.player_key || isTestPlayer(player)) return;
+  updateView.run(sequence, now, view);
+  recordSignal(player, registered.game_name, view, signal, now, registered.game_name.slice(toolPrefix.length));
 }).immediate;

@@ -459,6 +459,8 @@ async function loadDashboard() {
             { key: "plays", label: "Plays", align: "right", render: r => fmt.n(r.plays) },
             { key: "ms", label: "Playtime", align: "right", render: r => fmt.dur(r.ms) },
             { key: "games", label: "Games", align: "right", render: r => fmt.n(r.games) },
+            { key: "opens", label: "Tool opens", align: "right", render: r => fmt.n(r.opens) },
+            { key: "toolMs", label: "Tool time", align: "right", render: r => fmt.dur(r.toolMs) },
             { key: "last", label: "Last active", align: "right", render: r => fmt.ago(r.last) },
         ],
         sort: "ms",
@@ -503,6 +505,28 @@ async function loadDashboard() {
 const kindFilter = h("select", { class: "in-select", "aria-label": "Player type" },
     h("option", { value: "" }, "Everyone"), h("option", { value: "account" }, "Accounts"), h("option", { value: "guest" }, "Guests"));
 function kindSelect() { return kindFilter; }
+
+function toolNote(since) {
+    return h("p", { class: "in-note" }, "Active time counts while a WebGFA tool has focus, starting " +
+        fmt.dateTime(since) + ". External links, Cloaker and Web SSH count opens only.");
+}
+
+function toolTable(rows, range) {
+    return dataTable({
+        columns: [
+            { key: "name", label: "Tool", firstDir: "asc" },
+            ...(range ? [
+                { key: "users", label: "Users · " + range, align: "right", render: r => fmt.n(r.users) },
+                { key: "windowOpens", label: "Opens · " + range, align: "right", render: r => fmt.n(r.windowOpens) },
+            ] : []),
+            { key: "ms", label: range ? "Active time · " + range : "Active time", align: "right", render: r => fmt.dur(r.ms) },
+            { key: "opens", label: "Total opens", align: "right", render: r => fmt.n(r.opens) },
+            { key: "last", label: "Last opened", align: "right", render: r => fmt.dateTime(r.last) },
+        ],
+        source: rows, sort: range ? "ms" : "last", searchText: row => row.name,
+        placeholder: "Search tools…", empty: "No tools found.",
+    }).el;
+}
 
 // ---------- game stats ----------
 
@@ -564,6 +588,9 @@ async function loadGames() {
                 { format: fmt.dur, empty: "Needs at least 3 sessions per game." }))),
         h("h3", { class: "in-section" }, "All games"),
         table.el,
+        h("h3", { class: "in-section" }, "Tools"),
+        toolTable(data.tools, range),
+        toolNote(data.toolHoursSince),
         historyNote(data.since, data.sessionsSince));
 }
 
@@ -674,6 +701,9 @@ function renderPlayer(d, map) {
         tasteSection(d),
         h("h3", { class: "in-section" }, "Favorite games"),
         favTable.el,
+        h("h3", { class: "in-section" }, "Tools opened"),
+        toolTable(d.tools),
+        toolNote(d.toolHoursSince),
         h("h3", { class: "in-section" }, "What they played, and when"),
         sessions,
         historyNote(d.since, d.sessionsSince));
@@ -726,8 +756,7 @@ function tasteSection(d) {
                 : h("p", { class: "in-empty" }, "No quick exits."), h("span", { class: "in-hint" }, "these get pushed down")),
             card("Picks they click", h("div", {},
                 laneTotal ? barList(taste.lanes.filter(l => l.weight > 0.01).sort((a, b) => b.weight - a.weight).map(l => ({ label: h("span", {}, laneNames[l.lane] ?? l.lane), value: l.weight / laneTotal })),
-                    { format: fmt.pct }) : h("p", { class: "in-empty" }, "Hasn't clicked a recommendation yet."),
-                taste.tools.length ? h("p", { class: "in-note" }, "Tools opened: " + taste.tools.map(tool => `${tool.name} (${tool.opens}×)`).join(", ")) : null),
+                    { format: fmt.pct }) : h("p", { class: "in-empty" }, "Hasn't clicked a recommendation yet.")),
                 h("span", { class: "in-hint" }, "recent clicks weigh more")),
             card("Their feed right now", taste.feed.length ? h("ul", { class: "in-list" }, taste.feed.map(f => h("li", {}, gameButton(f.name), h("div", { class: "in-bars-note" }, f.reason))))
                 : h("p", { class: "in-empty" }, "No discoveries to show."))),

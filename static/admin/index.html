@@ -27,7 +27,7 @@
         <nav class="tab-nav">
             <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
             <button class="tab-btn" data-tab="users">Users</button>
-            <button class="tab-btn" data-tab="stats">Game Stats</button>
+            <button class="tab-btn" data-tab="stats">Game &amp; Tool Stats</button>
             <button class="tab-btn" data-tab="analytics">Player counts</button>
             <button class="tab-btn" data-tab="selfplay">Self-play</button>
             <button class="tab-btn" data-tab="reports">Reports <span id="reports-count" class="tab-count" hidden></span></button>
@@ -178,6 +178,9 @@
 <div class="analytics-gamehead"><h3>Games played</h3><span id="analytics-games"></span></div>
 <p id="analytics-empty" class="in-empty" hidden>No games played during this interval.</p>
 <div id="analytics-table" class="stats-table-container" hidden><table><thead><tr><th>Game</th><th>Players</th><th>Plays</th><th>Playtime</th></tr></thead><tbody id="analytics-rows"></tbody></table></div>
+<div class="analytics-gamehead"><h3>Tools opened</h3></div>
+<p id="analytics-tools-empty" class="in-empty" hidden>No tool activity during this interval.</p>
+<div id="analytics-tools" class="stats-table-container" hidden><table><thead><tr><th>Tool</th><th>Users</th><th>Opens</th><th>Active time</th></tr></thead><tbody id="analytics-tool-rows"></tbody></table></div>
 <p id="analytics-since" class="in-note"></p>
 </section>
             <!-- Self-play Tab: Rookery chess self-play run by visitors -->
@@ -217,7 +220,7 @@
             <!-- Stats Tab -->
             <section id="stats-tab" class="tab-panel" aria-labelledby="stats-heading">
                 <div class="panel-header">
-                    <h2 id="stats-heading">Game stats</h2>
+                    <h2 id="stats-heading">Game and tool stats</h2>
                     <div class="in-filters"><div id="games-range"></div><button type="button" id="games-refresh" class="small-btn">Refresh</button></div>
                 </div>
                 <div id="games-body"><p class="in-empty">Loading…</p></div>

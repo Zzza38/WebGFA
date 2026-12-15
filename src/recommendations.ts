@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { db, isTestPlayer, metadata } from "./database.js";
+import { countToolOpen, mergeToolHours } from "./player-analytics.js";
 
 const day = 86_400_000;
 type Lane = "favorite" | "linked" | "popular" | "wildcard" | "return";
@@ -86,15 +87,17 @@ export const recordChoice = db.transaction((player: string, name: string, group:
     db.prepare("DELETE FROM rec_impressions WHERE player=? AND name=?").run(player, name);
 });
 
-export function recordTool(player: string, name: string) {
+export const recordTool = db.transaction((player: string, name: string, now = Date.now()) => {
     if (isTestPlayer(player)) return;
-    db.prepare(`INSERT INTO rec_tools VALUES (?,?,1,?)
+    const result = db.prepare(`INSERT INTO rec_tools VALUES (?,?,1,?)
         ON CONFLICT(player,name) DO UPDATE SET opens=opens+1,last_at=excluded.last_at
-        WHERE excluded.last_at-last_at >= 60000`).run(player, name, Date.now());
-}
+        WHERE excluded.last_at-last_at >= 60000`).run(player, name, now);
+    if (result.changes) countToolOpen(player, name, now);
+});
 
 export const mergePreferences = db.transaction((guest: string, account: string) => {
     if (guest === account) return;
+    mergeToolHours(guest, account);
     db.prepare(`INSERT INTO rec_tools SELECT ?,name,opens,last_at FROM rec_tools WHERE player=?
         ON CONFLICT(player,name) DO UPDATE SET opens=opens+excluded.opens,last_at=max(last_at,excluded.last_at)`).run(account, guest);
     db.prepare(`INSERT INTO rec_feedback SELECT ?,action,subject,at FROM rec_feedback WHERE player=?

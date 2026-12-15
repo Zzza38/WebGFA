@@ -32,6 +32,16 @@ function select(bucket) {
     el("table").hidden = !bucket.games.length;
     el("empty").hidden = Boolean(bucket.games.length);
     rows.replaceChildren();
+    el("tools").hidden = !bucket.tools.length;
+    el("tools-empty").hidden = Boolean(bucket.tools.length);
+    el("tools-empty").textContent = bucket.end <= report.toolHoursSince
+        ? "Tool tracking had not started yet." : "No tool activity during this interval.";
+    const toolRows = el("tool-rows");
+    toolRows.replaceChildren();
+    for (const tool of bucket.tools) {
+        const row = toolRows.insertRow();
+        for (const value of [tool.name, tool.users, tool.opens, duration(tool.ms)]) row.insertCell().textContent = value;
+    }
     for (const game of bucket.games) {
         const row = rows.insertRow();
         const cell = row.insertCell();
@@ -63,7 +73,7 @@ async function load() {
     rows.replaceChildren();
     el("games").textContent = "";
     el("total").textContent = "—";
-    el("table").hidden = el("empty").hidden = true;
+    el("table").hidden = el("empty").hidden = el("tools").hidden = el("tools-empty").hidden = true;
     el("period").textContent = "Loading player counts…";
     el("prev").disabled = el("next").disabled = true;
     try {
@@ -101,7 +111,7 @@ async function load() {
         }
         const latest = data.buckets.at(-1);
         el("period").textContent = latest ? (data.buckets.length === 1 ? title(latest.start) : title(data.buckets[0].start) + " – " + title(latest.start)) + " " + zoneLabel : "No intervals recorded.";
-        el("since").textContent = "Interval tracking began " + new Date(data.since).toLocaleString() + " " + zoneLabel + ". Plays count once per player and game per hour.";
+        el("since").textContent = "Interval tracking began " + new Date(data.since).toLocaleString() + " " + zoneLabel + ". Plays count once per player and game per hour. Tool opens count once per user and tool per minute.";
         el("prev").disabled = !data.hasEarlier;
         if (latest) select(data.buckets.find(b => b.start === previous) ?? latest);
     } catch {

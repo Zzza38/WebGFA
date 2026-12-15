@@ -10,7 +10,7 @@ import catalog from "./catalog.js";
 import { db, hasRole, isTestAccount, users } from "./database.js";
 import { buildFeed, describeTaste } from "./recommendations.js";
 import { allowedTools } from "./recommendation-api.js";
-import { localMidnight, validTimeZone, zoneOffset } from "./player-analytics.js";
+import { localMidnight, toolHoursSince, validTimeZone, zoneOffset } from "./player-analytics.js";
 import "./taste-activity.js";
 
 const hour = 3_600_000;
@@ -187,7 +187,7 @@ function withUrl<T extends { name: string }>(row: T) {
 
 // ---------- Players table ----------
 
-const playerSorts: Record<string, string> = { plays: "plays", ms: "ms", games: "games", last: "last", name: "player" };
+const playerSorts: Record<string, string> = { toolMs: "toolMs", opens: "opens", plays: "plays", ms: "ms", games: "games", last: "last", name: "player" };
 
 export function players(q: Query) {
   const days = readDays(q, true);
@@ -199,20 +199,29 @@ export function players(q: Query) {
   const search = String(q.q ?? "").slice(0, 80).trim().toLowerCase();
   const like = "%" + search.replace(/[\\%_]/g, c => "\\" + c) + "%";
   const filters = "WHERE p LIKE @kind AND lower(p) LIKE @like ESCAPE '\\'";
-  let source: string;
+  let source: string, tools: string;
   const params: Record<string, unknown> = { kind, like, limit: pageSize, offset: page * pageSize };
   if (days === "all") {
     source = `SELECT player_key AS p, sum(plays) AS plays, sum(playtime_ms) AS ms, count(*) AS games, max(last_counted_at) AS last
       FROM counted_game_activity GROUP BY player_key`;
+    tools = `SELECT player AS p, sum(opens) AS opens, max(last_at) AS last FROM rec_tools
+      WHERE player NOT IN (SELECT player_key FROM test_players) GROUP BY player`;
   } else {
     const ranges = localDays(days, zone);
     Object.assign(params, { start: ranges[0][0], end: ranges.at(-1)![1] });
     source = `SELECT player AS p, sum(plays) AS plays, sum(ms) AS ms, count(DISTINCT game) AS games, max(bucket) AS last
       FROM counted_hours WHERE bucket >= @start AND bucket < @end GROUP BY player`;
+    tools = `SELECT player AS p, sum(opens) AS opens, max(bucket) AS last FROM counted_tool_hours
+      WHERE bucket >= @start AND bucket < @end GROUP BY player`;
   }
-  const rows = db.prepare(`SELECT p AS player, plays, ms, games, last, count(*) OVER () AS total
-    FROM (${source}) ${filters} ORDER BY ${sort} ${dir}, player LIMIT @limit OFFSET @offset`).all(params) as
-    { player: string; plays: number; ms: number; games: number; last: number; total: number }[];
+  const rows = db.prepare(`WITH gameTotals AS (${source}), toolTotals AS (${tools}),
+    toolTime AS (SELECT player AS p, sum(ms) AS toolMs FROM counted_tool_hours
+      ${days === "all" ? "" : "WHERE bucket >= @start AND bucket < @end"} GROUP BY player)
+    SELECT p AS player, coalesce(plays,0) AS plays, coalesce(ms,0) AS ms, coalesce(games,0) AS games,
+      coalesce(opens,0) AS opens, coalesce(toolMs,0) AS toolMs,
+      max(coalesce(gameTotals.last,0),coalesce(toolTotals.last,0)) AS last, count(*) OVER () AS total
+    FROM gameTotals FULL JOIN toolTotals USING(p) LEFT JOIN toolTime USING(p) ${filters} ORDER BY ${sort} ${dir}, player LIMIT @limit OFFSET @offset`).all(params) as
+    { player: string; plays: number; ms: number; games: number; opens: number; toolMs: number; last: number; total: number }[];
   return { days, page, pageSize, total: rows[0]?.total ?? 0, rows: describePlayers(rows.map(({ total, ...r }) => r)) };
 }
 
@@ -264,7 +273,16 @@ export function games(q: Query) {
     e.trendPlays[r.i] = r.plays;
     e.trendMs[r.i] = r.ms;
   }
-  return { days, zone, since: from, sessionsSince: sessionsSince(), slots: slotsFor(ranges, from), games: [...map.values()] };
+  const tools = db.prepare(`WITH history AS (
+      SELECT name, sum(opens) AS opens, max(last_at) AS last FROM rec_tools
+      WHERE player NOT IN (SELECT player_key FROM test_players) GROUP BY name
+    ), recent AS (
+      SELECT name, sum(ms) AS ms, sum(opens) AS windowOpens, count(DISTINCT player) AS users
+      FROM counted_tool_hours WHERE bucket >= ? AND bucket < ? GROUP BY name
+    )
+    SELECT name, opens, last, coalesce(windowOpens,0) AS windowOpens, coalesce(ms,0) AS ms, coalesce(users,0) AS users
+    FROM history LEFT JOIN recent USING(name)`).all(start, end);
+  return { days, zone, since: from, sessionsSince: sessionsSince(), slots: slotsFor(ranges, from), games: [...map.values()], tools, toolHoursSince };
 }
 
 // ---------- Game detail ----------
@@ -334,7 +352,11 @@ export function player(q: Query) {
   const firstHour = firstRow.hour;
   const exactTimes = [span.first, firstRow.exact].filter((t): t is number => t !== null);
   const firstSeen = exactTimes.length ? Math.min(...exactTimes) : firstHour;
-  if (!user && !gameRows.length && !span.views && firstHour === null && label.kind === "guest") return null;
+  const tools = db.prepare(`SELECT name, opens, last_at AS last,
+      (SELECT sum(ms) FROM counted_tool_hours h WHERE h.player = t.player AND h.name = t.name) AS ms
+    FROM rec_tools t WHERE player = ? AND player NOT IN (SELECT player_key FROM test_players)
+    ORDER BY last DESC`).all(key) as { name: string; opens: number; last: number; ms: Num }[];
+  if (!user && !tools.length && !gameRows.length && !span.views && firstHour === null && label.kind === "guest") return null;
   const ranges = localDays(90, zone);
   const daily = new Map(byDay<{ plays: number; ms: number; games: number }>(ranges,
     "sum(a.plays) AS plays, sum(a.ms) AS ms, count(DISTINCT a.game) AS games", "a.player = @key", { key }).map(r => [r.i, r]));
@@ -354,12 +376,13 @@ export function player(q: Query) {
       plays: gameRows.reduce((a, r) => a + r.plays, 0), ms: gameRows.reduce((a, r) => a + r.ms, 0), games: gameRows.length,
       views: span.views, sessions: span.played, activeMs: span.active,
       firstSeen,
-      lastSeen: Math.max(span.last ?? 0, ...gameRows.map(r => r.last)) || null,
+      lastSeen: Math.max(span.last ?? 0, ...gameRows.map(r => r.last), ...tools.map(r => r.last)) || null,
     },
+    tools, toolHoursSince,
     games: gameRows.map(r => ({ ...withUrl(r), sessions: sessionStats.get(r.name)?.n ?? 0, activeMs: sessionStats.get(r.name)?.active ?? 0 })),
     series,
     heatmap: heatmap(zone, "player = ?", key),
-    taste: taste(key, isAdmin),
+    taste: { ...taste(key, isAdmin), tools },
   };
 }
 
@@ -372,8 +395,6 @@ function taste(key: string, isAdmin: boolean) {
   const clicks = db.prepare(`SELECT name, lane, grp AS "group", from_search AS fromSearch, at FROM rec_clicks
     WHERE player = ? AND player NOT IN (SELECT player_key FROM test_players) ORDER BY at DESC LIMIT 40`).all(key) as { name: string; lane: string; group: string; fromSearch: number; at: number }[];
   const clickSince = (db.prepare("SELECT min(at) AS t FROM rec_clicks").get() as { t: Num }).t;
-  const tools = db.prepare(`SELECT name, opens, last_at AS last FROM rec_tools
-    WHERE player = ? AND player NOT IN (SELECT player_key FROM test_players) ORDER BY opens DESC`).all(key);
   let feed: { name: string; reason: string; lane: string; source?: string }[] = [];
   try {
     const built = buildFeed(key, catalog.games, allowedTools(isAdmin), String(Math.floor(Date.now() / hour)));
@@ -382,7 +403,7 @@ function taste(key: string, isAdmin: boolean) {
   return {
     ...profile,
     impressions: impressions.map(i => ({ ...i, playedAfter: playedAfter.has(i.name) })),
-    clicks, clickSince, tools, feed,
+    clicks, clickSince, feed,
   };
 }
 

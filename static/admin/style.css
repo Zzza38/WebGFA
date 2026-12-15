@@ -612,12 +612,12 @@ a:is(.primary-btn, .secondary-btn, .cancel-btn, .danger-btn, .small-btn) {
 .analytics-tick { padding-top: 6px; white-space: nowrap; font: 10px var(--font-mono); }
 .analytics-gamehead { margin: 26px 0 12px; flex-wrap: wrap; }
 .analytics-gamehead h3 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
-#analytics-table :is(td,th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+:is(#analytics-table,#analytics-tools) :is(td,th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 #analytics-rows img { width: 40px; height: 40px; object-fit: cover; border-radius: 7px; vertical-align: middle; margin-right: 10px; }
 #analytics-since { margin: 14px 0 0; }
 @media(max-width: 560px) {
     #analytics-tab { padding: 14px; }
-    #analytics-table :is(td,th) { padding: 8px 5px; font-size: 12px; }
+    :is(#analytics-table,#analytics-tools) :is(td,th) { padding: 8px 5px; font-size: 12px; }
     #analytics-rows img { width: 28px; height: 28px; margin-right: 4px; }
     .analytics-dates { max-width: 56%; }
 }

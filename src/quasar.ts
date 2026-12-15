@@ -3,10 +3,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHmac, randomUUID } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { db, users, emailVerified } from './database.js';
+import { injectHead } from './chat.js';
 import { LAUNCHER_ORIGIN } from './launcher.js';
 
 // Quasar (the owner's school schedule app) runs as a WebGFA tool. A separate Quasar process, built with the base
-// path /tools/quasar, serves every page and API under that path; this file proxies to it unchanged. Quasar trusts
+// path /tools/quasar, serves every page and API under that path; only the main document gets a WebGFA activity script. Quasar trusts
 // the x-webgfa-* headers below only when x-webgfa-bridge matches its WEBGFA_BRIDGE_SECRET, so the two secrets must
 // match. Quasar's side of the contract is docs/WEBGFA.md in the Quasar repo.
 const PREFIX = '/tools/quasar';
@@ -71,7 +72,7 @@ function forwardedHeaders(req: FastifyRequest, secret: string, user: QuasarIdent
   return headers;
 }
 
-export function registerQuasar(app: FastifyInstance) {
+export function registerQuasar(app: FastifyInstance, pageTags?: (request: FastifyRequest) => string) {
   const secret = process.env.QUASAR_BRIDGE_SECRET;
   if (!secret || secret.length < 32) return;
   db.exec(`CREATE TABLE IF NOT EXISTS quasar_identities (
@@ -106,11 +107,19 @@ export function registerQuasar(app: FastifyInstance) {
       }
     }
     const headers = forwardedHeaders(req, secret, user);
+    const page = pageTags && req.method === 'GET' && pathname === PREFIX && !req.headers.rsc;
+    if (page) {
+      headers['accept-encoding'] = 'identity';
+      delete headers['if-none-match'];
+      delete headers['if-modified-since'];
+    }
     reply.hijack();
     const upstream = httpRequest({
       hostname: target.hostname, port: target.port || 80, method: req.method, path: req.url, headers,
     }, res => {
+      const inject = page && res.statusCode === 200 && res.headers['content-type']?.startsWith('text/html') && !res.headers['content-encoding'];
       for (const [name, value] of Object.entries(res.headers)) {
+        if (inject && ['content-length', 'etag'].includes(name)) continue;
         if (value !== undefined && !HOP_BY_HOP.has(name)) reply.raw.setHeader(name, value);
       }
       if (!pathname.startsWith(PREFIX + '/_next/static/')) reply.raw.setHeader('cache-control', 'private, no-store');
@@ -118,6 +127,10 @@ export function registerQuasar(app: FastifyInstance) {
       // Server-sent events (Quasar's chat stream) have to arrive as they are written.
       reply.raw.flushHeaders();
       res.on('error', () => reply.raw.destroy());
+      if (inject) {
+        res.setEncoding('utf8').pipe(injectHead(pageTags(req))).pipe(reply.raw);
+        return;
+      }
       // Chat streams can outlive a WebGFA logout. Recheck the session before each event or heartbeat.
       if (user && session && res.headers['content-type']?.startsWith('text/event-stream')) {
         const guard = new Transform({

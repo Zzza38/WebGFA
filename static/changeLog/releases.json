@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.126",
+    "date": "2026-12-15",
+    "note": "Admin now shows tool opens and time spent in tools separately from game plays and playtime."
+  },
+  {
     "version": "2.0.125",
     "date": "2026-12-15",
     "notes": [

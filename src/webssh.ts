@@ -31,7 +31,7 @@ function isAdmin(session: string | undefined) {
   return Boolean(users.getBySessionId(session)?.permissions?.split(',').some(role => role.trim() === 'admin'));
 }
 
-export function registerWebSsh(app: FastifyInstance, port: number) {
+export function registerWebSsh(app: FastifyInstance, port: number, onOpen: (req: FastifyRequest) => void) {
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
     if (!prefix.test(req.url)) return;
     if (!isAdmin(req.cookies.uid)) {
@@ -52,6 +52,9 @@ export function registerWebSsh(app: FastifyInstance, port: number) {
 
     reply.hijack();
     const upstream = httpRequest({ hostname: '127.0.0.1', port, method: req.method, path: req.url, headers }, res => {
+      if (req.method === 'GET' && /^\/ssh\/?$/.test(req.url.split('?')[0]) && res.statusCode === 200) {
+        try { onOpen(req); } catch { req.log.warn('Unable to record tool activity'); }
+      }
       reply.raw.writeHead(res.statusCode ?? 502, res.headers);
       res.on('error', () => reply.raw.destroy());
       res.pipe(reply.raw);

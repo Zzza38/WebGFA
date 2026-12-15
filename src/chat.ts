@@ -7,7 +7,7 @@ import { Transform } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { LAUNCHER_ORIGIN } from './launcher.js';
 
-function injectHead(markup: string) {
+export function injectHead(markup: string) {
   let pending = '';
   let looking = true;
   return new Transform({
@@ -27,7 +27,7 @@ function injectHead(markup: string) {
   });
 }
 
-export function registerChat(app: FastifyInstance, root: string, panicTag: () => string) {
+export function registerChat(app: FastifyInstance, root: string, pageTags: (request: FastifyRequest) => string) {
   const dir = path.join(root, '.webgfa-chat');
   const secret = randomBytes(32).toString('hex');
   let child: ChildProcess | undefined;
@@ -113,9 +113,10 @@ export function registerChat(app: FastifyInstance, root: string, panicTag: () =>
         if (inject && ['content-length', 'etag'].includes(name)) continue;
         if (value !== undefined && !['connection', 'keep-alive', 'transfer-encoding', 'set-cookie'].includes(name)) reply.raw.setHeader(name, value);
       }
+      if (inject) reply.raw.setHeader("cache-control", "private, no-store");
       reply.raw.writeHead(res.statusCode ?? 502);
       res.on('error', () => reply.raw.destroy());
-      if (inject) res.setEncoding('utf8').pipe(injectHead(panicTag())).pipe(reply.raw);
+      if (inject) res.setEncoding('utf8').pipe(injectHead(pageTags(req))).pipe(reply.raw);
       else res.pipe(reply.raw);
     });
     upstream.on('error', () => {

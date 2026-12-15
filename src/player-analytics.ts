@@ -7,6 +7,14 @@ const units = { hour: { size: hour, count: 24 }, day: { size: day, count: 14 }, 
 type Unit = keyof typeof units;
 
 db.exec(`
+  CREATE TABLE IF NOT EXISTS tool_hours (
+    bucket INTEGER NOT NULL, player TEXT NOT NULL, name TEXT NOT NULL,
+    opens INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(bucket, player, name)
+  );
+  CREATE INDEX IF NOT EXISTS tool_hours_player ON tool_hours(player, name);
+  CREATE TEMP VIEW IF NOT EXISTS counted_tool_hours AS
+    SELECT * FROM main.tool_hours WHERE player NOT IN (SELECT player_key FROM test_players);
   CREATE TABLE IF NOT EXISTS analytics_hours (
     bucket INTEGER NOT NULL, player TEXT NOT NULL, game TEXT NOT NULL,
     plays INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0, counted_at INTEGER,
@@ -17,12 +25,36 @@ db.exec(`
     SELECT * FROM main.analytics_hours WHERE player NOT IN (SELECT player_key FROM test_players);
 `);
 db.prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES('analytics_since',?)").run(String(Date.now()));
+db.prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES('tool_hours_since',?)").run(String(Date.now()));
+export const toolHoursSince = Number(db.prepare("SELECT value FROM metadata WHERE key='tool_hours_since'").pluck().get());
 const since = Number((db.prepare("SELECT value FROM metadata WHERE key='analytics_since'").get() as {value:string}).value);
 const add = db.prepare(`INSERT INTO analytics_hours VALUES(?,?,?,?,?,?)
   ON CONFLICT(bucket,player,game) DO UPDATE SET plays=plays+excluded.plays, ms=ms+excluded.ms,
   counted_at=coalesce(excluded.counted_at,counted_at)`);
 const lastPlay = db.prepare("SELECT max(counted_at) AS t FROM analytics_hours WHERE player=? AND game=? AND counted_at IS NOT NULL");
 function hourOf(t: number) { return Math.floor(t / hour) * hour; }
+
+const addTool = db.prepare(`INSERT INTO tool_hours VALUES(?,?,?,?,?)
+  ON CONFLICT(bucket,player,name) DO UPDATE SET opens=opens+excluded.opens, ms=ms+excluded.ms`);
+
+export function countToolOpen(player: string, name: string, now: number) {
+  addTool.run(hourOf(now), player, name, 1, 0);
+}
+
+export function countToolSpan(player: string, name: string, end: number, duration: number) {
+  for (let start = end - duration; start < end;) {
+    const bucket = hourOf(start);
+    const next = Math.min(end, bucket + hour);
+    addTool.run(bucket, player, name, 0, next - start);
+    start = next;
+  }
+}
+
+export function mergeToolHours(guest: string, account: string) {
+  db.prepare(`INSERT INTO tool_hours SELECT bucket,?,name,opens,ms FROM tool_hours WHERE player=?
+    ON CONFLICT(bucket,player,name) DO UPDATE SET opens=opens+excluded.opens, ms=ms+excluded.ms`).run(account, guest);
+  db.prepare("DELETE FROM tool_hours WHERE player=?").run(guest);
+}
 
 // Called inside the taste transaction only after verified input, or for a verified active span.
 export function countStart(player: string, game: string, at: number) {
@@ -102,11 +134,14 @@ export function intervalReport(unit: Unit, now = Date.now(), before?: number, zo
   const players = db.prepare("SELECT count(DISTINCT player) AS n FROM counted_hours WHERE bucket>=? AND bucket<?");
   const games = db.prepare(`SELECT game AS name,count(DISTINCT player) AS players,sum(plays) AS plays,sum(ms) AS playtimeMs
     FROM counted_hours WHERE bucket>=? AND bucket<? GROUP BY game ORDER BY players DESC,playtimeMs DESC,game`);
+  const tools = db.prepare(`SELECT name,count(DISTINCT player) AS users,sum(opens) AS opens,sum(ms) AS ms
+    FROM counted_tool_hours WHERE bucket>=? AND bucket<? GROUP BY name ORDER BY users DESC,ms DESC,name`);
   const links = catalog.games;
   const buckets = ranges.map(([start, stop]) => {
     const rows = games.all(start,stop) as {name:string;players:number;plays:number;playtimeMs:number}[];
     return {start,end:stop,players:(players.get(start,stop) as {n:number}).n,
+      tools: tools.all(start, stop),
       games:rows.map(row=>({...row,url:links[row.name] ?? null}))};
   });
-  return {unit,since,zone,buckets,hasEarlier:(ranges[0]?.[0] ?? first) > first};
+  return {unit,since,toolHoursSince,zone,buckets,hasEarlier:(ranges[0]?.[0] ?? first) > first};
 }
