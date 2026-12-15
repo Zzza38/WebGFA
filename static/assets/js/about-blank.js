@@ -28,7 +28,8 @@ function openAboutBlank() {
 
     const favicon = doc.createElement("link");
     favicon.rel = "icon";
-    favicon.href = localStorage.getItem("icoAB") ?? new URL("/favicon.ico", location.href).href;
+    // The launcher's tab says "Education": no WebGFA controller icon there unless someone picked an icon.
+    favicon.href = localStorage.getItem("icoAB") ?? (launcher ? "data:," : new URL("/favicon.ico", location.href).href);
 
     doc.head.append(viewport, favicon);
     // Start loading before the opener leaves, even when the new tab is in the background.

@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.121",
+    "date": "2026-12-15",
+    "note": "The launcher's Education tab no longer shows the WebGFA controller icon unless you picked a tab icon in Settings."
+  },
+  {
     "version": "2.0.120",
     "date": "2026-12-15",
     "note": "Instagram is now in Tools. Log in with your Instagram username and password, and your login follows your WebGFA account to your other devices."

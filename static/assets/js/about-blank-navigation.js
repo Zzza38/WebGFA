@@ -389,9 +389,11 @@ let tabUpdate = 0;
 function updateTabAppearance() {
     const name = localStorage.getItem("nameAB");
     const icon = localStorage.getItem("icoAB") ?? "/favicon.ico";
-    const defaultTitle = location.hostname.includes(".s3.") ? "Education" : "WеbGFА";
+    const onLauncher = location.hostname.includes(".s3.");
+    const defaultTitle = onLauncher ? "Education" : "WеbGFА";
     const title = filterSafe(!name || name === "WеbGFА" || (name === "The Site" && icon === "/favicon.ico") ? defaultTitle : name);
-    const iconUrl = new URL(icon, home).href;
+    // The launcher's tab says "Education", so it must not show WebGFA's controller icon unless someone picked an icon.
+    const iconUrl = onLauncher && icon === "/favicon.ico" ? "data:," : new URL(icon, home).href;
     document.title = title;
     const favicon = document.querySelector('link[rel="icon"]');
     const framed = window !== window.top;
