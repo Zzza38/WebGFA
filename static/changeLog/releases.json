@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.123",
+    "date": "2026-12-15",
+    "notes": [
+      "WebGFA checks that you stayed signed in and tells you what to do if your browser blocks cookies or the connection drops.",
+      "Saved offline pages no longer make you look signed out, and Netflix sign-in help now explains which account to use."
+    ]
+  },
+  {
     "version": "2.0.122",
     "date": "2026-12-15",
     "note": "Scrolling with your mouse over the games list scrolls the list right away, with no need to move the mouse first. Your tab cloak also follows your WebGFA account. Pick one in Settings once and the launcher, the site and your other devices all use it."

@@ -29,7 +29,7 @@ import { recordTool } from "./recommendations.js";
 import { handleRecommendations } from "./recommendation-api.js";
 
 // API
-import { handleApiRequest, toolsPayload } from "./api.js";
+import { handleApiRequest, handleLogin, toolsPayload } from "./api.js";
 import { getArtworkBundle } from "./artwork.js";
 import { registerWebhook, releaseInfo } from "./release.js";
 import { registerChat } from "./chat.js";
@@ -48,12 +48,11 @@ import { registerP2P } from "./p2p.js";
 import { registerDebugReports } from "./debug-reports.js";
 import { registerGameAssets } from "./game-assets.js";
 import { isOfflineAsset, registerOffline } from "./offline.js";
-import { SESSION_COOKIE } from "./session-cookie.js";
+import { generateUID, SESSION_COOKIE } from "./session-cookie.js";
 import { registerYouTube } from "./youtube.js";
 import { registerSpotify } from "./spotify.js";
 import { registerSpotifyWeb } from "./spotify-web.js";
 import { isBoardPage, leaderboardGameTag, publicLeaderboardPaths, registerLeaderboards } from "./leaderboards/routes.js";
-import { mergeGuestProgress } from "./leaderboards/index.js";
 
 // Dotenv
 import { config } from "dotenv";
@@ -461,36 +460,14 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
   }
 }
 
-async function handleLogin(request: FastifyRequest, reply: FastifyReply) {
-  const { username: typed, password } = request.body as LoginRequest;
-
-  // Usernames ignore capitalization at login ("sammy" logs into "Sammy"). Everything after uses the stored spelling.
-  const dbUser = typeof typed === "string" && typed.length <= 50 ? users.findByName(typed) : undefined;
-  if (!dbUser) return reply.code(403).send("User doesn't exist");
-  const username = dbUser.username;
-  if (dbUser.creation_id?.startsWith("signup:")) return reply.code(403).send("Finish verifying your email first.");
-  if (dbUser.password === password) {
-    // Set login cookies
-    const uid =
-      username === "guest" ? "GUEST-ACCOUNT-" + generateUID() : generateUID();
-    users.setSessionId(username, uid);
-    // Whatever this browser earned as a guest (leaderboard stats, plays, playtime) moves to the account.
-    const previous = String(request.cookies.uid ?? "");
-    if (username !== "guest" && previous.startsWith("GUEST-ACCOUNT-")) mergeGuestProgress(previous, username);
-    // Only set cookie after DB write succeeds
-    reply.cookie("uid", uid, SESSION_COOKIE);
-    reply.header("X-WebGFA-Username", username);
-    return reply.code(200).send("Login successful");
-  }
-
-  return reply.code(401).send("Invalid credentials");
-}
-
 async function handleGuestSession(
   request: FastifyRequest,
   reply: FastifyReply,
 ) {
   const pathname = request.url.split("?")[0];
+  // Checking a session must never issue a guest cookie. A delayed check could otherwise
+  // replace a successful login. The login handler sets its own cookie on success.
+  if (pathname === "/api/get-user" || (pathname === "/login" && request.method === "POST")) return;
   if ((request.method === "GET" || request.method === "HEAD") &&
       (isOfflineAsset(request.url) || ["/offline-page.html", "/api/content-hashes", "/api/content-hashes/game"].includes(pathname))) return;
   if (publicNoSessionPaths.has(pathname) || (!pathname.startsWith("/api/") && staticNoSessionExt.test(pathname))) {
@@ -592,16 +569,6 @@ async function startServer() {
   }
 }
 
-function generateUID() {
-  const hex1 = crypto.randomBytes(2).toString("hex"); // 4 chars
-  const hex2 = crypto.randomBytes(2).toString("hex"); // 4 chars
-  const hex3 = crypto.randomBytes(1).toString("hex"); // 2 chars
-  const hex4 = crypto.randomBytes(2).toString("hex"); // 4 chars
-  const hex5 = crypto.randomBytes(3).toString("hex"); // 6 chars
-
-  return `${hex1}-${hex2}-${hex3}-${hex4}-${hex5}`.toUpperCase();
-}
-
 // Mutex lock for CSV writes to prevent race conditions
 let csvWriteLock: Promise<void> = Promise.resolve();
 
@@ -644,11 +611,6 @@ function normalizeLaunchUrl(url: string): string {
 }
 
 // Request body interfaces for API validation
-interface LoginRequest {
-  username: string;
-  password: string;
-}
-
 interface SendMessageRequest {
   content: string;
 }
@@ -830,7 +792,7 @@ function serveHtmlFile(
       const artVersion = getArtworkBundle(staticDir).version;
       headExtras.push(`<meta name="webgfa-artwork" content="/api/artwork?v=${artVersion}">`);
     }
-    headExtras.push(`<meta name="webgfa-user" content="${escapeAttr(user ?? "guest")}">`);
+    if (!offline) headExtras.push(`<meta name="webgfa-user" content="${escapeAttr(user ?? "guest")}">`);
 
     // Start capturing diagnostics before the page's own scripts. Some games ship without a head tag.
     const head = /<head\b[^>]*>/i;

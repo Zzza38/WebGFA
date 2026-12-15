@@ -1,24 +1,12 @@
-function getCookie(cname) {
-    let name = cname + "=";
-    let decodedCookie = decodeURIComponent(document.cookie);
-    let ca = decodedCookie.split(';');
-    for (let i = 0; i < ca.length; i++) {
-        let c = ca[i];
-        while (c.charAt(0) == ' ') {
-            c = c.substring(1);
-        }
-        if (c.indexOf(name) == 0) {
-            return c.substring(name.length, c.length);
-        }
-    }
-    return "";
-}
-
 const form = document.getElementById('loginForm');
 const alertText = document.getElementById('alertText');
 
 form.addEventListener('submit', function (event) {
     event.preventDefault();
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    alertText.textContent = '';
     const username = form.username.value;
     const password = form.password.value;
     // The key that encrypts synced app sign-ins (Spotify, TikTok, ...) comes from the password, which only this page
@@ -28,7 +16,7 @@ form.addEventListener('submit', function (event) {
         .catch(() => null);
 
     fetch('/login', {
-        method: 'POST',
+        method: 'POST', cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(15000),
         headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
         },
@@ -38,6 +26,8 @@ form.addEventListener('submit', function (event) {
             if (response.ok) {
                 // Login ignores capitalization, so the key has to use the account's real spelling.
                 const account = response.headers.get('X-WebGFA-Username') || username;
+                const problem = await window.WebGFA.confirmSignIn(account);
+                if (problem) return problem;
                 const keyFor = account === username ? appKey : import('/assets/js/app-logins.js')
                     .then(() => self.WebGFAAppLogins.deriveKey(account, password))
                     .catch(() => null);
@@ -46,7 +36,7 @@ form.addEventListener('submit', function (event) {
                 const next = new URLSearchParams(window.location.search).get('next');
                 window.location.href = next === '/tools/messages/' ? next : '/';
             } else {
-                return response.text();
+                return response.status >= 500 ? 'The site is unavailable. Try again in a moment.' : response.text();
             }
         })
         .then(errorMsg => {
@@ -54,6 +44,7 @@ form.addEventListener('submit', function (event) {
         })
         .catch(error => {
             console.error('Error:', error);
-            alertText.textContent = 'Connection error';
-        });
+            alertText.textContent = "Couldn't reach the site. Check your connection and try again.";
+        })
+        .finally(() => { submit.disabled = false; });
 });

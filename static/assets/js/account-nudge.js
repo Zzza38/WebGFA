@@ -240,6 +240,13 @@ function buildDialog(emailReady) {
         busy(codeForm, async () => {
             const result = await post("/api/verify-signup", { username: details.username, code: codeInput.value });
             if (result.ok) {
+                const problem = await window.WebGFA?.confirmSignIn?.(details.username);
+                if (problem) {
+                    steps.done.querySelector("h2").textContent = "Account created";
+                    steps.done.querySelector('[role="status"]').textContent = problem;
+                    show("done");
+                    return;
+                }
                 show("done");
                 // Keep the key for syncing app sign-ins (static/assets/js/app-logins.js) while the password is here.
                 const keeping = import("/assets/js/app-logins.js")

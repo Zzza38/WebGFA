@@ -1,4 +1,4 @@
-import { SESSION_COOKIE } from "./session-cookie.js";
+import { generateUID, SESSION_COOKIE } from "./session-cookie.js";
 import { intervalReport, validTimeZone } from "./player-analytics.js";
 import { selfplayReport } from "./selfplay-stats.js";
 import { selfplayOptedOut, selfplayOptOuts, setSelfplayOptOut } from "./selfplay-optout.js";
@@ -168,6 +168,37 @@ interface ResetPasswordRequest {
   password: string;
 }
 
+interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+export async function handleLogin(request: FastifyRequest, reply: FastifyReply) {
+  reply.header("Cache-Control", "private, no-store");
+  const { username: typed, password } = request.body as LoginRequest;
+
+  // Usernames ignore capitalization at login ("sammy" logs into "Sammy"). Everything after uses the stored spelling.
+  const dbUser = typeof typed === "string" && typed.length <= 50 ? users.findByName(typed) : undefined;
+  if (!dbUser) return reply.code(403).send("User doesn't exist");
+  const username = dbUser.username;
+  if (dbUser.creation_id?.startsWith("signup:")) return reply.code(403).send("Finish verifying your email first.");
+  if (dbUser.password === password) {
+    // Set login cookies
+    const uid =
+      username === "guest" ? "GUEST-ACCOUNT-" + generateUID() : generateUID();
+    users.setSessionId(username, uid);
+    // Whatever this browser earned as a guest (leaderboard stats, plays, playtime) moves to the account.
+    const previous = String(request.cookies.uid ?? "");
+    if (username !== "guest" && previous.startsWith("GUEST-ACCOUNT-")) mergeGuestProgress(previous, username);
+    // Only set cookie after DB write succeeds
+    reply.cookie("uid", uid, SESSION_COOKIE);
+    reply.header("X-WebGFA-Username", username);
+    return reply.code(200).send("Login successful");
+  }
+
+  return reply.code(401).send("Invalid credentials");
+}
+
 export async function handleApiRequest(request: FastifyRequest, reply: FastifyReply) {
   try {
     // Extract 'service' from the URL
@@ -188,6 +219,9 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       dbUser?.username ||
       (sessionId.includes("GUEST-ACCOUNT") ? "guest" : null);
 
+    if (service === "get-user" && request.method === "GET") {
+      return reply.header("Cache-Control", "private, no-store").send({ user: sessionUser ?? "guest" });
+    }
     const isPublicCatalogRequest = request.method === "GET" &&
       ["getGames", "getTools", "getPopGames", "artwork", "announcements", "game-report-reasons"].includes(service);
     if (!sessionUser && !isPublicCatalogRequest) {
@@ -1113,9 +1147,6 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           }
           throw error;
         }
-      },
-      "get-user": async () => {
-        reply.header("Cache-Control", "private, no-store").send({ user });
       },
       // The tab cloak (Settings > Cloaking) follows the account, so the launcher, the site and every device match.
       cloak: async () => {

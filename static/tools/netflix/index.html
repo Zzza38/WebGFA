@@ -47,14 +47,12 @@
   <main class="wg-shell wg-page">
     <div class="wg-heading wg-rise">
       <h1 class="wg-title">Netflix</h1>
-      <p>The real Netflix website, with your own Netflix account. It loads through WebGFA, so it works where
-        netflix.com is blocked. WebGFA never sees your Netflix password: the connection to Netflix is encrypted inside
-        your browser.</p>
+      <p>Use your WebGFA account to open this tool. Netflix requires its own account and membership.</p>
     </div>
 
     <section class="wg-panel nf-gate wg-rise" id="gate" hidden>
-      <h2>Log in to watch</h2>
-      <p>Netflix is only for people with a WebGFA account.</p>
+      <h2>Log in to WebGFA</h2>
+      <p>After you log in here, Netflix may ask you to sign in separately.</p>
       <a class="wg-btn" href="/login/">Log in</a>
     </section>
 
@@ -64,16 +62,14 @@
         <button class="wg-btn" id="open" type="button">Open Netflix</button>
         <button class="wg-btn wg-btn--ghost" id="new-tab" type="button" hidden>Open in a new tab</button>
       </div>
-      <p class="nf-muted">Sign in with your Netflix account. If Netflix says "Something went wrong" after your
-        password, sign in with a code Netflix emails or texts you instead. You need your own Netflix plan.</p>
-      <p class="nf-muted">Netflix may ask you to confirm your device, because it sees WebGFA's connection rather than
-        your home's. Every video goes through WebGFA, so if it's slow, pick a lower quality in the player.</p>
+      <p class="nf-muted">Use your Netflix password or, if offered, a sign-in code sent to your email or verified phone.
+        Netflix may also ask you to confirm this device.</p>
     </section>
 
     <aside class="tl-note" id="password-note" role="alert" hidden>
-      <p><strong>Netflix didn't take the password here.</strong> Netflix's robot check often turns down passwords sent
-        through WebGFA. Sign in with a code instead: type only your email or phone number, leave the password empty,
-        select Continue, and choose to get a sign-in code.</p>
+      <p><strong>Netflix couldn't sign you in.</strong> Your WebGFA login is separate.
+        Check your Netflix account details or use a sign-in code if Netflix offers one.
+        <a href="https://help.netflix.com/en/node/470" target="_blank" rel="noopener noreferrer">Netflix sign-in help</a></p>
       <div class="tl-note__actions">
         <button class="wg-btn" id="password-note-back" type="button">Back to sign-in</button>
         <button class="wg-btn wg-btn--ghost" id="password-note-dismiss" type="button">Dismiss</button>

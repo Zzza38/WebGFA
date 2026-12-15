@@ -10,21 +10,23 @@
     }
     if (frame?.id === "webgfa-page") root.classList.add("in-frame");
 
-    // Signed-in people don't need the nav Login link. The server embeds the current user in a meta tag
-    // on private HTML responses; fall back to localStorage for pages without it (e.g. wrappers).
-    const initialUserMeta = document.querySelector('meta[name="webgfa-user"]')?.content;
-    if (typeof initialUserMeta === "string" && initialUserMeta.length > 0) {
-        const signedIn = initialUserMeta !== "guest";
+    // An offline public page has no account identity. Older cached catalogs say
+    // "guest" for everyone. The local hint only affects the nav, never authorization.
+    const publicCopy = document.querySelector('meta[name="webgfa-catalog"][data-public]');
+    const initialUserMeta = publicCopy ? null : document.querySelector('meta[name="webgfa-user"]')?.content;
+    const previousSignIn = read("webgfa-signed-in") === "1";
+    const checkGuest = initialUserMeta === "guest" && previousSignIn;
+
+    function showAccount(user) {
+        const signedIn = user !== "guest";
         root.classList.toggle("is-signed-in", signedIn);
         try {
             if (signedIn) localStorage.setItem("webgfa-signed-in", "1");
             else localStorage.removeItem("webgfa-signed-in");
-        } catch { /* Without storage the class above is enough for this page. */ }
-    } else {
-        try {
-            if (localStorage.getItem("webgfa-signed-in") === "1") root.classList.add("is-signed-in");
-        } catch { /* Without storage the link hides a moment later, once get-user answers. */ }
+        } catch { /* Keep the current page usable without localStorage. */ }
     }
+    if (initialUserMeta && !checkGuest) showAccount(initialUserMeta);
+    else if (previousSignIn) root.classList.add("is-signed-in");
     const hideLogin = document.createElement("style");
     hideLogin.textContent = '.is-signed-in .wg-nav a[href="/login/"],.is-signed-in .wg-nav a[href="login/"],.is-signed-in .wg-nav a[href="/login"]{display:none}';
     (document.head || root).append(hideLogin);
@@ -170,21 +172,50 @@
     } catch {
         // Storage can be disabled while the rest of the page still works.
     }
-    let userPromise = typeof initialUserMeta === "string" && initialUserMeta.length > 0
-        ? Promise.resolve(initialUserMeta)
-        : null;
+    let userPromise = initialUserMeta && !checkGuest ? Promise.resolve(initialUserMeta) : null;
     function getUser(refresh = false) {
-        if (refresh || !userPromise) {
-            userPromise = fetch("/api/get-user", { cache: "no-store", credentials: "same-origin" })
-                .then(response => response.ok ? response.json() : null)
-                .then(data => typeof data?.user === "string" ? data.user : null)
-                .catch(() => null);
-        }
-        return userPromise;
+        if (!refresh && userPromise) return userPromise;
+        const check = fetch("/api/get-user", {
+            cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(6000),
+        }).then(response => response.ok ? response.json() : null)
+            .then(data => typeof data?.user === "string" && data.user ? data.user : null)
+            .catch(() => null)
+            .then(user => {
+                if (userPromise === check) {
+                    if (user) showAccount(user);
+                    else userPromise = null; // A temporary failure isn't a logout. Allow another check.
+                }
+                return user;
+            });
+        userPromise = check;
+        return check;
     }
+
+    // A successful POST is insufficient if the browser didn't keep the session.
+    // Retry a failed read only. Never repeat a password submission or signup.
+    async function confirmSignIn(expected) {
+        let user = await getUser(true);
+        if (!user) {
+            await new Promise(resolve => setTimeout(resolve, 400));
+            user = await getUser(true);
+        }
+        if (!user) return "We couldn't confirm your login. Check your connection and reload this page.";
+        if (user === "guest") return "Your browser didn't keep you signed in. Allow cookies and site data for this site, then log in again. If your school manages those settings, ask your administrator.";
+        if (user.toLowerCase() !== expected.toLowerCase()) return "A different account is signed in. Check your other tabs and try again.";
+        return "";
+    }
+
+    // A history restore can bring back the old guest popup or another account's nav.
+    // Refresh only ordinary site pages, never interrupt a running game.
+    if (publicCopy || checkGuest) window.addEventListener("online", () => getUser(true));
+    window.addEventListener("pageshow", async event => {
+        if (!event.persisted || !initialUserMeta || !document.querySelector(".wg-nav")) return;
+        const current = await getUser(true);
+        if (current && current !== initialUserMeta) location.reload();
+    });
 
     window.WebGFA = Object.assign(window.WebGFA ?? {}, {
         applyCustomization, filterSafe, filterDisplayText, displayWords: { site: "WеbGFА", game: "Gаmе", games: "Gаmеs" },
-        formatPlaytime, getUser, inFrame: root.classList.contains("in-frame")
+        formatPlaytime, getUser, confirmSignIn, inFrame: root.classList.contains("in-frame")
     });
 })();
