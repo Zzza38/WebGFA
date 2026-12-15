@@ -109,6 +109,21 @@
           if (page.origin === location.origin && page.pathname !== "/toolbar.html") destination = page.href;
         } catch { /* Invalid links open the home page. */ }
       }
+      const log = window.__webgfaFrameLog;
+      const started = performance.now();
+      const pageName = destination === "/" ? "Home page" : "Requested page";
+      log.push(pageName + ": navigation started.");
+      const waiting = setTimeout(() => {
+        const doc = frame.contentDocument;
+        const stage = !doc ? "inaccessible" : doc.URL === "about:blank" ? "no document committed" : doc.readyState;
+        log.push(pageName + ": still waiting after 5 seconds (" + stage + ").");
+      }, 5000);
+      frame.addEventListener("load", () => {
+        clearTimeout(waiting);
+        const nav = frame.contentDocument?.defaultView?.performance.getEntriesByType("navigation")[0];
+        log.push(pageName + ": loaded after " + Math.round(performance.now() - started) +
+          " ms, HTTP " + (nav?.responseStatus || "unknown") + ".");
+      }, { once: true });
       frame.src = destination;
       document.body.append(frame);
     })();

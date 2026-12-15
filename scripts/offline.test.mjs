@@ -8,7 +8,7 @@ const source = readFileSync(new URL('../static/assets/sw/offline.js', import.met
 const origin = 'https://example.test';
 
 // Exercise both worker entry points with a single public page and an empty offline index.
-function worker(network, launcher = false) {
+function worker(network, launcher = false, signals = AbortSignal) {
   const handlers = {};
   const self = { location: { origin }, addEventListener(type, callback) { handlers[type] = callback; } };
   function request(result) {
@@ -21,13 +21,13 @@ function worker(network, launcher = false) {
   const caches = { open: async () => ({
     async match(url) { if (url === origin + '/') return new Response('saved library'); },
   }) };
-  runInNewContext(source, { self, URL, Headers, Response, indexedDB, caches, fetch: network });
+  runInNewContext(source, { self, URL, Headers, Response, indexedDB, caches, fetch: network, setTimeout, clearTimeout, AbortSignal: signals });
   const proxy = launcher && self.webgfaOffline.launcher('https://upstream.test', network);
   if (!proxy) self.webgfaOffline.install();
   return async (path, mode = 'navigate') => {
     let response, jobs;
     const event = {
-      request: { url: origin + path, method: 'GET', headers: new Headers(), mode },
+      request: { url: origin + path, method: 'GET', headers: new Headers(), mode, signal: new AbortController().signal },
       respondWith(value) { response = value; },
       waitUntil(value) { jobs = value; },
     };
@@ -98,5 +98,26 @@ test('other HTTP errors, APIs and private routes never substitute a cached libra
     assert.equal(await load('/api/getTools'), undefined);
     assert.equal(await load('/admin/'), undefined);
     assert.equal(await load('/', 'cors'), undefined);
+  }
+});
+
+test('stalled startup navigations time out into the cached library or a specific retry message', async () => {
+  const signals = {
+    any: AbortSignal.any.bind(AbortSignal),
+    timeout(ms) {
+      assert.equal(ms, 10000);
+      return AbortSignal.abort(new DOMException('Timed out', 'TimeoutError'));
+    },
+  };
+  for (const launcher of [false, true]) {
+    const load = worker((request, opts, deadline) => {
+      const signal = launcher ? deadline : opts.signal;
+      signal.throwIfAborted();
+      throw Error('missing navigation deadline');
+    }, launcher, signals);
+    assert.equal(await (await load('/')).text(), 'saved library');
+    const message = await (await load('/toolbar.html')).text();
+    assert.match(message, /toolbar did not finish loading within 10 seconds/);
+    assert.match(message, /Try again/);
   }
 });

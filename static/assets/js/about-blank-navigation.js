@@ -155,8 +155,10 @@ function catalogEntries(items, category) {
     return Object.entries(items).flatMap(([name, link]) => {
         const url = new URL(link, home);
         if (!["http:", "https:"].includes(url.protocol) || url.pathname === "/404.html") return [];
-        const label = name.replaceAll("**", "").trim();
-        return [{ name, label, term: label.toLowerCase(), category, url }];
+        const cloudGame = category === "Game" && url.origin === "https://www.xbox.com" && url.pathname.startsWith("/en-US/play/games/");
+        const label = name.replaceAll("**", "").trim() +
+            (cloudGame ? " · Xbox account, game purchase and controller required" : "");
+        return [{ name, label, term: label.toLowerCase(), category, url, cloudGame }];
     });
 }
 
@@ -260,6 +262,10 @@ async function openResult(entry) {
     const events = [];
     if (entry.group) events.push(record({ type: "choice", name: entry.name, group: entry.group, lane: entry.lane, fromSearch: true }));
     if (entry.category === "App" && entry.url.origin !== home.origin) events.push(record({ type: "tool", name: entry.name }));
+    if (entry.cloudGame) {
+        window.open(entry.url.href, "_blank", "noopener,noreferrer");
+        return;
+    }
     await Promise.all(events);
     visit(entry.url.href);
 }

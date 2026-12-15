@@ -16,9 +16,9 @@
   let offline;
   try {
     importScripts(UPSTREAM + "/assets/sw/offline.js");
-    offline = self.webgfaOffline.launcher(UPSTREAM, (request, asset) => {
+    offline = self.webgfaOffline.launcher(UPSTREAM, (request, asset, deadline) => {
       const url = new URL(request.url);
-      if (url.origin === self.location.origin) return proxy(request, url, asset);
+      if (url.origin === self.location.origin) return proxy(request, url, asset, deadline);
       if (!asset) return fetch(request);
       return fetch(new Request(request, { mode: "cors", credentials: "omit" }));
     });
@@ -124,7 +124,7 @@
       !/\/api\/|\.html?$/i.test(url.pathname);
   }
 
-  async function proxy(request, url = new URL(request.url), asset = false) {
+  async function proxy(request, url = new URL(request.url), asset = false, deadline) {
     const target = UPSTREAM + url.pathname + url.search;
     const headers = new Headers();
     for (const [key, value] of request.headers) {
@@ -141,13 +141,14 @@
       mode: "cors",
       redirect: "follow",
       cache: request.cache === "only-if-cached" ? "default" : request.cache,
-      signal: request.signal,
+      signal: deadline ? AbortSignal.any([request.signal, deadline]) : request.signal,
     };
 
     let response;
     try {
       response = await fetch(target, { ...init, credentials: request.credentials === "omit" ? "omit" : "include" });
     } catch (error) {
+      if (deadline?.aborted) throw deadline.reason;
       if (!canRetryWithoutCookies(request, url)) return failure(request, error);
       try {
         response = await fetch(target, { ...init, credentials: "omit" });

@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.125",
+    "date": "2026-12-15",
+    "notes": [
+      "If the home page or toolbar stalls for 10 seconds, WebGFA tries a saved copy or shows a retry button.",
+      "FNAF: Security Breach opens on Xbox Cloud Gaming in a new tab. You need an Xbox account, a controller and a purchased copy on Xbox."
+    ]
+  },
+  {
     "version": "2.0.124",
     "date": "2026-12-15",
     "note": "The Quasar toolbar no longer flashes the old purple schedule while your class card loads."

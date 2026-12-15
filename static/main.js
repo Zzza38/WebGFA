@@ -216,8 +216,14 @@ function isPlayable(link) {
     return Boolean(link) && link !== '/404.html';
 }
 
+const cloudRequirements = "Xbox account, game purchase and controller required. Cloud access varies by region.";
 function setGameLink(anchor, link) {
     anchor.href = link;
+    if (anchor.origin === "https://www.xbox.com" && anchor.pathname.startsWith("/en-US/play/games/")) {
+        anchor.target = "_blank";
+        anchor.rel = "noopener noreferrer";
+        anchor.title = cloudRequirements;
+    }
 }
 
 function showStats(game) {
@@ -355,13 +361,13 @@ function renderGames(games, sortBy = "alphabetical") {
             const meta = document.createElement('span');
             meta.className = 'tile-meta';
             tile.querySelector('.tile-caption').append(meta);
-            attachStats(tile);
+            if (!game.link.startsWith("https://www.xbox.com/")) attachStats(tile);
             gameTiles.set(key, tile);
         }
         tile._game = game;
         setGameLink(tile, game.link);
         const meta = tile.querySelector('.tile-meta');
-        meta.textContent = playsText(game, period);
+        meta.textContent = tile.target === "_blank" ? tile.title : playsText(game, period);
         meta.classList.toggle('is-hot', sortBy !== "alphabetical" && (Number(game[period]) || 0) > 0);
         applyArtwork(tile, tile.querySelector('.tile-cover'));
         return tile;
@@ -427,7 +433,7 @@ document.addEventListener("mousemove", (event) => {
 
 // Run all the necessary functions to initialize
 const feed = createHomeFeed({
-    searchInput, createCatalogTile, applyArtwork, plainName, filterGames, playsText, attachStats,
+    searchInput, createCatalogTile, setGameLink, applyArtwork, plainName, filterGames, playsText, attachStats,
     getGames: () => allGames, getTools: () => allTools,
 });
 searchInput.addEventListener('input', filterGames);

@@ -582,12 +582,38 @@
     return work;
   }
 
-  function offlinePage(status) {
-    const reason = status ? `The server returned HTTP ${status}.` : "The network request failed.";
+  // The toolbar and catalog are small HTML documents. Wait for their body too:
+  // receiving headers alone can still leave the inner frame blank indefinitely.
+  async function startupPage(request, network) {
+    const signal = AbortSignal.timeout(10_000);
+    try {
+      const response = await network(request, false, signal);
+      if (!response.ok || !response.body || response.redirected) return response;
+      const body = await response.arrayBuffer();
+      return decoded(response, body, body.byteLength);
+    } catch (error) {
+      // Body streams may report AbortError even when it was our deadline.
+      throw signal.aborted ? signal.reason : error;
+    }
+  }
+
+  async function savedPage(key) {
+    let timer;
+    try {
+      return await Promise.race([
+        caches.open(CACHE).then(cache => cache.match(key.href)),
+        new Promise(resolve => { timer = setTimeout(resolve, 1500); }),
+      ]);
+    } catch { return undefined; }
+    finally { clearTimeout(timer); }
+  }
+
+  function offlinePage(status, timeoutPage) {
+    const reason = timeoutPage ? `The ${timeoutPage} did not finish loading within 10 seconds.` : status ? `The server returned HTTP ${status}.` : "The network request failed.";
     return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <title>Can't reach the site</title>
       <body style="font:1rem/1.5 system-ui;background:#0b0d11;color:#e6e6e6;padding:2rem">
-      <h1>Can't reach the site</h1><p>${reason} This page hasn't been saved on this device.</p>
+      <h1>Can't reach the site</h1><p>${reason} No saved copy was available.</p>
       <button onclick="location.reload()" style="font:inherit;background:#26344b;color:inherit;border:1px solid #53627d;border-radius:.55rem;padding:.55rem 1rem;cursor:pointer">Try again</button>
       <p><a href="/" style="color:#b5c7ff">Back to the game library</a></p>
       <script>
@@ -619,14 +645,15 @@
       const referrer = request.referrer && request.referrer !== "about:client" ? toUrl(request.referrer) : null;
       const sourceGame = group || (playable(name) ? await gameForClient(event.clientId) ||
         (referrer?.origin === origin && gameGroup(referrer)) : "");
-      const canSavePage = name === "/" || name === "/index.html" || name === "/toolbar.html" || (playable(name) && htmlPath(name));
+      const shellPage = name === "/" || name === "/index.html" || name === "/toolbar.html";
+      const canSavePage = shellPage || (playable(name) && htmlPath(name));
       if (event.resultingClientId && sourceGame) {
         clientsByGame.set(event.resultingClientId, sourceGame);
         if (clientsByGame.size > 300) clientsByGame.delete(clientsByGame.keys().next().value);
       }
-      let failure;
+      let failure, timeoutPage;
       try {
-        const response = await network(request);
+        const response = shellPage ? await startupPage(request, network) : await network(request);
         const { status } = response;
         const unavailable = (status >= 502 && status <= 504) || (status >= 520 && status <= 529);
         if (response.type !== "error" && !response.headers.has("x-webgfa-upstream-unreachable") && !unavailable) {
@@ -638,10 +665,11 @@
           return response;
         }
         failure = response;
-      } catch { /* An offline navigation still gets a public copy if one was saved. */ }
-      const state = canSavePage && await openIndex().catch(() => null);
+      } catch (error) {
+        if (shellPage && error?.name === "TimeoutError") timeoutPage = name === "/toolbar.html" ? "toolbar" : "home page";
+      }
       const key = pageUrl(url);
-      const cached = state && await state.cache.match(key.href).catch(() => undefined);
+      const cached = canSavePage && await savedPage(key);
       if (cached) {
         defer(visit(sourceGame));
         if (key.pathname.endsWith("/") && !url.pathname.endsWith("/") && !/\.html?$/i.test(name)) {
@@ -651,7 +679,7 @@
       }
       // The launcher already provides the browser's fetch error and a retry button.
       if (failure?.headers.has("x-webgfa-upstream-unreachable")) return failure;
-      return offlinePage(failure?.status);
+      return offlinePage(failure?.status, timeoutPage);
     }
     const owner = shellAsset(name) ? "" : (await gameForClient(event.clientId)) || group;
     if (!owner && !shellAsset(name)) return network(request);
@@ -672,8 +700,8 @@
       (isBundle(name) ? !/\.html?$/i.test(name) : !htmlPath(name)));
   }
 
-  function direct(request, asset = false) {
-    if (!asset) return fetch(request);
+  function direct(request, asset = false, deadline) {
+    if (!asset) return deadline ? fetch(request, { signal: AbortSignal.any([request.signal, deadline]) }) : fetch(request);
     // A bundle can redirect to R2. CORS lets us store the bytes under the site's URL.
     const credentials = request.credentials === "omit" ? "omit" : "same-origin";
     const cache = request.cache === "only-if-cached" ? "default" : request.cache;

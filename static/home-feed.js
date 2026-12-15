@@ -18,7 +18,7 @@ function post(event) {
     });
 }
 
-export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, plainName, filterGames, playsText, attachStats, getGames, getTools }) {
+export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, applyArtwork, plainName, filterGames, playsText, attachStats, getGames, getTools }) {
     const profile = document.querySelector('meta[name="webgfa-player"]')?.content;
     const offline = Boolean(document.querySelector('meta[name="webgfa-catalog"][data-public]'));
     const key = 'webgfa-feed-v2-' + profile;
@@ -144,14 +144,14 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
         wrapper.className = 'feed-card';
         wrapper.dataset.name = item.name;
         const link = createCatalogTile(item);
-        link.href = item.url;
+        setGameLink(link, item.url);
         link.addEventListener('click', () => choice(item, group));
         const caption = link.querySelector('.tile-caption');
         const reason = document.createElement('span');
         reason.className = 'feed-reason';
-        reason.textContent = plainName(item.reason || '');
+        reason.textContent = link.target === '_blank' ? link.title : plainName(item.reason || '');
         caption.append(reason);
-        if (item.kind === 'Game') {
+        if (item.kind === 'Game' && !link.target) {
             const game = games.get(item.name);
             if (game) {
                 link._game = game;
@@ -248,8 +248,8 @@ export function createHomeFeed({ searchInput, createCatalogTile, applyArtwork, p
             group.append(label);
             for (const item of matches) {
                 const link = document.createElement('a');
-                link.href = item.url;
-                link.textContent = item.kind + ' › ' + plainName(item.name);
+                setGameLink(link, item.url);
+                link.textContent = item.kind + ' › ' + plainName(item.name) + (link.target ? ' · ' + link.title : '');
                 link.addEventListener('click', () => choice(item, key, true));
                 group.append(link);
             }
