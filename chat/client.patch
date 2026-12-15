@@ -1,26 +1,27 @@
 diff --git a/src/components/views/messages.tsx b/src/components/views/messages.tsx
-index 92da2c41..9fed7a38 100644
+index 92da2c4..a7a0c61 100644
 --- a/src/components/views/messages.tsx
 +++ b/src/components/views/messages.tsx
-@@ -10,7 +10,7 @@ import { parseMarkdown, plainText, type Block, type Inline } from '@/domain/mark
+@@ -10,7 +10,8 @@ import { parseMarkdown, plainText, type Block, type Inline } from '@/domain/mark
  import { chatTime, daysBetween, formatDate, formatDateTime, formatTime, instantParts, pluralize } from '@/lib/format';
  import { cn } from '@/lib/utils';
  import { useIsMobile } from '@/hooks/use-mobile';
 -import type { AppState } from '../app-state';
 +import type { ChatState as AppState } from '@/components/webgfa-chat-state';
++import { useMemberSearch, type Member } from './webgfa-members';
  import { AppealModal } from '../appeal';
  import { FORMAT_HINT_KEY, FORMAT_HINT_TIMES, REACTION_NAMES, imageFilesFrom, liveQuote, mentionMatches, sendParts, outsideRestoresFocus, quoteName, quoteOf, reactionToggleLabel, reactionWhoLabel, reactorNames, selectionRect, swipeOffset, swipeProgress, swipeReplies } from '../chat-ui';
  import { NotificationNudge, NotificationNudgeChip, useChatNotifications, type ChatNotifications } from '../chat-notifications';
-@@ -25,22 +25,15 @@ import { Toggle } from '../ui/toggle';
+@@ -25,22 +26,14 @@ import { Toggle } from '../ui/toggle';
  import { Button as MenuRow } from '../ui/button';
  import { StaffBadge } from '../staff-badge';
  import { STAFF_LABELS, STAFF_NOUNS, type StaffRank } from '@/domain/staff';
 -import { GLOBAL_TARGET, useChatInbox, useChatThread, useChatViewport, type ChatInboxRow, type ChatMessage, type ChatPause, type ChatTarget, type ChatThread, type GlobalSummary, type GroupInfo, type GroupSummary, type Outgoing, type Receipt, type SchoolSummary } from '../use-chat';
 +import { GLOBAL_TARGET, useChatInbox, useChatThread, useChatViewport, type ChatInboxRow, type ChatMessage, type ChatPause, type ChatTarget, type ChatThread, type GlobalSummary, type GroupInfo, type GroupSummary, type Outgoing, type Receipt } from '../use-chat';
- 
+
  type OpenRow = Extract<ChatInboxRow, { state: 'open' }>;
  type ClosedRow = Extract<ChatInboxRow, { state: 'closed' }>;
- type Friend = OpenRow['peer'];
+-type Friend = OpenRow['peer'];
 -type Mode = 'peer' | 'group' | 'global' | 'school';
 -type RoomKind = 'global' | 'school';
 -
@@ -34,12 +35,12 @@ index 92da2c41..9fed7a38 100644
  const GLOBAL_NAME = 'Global chat';
 -const SCHOOL_NAME = 'School chat';
  const groupKey = (groupId: string) => `group:${groupId}`;
- 
+
  /** Gap after which a new run (and a time header) starts, even for the same sender. */
 @@ -79,11 +72,6 @@ function dayLabel(date: string, today: string): string {
    return formatDate(date, { weekday: 'short' });
  }
- 
+
 -/** Task title from a message: markup dropped, whitespace collapsed, trimmed, first 120 characters. */
 -function taskTitle(body: string): string {
 -  return plainText(body).replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -48,27 +49,101 @@ index 92da2c41..9fed7a38 100644
  function subscribePointer(callback: () => void) {
    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
    const query = window.matchMedia('(pointer: fine)');
-@@ -268,7 +256,7 @@ export function MessagesView({ state }: { state: AppState }) {
+@@ -126,7 +114,7 @@ function removedText(message: ChatMessage): string {
+
+ /**
+  * What the other side has done with the viewer's message (docs/CHAT.md §13), for the caption under their newest one:
+- * one friend reads or receives it; in a group, how many of the others have.
++ * one person reads or receives it; in a group, how many of the others have.
+  */
+ export function receiptStatus(seq: number, receipts: Receipt[], group: boolean): { label: string; icon: IconName; read: boolean } | null {
+   if (!receipts.length) return null;
+@@ -268,16 +256,16 @@ export function MessagesView({ state }: { state: AppState }) {
    const withId = state.params.get('with');
    const groupId = state.params.get('group');
    const roomParam = state.params.get('room');
 -  const room: RoomKind | null = roomParam === GLOBAL_ROOM ? 'global' : roomParam === SCHOOL_ROOM ? 'school' : null;
+-  /** The open conversation's key: a friend's id, "group:<id>", "global", "school", or null for the list alone. */
 +  const room = roomParam === GLOBAL_ROOM || roomParam === SCHOOL_ROOM ? GLOBAL_ROOM : null;
-   /** The open conversation's key: a friend's id, "group:<id>", "global", "school", or null for the list alone. */
++  /** The open conversation's key: a member's id, "group:<id>", "global", "school", or null for the list alone. */
    const openKey = withId ?? (groupId ? groupKey(groupId) : room);
    const phone = useIsMobile();
-@@ -372,9 +360,8 @@ export function MessagesView({ state }: { state: AppState }) {
+   // Phones show the list or a thread; desktop shows both panes.
+   const listMounted = !phone || !openKey;
+   /**
+-   * The friend whose open thread closed (the server answered NOT_FOUND), and whether the chat list has since shown
++   * The member whose open thread closed (the server answered NOT_FOUND), and whether the chat list has since shown
+    * that chat as not open. A closed thread stops polling, so the list keeps polling for it (on phones too); once the
+-   * list shows the chat open again (a reopen here, or the other person accepting), the thread remounts fresh.
++   * list shows the chat open again (after an unblock), the thread remounts fresh.
+    */
+   const [closedThread, setClosedThread] = useState<{ userId: string; seenClosed: boolean } | null>(null);
+   const [threadGeneration, setThreadGeneration] = useState(0);
+@@ -304,7 +292,6 @@ export function MessagesView({ state }: { state: AppState }) {
+   useEffect(() => { setClosedThread(null); }, [openKey]);
+
+   const rows = inbox.inbox?.rows ?? [];
+-  const friends = useMemo(() => rows.filter((row): row is OpenRow => row.state === 'open').map((row) => row.peer), [rows]);
+   const closedRow = withId ? rows.find((row): row is ClosedRow => row.state === 'closed' && row.userId === withId) ?? null : null;
+   const openRow = withId ? rows.find((row): row is OpenRow => row.state === 'open' && row.peer.id === withId) ?? null : null;
+   const reloadInbox = inbox.reload;
+@@ -343,18 +330,13 @@ export function MessagesView({ state }: { state: AppState }) {
+     reloadInbox();
+     void state.refresh();
+   };
+-  /** Lifts the viewer's block (if any) and re-requests the friendship; a waiting request from the other side reopens at once. */
+   const reopen = async (row: ClosedRow) => {
+-    const result = await api.chat.reopen.mutate({ accountId: state.context.user.id, userId: row.userId });
++    await api.chat.reopen.mutate({ accountId: state.context.user.id, userId: row.userId });
+     reloadInbox();
+     void state.refresh();
+-    if (result.friendState === 'friends') {
+-      noticeFor.current = row.userId;
+-      setNotice(`Chat with ${row.displayName} reopened.`);
+-      state.navigate('messages', { with: row.userId });
+-    } else {
+-      setNotice(`${result.unblocked ? `${row.displayName} is unblocked. ` : ''}Friend request sent. The chat reopens when ${row.displayName} accepts.`);
+-    }
++    noticeFor.current = row.userId;
++    setNotice(`${row.displayName} is unblocked.`);
++    state.navigate('messages', { with: row.userId });
+   };
+
+   {/* A phone thread's header pulls up by the page's top padding (HEADER) to sit flush under the top bar, or under a callout. */}
+@@ -371,15 +353,14 @@ export function MessagesView({ state }: { state: AppState }) {
+         ? <Thread key={`${withId}:${threadGeneration}`} state={state} userId={withId} phone={phone} nudge={nudge} fallbackName={openRow?.peer.displayName ?? closedRow?.displayName ?? ''} closedRow={closedRow}
              onChange={onThreadChange} onClosed={onThreadClosed} onReportClosed={setReporting} onReopen={reopen} onLeave={backToList} />
          : groupId
-           ? <GroupThread key={groupId} state={state} groupId={groupId} phone={phone} nudge={nudge} friends={friends} onChange={onThreadChange} onLeave={backToList} />
+-          ? <GroupThread key={groupId} state={state} groupId={groupId} phone={phone} nudge={nudge} friends={friends} onChange={onThreadChange} onLeave={backToList} />
 -          // Keyed by school too: a school switch in another tab must start the room fresh, never merge two schools' pages.
++          ? <GroupThread key={groupId} state={state} groupId={groupId} phone={phone} nudge={nudge} onChange={onThreadChange} onLeave={backToList} />
            : room
 -            ? <RoomThread key={room === 'school' ? `school:${state.context.school.id}` : room} kind={room} state={state} phone={phone} nudge={nudge} onChange={onThreadChange} />
 +            ? <RoomThread state={state} phone={phone} nudge={nudge} onChange={onThreadChange} />
              : <div className="hidden min-h-0 place-items-center rounded-3xl bg-card text-sm text-muted-foreground shadow-card ring-1 ring-foreground/[0.06] lg:grid">Pick a chat.</div>}
      </div>
      {reporting && <ReportModal state={state} name={reporting.displayName} target={{ kind: 'peer', userId: reporting.userId, mode: 'closed' }} onClose={() => setReporting(null)}
-@@ -409,11 +396,10 @@ function ChatList({ state, inbox, nudge, selected, onReport, onReopen, onNewGrou
+       onSent={() => { setReporting(null); setNotice('Report sent to support.'); reloadInbox(); }} />}
+-    {creating && <NewGroupModal state={state} friends={friends} onClose={() => setCreating(false)}
++    {creating && <NewGroupModal state={state} onClose={() => setCreating(false)}
+       onCreated={(group) => { setCreating(false); noticeFor.current = groupKey(group.id); setNotice(`Group “${group.name}” created.`); reloadInbox(); state.navigate('messages', { group: group.id }); }} />}
+   </div>;
+ }
+@@ -389,8 +370,6 @@ export function MessagesView({ state }: { state: AppState }) {
+ function ChatList({ state, inbox, nudge, selected, onReport, onReopen, onNewGroup }: { state: AppState; inbox: ReturnType<typeof useChatInbox>; nudge: ChatNotifications; selected: string | null; onReport: (row: ClosedRow) => void; onReopen: (row: ClosedRow) => Promise<void>; onNewGroup: () => void }) {
+   const data = inbox.inbox;
+   const recent = (data?.rows ?? []).filter((row) => row.state === 'closed' || row.lastMessage !== null);
+-  const friends = (data?.rows ?? []).filter((row): row is OpenRow => row.state === 'open' && row.lastMessage === null);
+-  const hasFriends = (data?.rows ?? []).some((row) => row.state === 'open');
+   const [appealing, setAppealing] = useState(false);
+   return <div className="grid gap-5">
+     {inbox.loading && <Hint role="status">Loading chats…</Hint>}
+@@ -405,29 +384,25 @@ function ChatList({ state, inbox, nudge, selected, onReport, onReopen, onNewGrou
+     {data && <section className="grid gap-1" aria-labelledby="chat-groups-title">
+       <div className="flex items-center justify-between gap-2 px-2">
+         <h2 id="chat-groups-title" className={SECTION_LABEL}>Groups</h2>
+-        <Button size="sm" variant="ghost" icon="plus" disabled={!state.online || !hasFriends} title={hasFriends ? undefined : 'Add friends first'} onClick={onNewGroup}>New group</Button>
++        <Button size="sm" variant="ghost" icon="plus" disabled={!state.online} onClick={onNewGroup}>New group</Button>
        </div>
        <ul className="grid" aria-label="Groups">
          <GlobalChatRow summary={data.global} state={state} selected={selected === GLOBAL_ROOM} />
@@ -77,12 +152,31 @@ index 92da2c41..9fed7a38 100644
        </ul>
      </section>}
 -    {data && data.rows.length === 0 && <EmptyState icon="users" title="No friends to message yet" action={<Button variant="primary" icon="users" onClick={() => state.navigate('people')}>Find friends</Button>}>Chats open once a schoolmate accepts your friend request.</EmptyState>}
-+    {data && data.rows.length === 0 && <EmptyState icon="users" title="No friends to message yet" action={<Button variant="primary" icon="users" onClick={() => state.navigate('people')}>Find friends</Button>}>Chats open once someone accepts your friend request.</EmptyState>}
-     {recent.length > 0 && <section className="grid gap-1" aria-labelledby="chat-recent-title">
-       <h2 id="chat-recent-title" className={cn(SECTION_LABEL, 'px-2')}>Recent</h2>
+-    {recent.length > 0 && <section className="grid gap-1" aria-labelledby="chat-recent-title">
+-      <h2 id="chat-recent-title" className={cn(SECTION_LABEL, 'px-2')}>Recent</h2>
++    {data && <section className="grid gap-1" aria-labelledby="chat-recent-title">
++      <div className="flex items-center justify-between gap-2 px-2">
++        <h2 id="chat-recent-title" className={SECTION_LABEL}>Recent</h2>
++        <Button size="sm" variant="ghost" icon="message" disabled={!state.online} onClick={() => state.navigate('people')}>New message</Button>
++      </div>
++      {recent.length === 0 && <Hint className="px-2">No messages yet. Search for someone to start a chat.</Hint>}
        <ul className="grid" aria-label="Chats">
-@@ -451,14 +437,7 @@ function previewText(row: OpenRow): string {
- 
+         {recent.map((row) => row.state === 'open'
+           ? <OpenChatRow key={row.peer.id} row={row} state={state} selected={selected === row.peer.id} />
+           : <ClosedChatRow key={row.userId} row={row} online={state.online} onReport={() => onReport(row)} onReopen={() => onReopen(row)} />)}
+       </ul>
+     </section>}
+-    {friends.length > 0 && <section className="grid gap-1" aria-labelledby="chat-friends-title">
+-      <h2 id="chat-friends-title" className={cn(SECTION_LABEL, 'px-2')}>Friends</h2>
+-      <ul className="grid" aria-label="Start a chat">
+-        {friends.map((row) => <OpenChatRow key={row.peer.id} row={row} state={state} selected={selected === row.peer.id} />)}
+-      </ul>
+-    </section>}
+   </div>;
+ }
+
+@@ -451,14 +426,7 @@ function previewText(row: OpenRow): string {
+
  function globalPreview(summary: GlobalSummary): ReactNode {
    const last = summary.lastMessage;
 -  if (!last) return 'Everyone on Quasar can post here';
@@ -97,10 +191,19 @@ index 92da2c41..9fed7a38 100644
    if (last.preview === null) return last.deletedBy === 'owner' ? `Removed by ${STAFF_NOUNS[last.moderatedBy ?? 'owner']}` : 'Message deleted';
    return senderPreview(last, last.preview);
  }
-@@ -512,20 +491,6 @@ function GlobalChatRow({ summary, state, selected }: { summary: GlobalSummary; s
+@@ -499,7 +467,7 @@ const ROW_ITEM = 'relative after:pointer-events-none after:absolute after:bottom
+ const ROW = 'flex w-full min-w-0 items-center gap-3 rounded-2xl px-2 py-2.5 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-[current=true]:bg-primary-soft aria-[current=true]:text-primary-soft-foreground';
+ const describedBy = (id: string, parts: Array<string | false | null | undefined>) => parts.filter(Boolean).map((part) => `${id}-${part}`).join(' ');
+
+-/** The global room's row. It is always present and sits above the friend groups. */
++/** The global room's row. It is always present and sits above the groups. */
+ function GlobalChatRow({ summary, state, selected }: { summary: GlobalSummary; state: AppState; selected: boolean }) {
+   const id = useId();
+   const mentioned = !!summary.mentioned;
+@@ -512,20 +480,6 @@ function GlobalChatRow({ summary, state, selected }: { summary: GlobalSummary; s
    </li>;
  }
- 
+
 -/** The member's school room's row, right under the global room's. */
 -function SchoolChatRow({ summary, state, selected }: { summary: SchoolSummary; state: AppState; selected: boolean }) {
 -  const id = useId();
@@ -118,8 +221,39 @@ index 92da2c41..9fed7a38 100644
  function GroupChatRow({ group, state, selected }: { group: GroupSummary; state: AppState; selected: boolean }) {
    const id = useId();
    const mentioned = !!group.mentioned;
-@@ -728,7 +693,7 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
- 
+@@ -551,18 +505,17 @@ function OpenChatRow({ row, state, selected }: { row: OpenRow; state: AppState;
+   </li>;
+ }
+
+-/** The reopen control for a closed chat: lift the viewer's own block, or send a friend request. Nothing about the other side's block shows. */
++/** The reopen control for a closed chat: lift the viewer's own block. Nothing about the other side's block shows. */
+ function ReopenButton({ row, online, onReopen, size = 'sm', variant = 'ghost' }: { row: ClosedRow; online: boolean; onReopen: () => Promise<void>; size?: 'sm' | 'md'; variant?: 'ghost' | 'secondary' | 'primary' }) {
+   const [pending, setPending] = useState(false);
+   const [error, setError] = useState('');
+-  if (!row.reopen) return null;
++  if (row.reopen !== 'unblock') return null;
+   const run = async () => {
+     setPending(true); setError('');
+     try { await onReopen(); } catch (err) { setError(errorMessage(err)); } finally { setPending(false); }
+   };
+-  const label = row.reopen === 'unblock' ? 'Unblock' : 'Add friend';
+   return <span className="grid justify-items-end gap-1">
+-    <Button size={size} variant={variant} icon={row.reopen === 'unblock' ? 'unlock' : 'plus'} aria-label={label === 'Unblock' ? `Unblock ${row.displayName} and reopen the chat` : `Add friend: ${row.displayName}`} busy={pending} disabled={!online} onClick={() => void run()}>{label}</Button>
++    <Button size={size} variant={variant} icon="unlock" aria-label={`Unblock ${row.displayName} and reopen the chat`} busy={pending} disabled={!online} onClick={() => void run()}>Unblock</Button>
+     {error && <Hint tone="danger" role="alert" className="text-right text-[12px]">{error}</Hint>}
+   </span>;
+ }
+@@ -677,7 +630,7 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
+         {closedRow && <ReopenButton row={closedRow} online={state.online} onReopen={() => onReopen(closedRow)} size="md" variant="secondary" />}
+         {closedRow && <Button disabled={!state.online} onClick={() => onReportClosed(closedRow)}>Report</Button>}
+         <Button variant="primary" onClick={() => state.navigate('messages')}>All chats</Button>
+-      </div>}>{closedRow?.reopen === 'unblock' ? 'You blocked this person. Unblocking sends them a friend request; the chat and its history come back when they accept.' : closedRow?.reopen === 'friend' ? 'Add them as a friend again to reopen the chat with its history.' : undefined}</EmptyState>
++      </div>}>{closedRow?.reopen === 'unblock' ? 'You blocked this person. Unblock them to chat again.' : undefined}</EmptyState>
+     </>);
+   }
+
+@@ -728,7 +681,7 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
+
      {modal?.kind === 'delete' && <ConfirmModal title="Delete for both of you?" description={`It disappears from this chat now. Support can still see it for ${CHAT.deletedTextDays} days if this chat is reported.`} confirm="Delete" online={state.online}
        onClose={() => setModal(null)} onConfirm={async () => { await chat.deleteMessage(modal.messageId); setModal(null); }} />}
 -    {modal?.kind === 'block' && <ConfirmModal title={`Block ${name}?`} description={`You won’t see each other in People, their Global chat, school chat and group messages are hidden from you, and this chat closes.`} confirm="Block" online={state.online}
@@ -127,14 +261,151 @@ index 92da2c41..9fed7a38 100644
        onClose={() => setModal(null)} onConfirm={async () => {
          await api.community.block.mutate({ accountId: state.context.user.id, userId, blocked: true });
          setModal(null);
-@@ -918,20 +883,10 @@ function RenameGroupModal({ state, group, onClose, onRenamed }: { state: AppStat
+@@ -739,11 +692,11 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
+   </>);
+ }
+
+-/* ---------- Friend group thread (docs/CHAT.md §12) ---------- */
++/* ---------- Group thread (docs/CHAT.md §12) ---------- */
+
+ type GroupModal = { kind: 'delete'; message: ChatMessage } | { kind: 'report'; message: ChatMessage } | { kind: 'members' } | { kind: 'rename' } | { kind: 'leave' } | null;
+
+-function GroupThread({ state, groupId, phone, nudge, friends, onChange, onLeave }: { state: AppState; groupId: string; phone: boolean; nudge: ChatNotifications; friends: Friend[]; onChange: () => void; onLeave: (notice: string) => void }) {
++function GroupThread({ state, groupId, phone, nudge, onChange, onLeave }: { state: AppState; groupId: string; phone: boolean; nudge: ChatNotifications; onChange: () => void; onLeave: (notice: string) => void }) {
+   const chat = useChatThread(state, { kind: 'group', groupId }, { onChange });
+   const [modal, setModal] = useState<GroupModal>(null);
+   const [actionError, setActionError] = useState('');
+@@ -759,7 +712,7 @@ function GroupThread({ state, groupId, phone, nudge, friends, onChange, onLeave
+   if (chat.status === 'closed') {
+     return frame(<>
+       <div className="flex items-center gap-2 lg:px-4 lg:pt-3">{back}</div>
+-      <EmptyState icon="lock" title="You’re not in this group anymore." action={<Button variant="primary" onClick={() => state.navigate('messages')}>All chats</Button>}>You left, or the group’s admin removed you. A friend can add you again.</EmptyState>
++      <EmptyState icon="lock" title="You’re not in this group anymore." action={<Button variant="primary" onClick={() => state.navigate('messages')}>All chats</Button>}>You left, or the group’s admin removed you. The group admin can add you again.</EmptyState>
+     </>);
+   }
+   if (chat.status !== 'ready' || !group) return frame(<ThreadLoading state={state} chat={chat} back={back} title={<strong className="truncate text-[15px] font-bold">Group</strong>} />);
+@@ -816,21 +769,20 @@ function GroupThread({ state, groupId, phone, nudge, friends, onChange, onLeave
+           onClose={() => setModal(null)} onConfirm={async () => { await chat.deleteMessage(modal.message.id); setModal(null); }} />)}
+     {modal?.kind === 'report' && <ReportModal state={state} name={senderName(modal.message)} target={{ kind: 'group', groupId, seq: modal.message.seq }} onClose={() => setModal(null)}
+       onSent={(blocked) => { setModal(null); setReported(true); if (blocked) chat.pollNow(); }} />}
+-    {modal?.kind === 'members' && <GroupMembersModal state={state} group={group} friends={friends} onClose={() => setModal(null)} onChanged={() => { chat.pollNow(); onChange(); }} />}
++    {modal?.kind === 'members' && <GroupMembersModal state={state} group={group} onClose={() => setModal(null)} onChanged={() => { chat.pollNow(); onChange(); }} />}
+     {modal?.kind === 'rename' && <RenameGroupModal state={state} group={group} onClose={() => setModal(null)} onRenamed={() => { setModal(null); chat.pollNow(); onChange(); }} />}
+     {modal?.kind === 'leave' && <ConfirmModal title={`Leave ${name}?`} description={admin && others.length > 0 ? 'The member who has been in the group longest becomes its admin. You can only come back if they add you.' : 'You can only come back if the group’s admin adds you again.'} confirm="Leave" online={state.online}
+       onClose={() => setModal(null)} onConfirm={async () => { await api.group.leave.mutate({ accountId: me, groupId }); setModal(null); onLeave(`You left ${name}.`); }} />}
+   </>);
+ }
+
+-/** The members of a group; the admin also adds friends and removes people here. Tapping a member opens their profile. */
+-function GroupMembersModal({ state, group, friends, onClose, onChanged }: { state: AppState; group: GroupInfo; friends: Friend[]; onClose: () => void; onChanged: () => void }) {
++/** The members of a group; the admin also adds and removes people here. Tapping a member opens their profile. */
++function GroupMembersModal({ state, group, onClose, onChanged }: { state: AppState; group: GroupInfo; onClose: () => void; onChanged: () => void }) {
+   const me = state.context.user.id;
+   const admin = group.role === 'admin';
+-  const [picked, setPicked] = useState<string[]>([]);
++  const [picked, setPicked] = useState<Member[]>([]);
+   const [pending, setPending] = useState<string | null>(null);
+   const [error, setError] = useState('');
+-  const addable = friends.filter((friend) => !group.members.some((member) => member.id === friend.id));
+   const room = CHAT.groupMaxMembers - group.members.length;
+   const run = async (key: string, action: () => Promise<unknown>) => {
+     setPending(key); setError('');
+@@ -851,51 +803,61 @@ function GroupMembersModal({ state, group, friends, onClose, onChanged }: { stat
+       </li>)}
+     </ul>
+     {admin && <div className="grid gap-2 border-t pt-4">
+-      <strong className="text-sm font-bold">Add friends</strong>
+-      {addable.length === 0 && <Hint>All of your friends are already here, or you have no other friends yet.</Hint>}
+-      {addable.length > 0 && <FriendPicker friends={addable} picked={picked} onChange={setPicked} disabled={pending !== null} limit={room} />}
+-      {addable.length > 0 && <div><Button size="sm" variant="primary" icon="userPlus" busy={pending === 'add'} disabled={!state.online || picked.length === 0 || pending !== null}
+-        onClick={() => void run('add', async () => { await api.group.addMembers.mutate({ accountId: me, groupId: group.id, memberIds: picked }); setPicked([]); })}>Add {picked.length > 0 ? pluralize(picked.length, 'friend') : 'to group'}</Button></div>}
++      <strong className="text-sm font-bold">Add people</strong>
++      {room > 0 ? <MemberPicker online={state.online} exclude={group.members} picked={picked} onChange={setPicked} disabled={pending !== null} limit={room} /> : <Hint>This group is full.</Hint>}
++      {room > 0 && <div><Button size="sm" variant="primary" icon="userPlus" busy={pending === 'add'} disabled={!state.online || picked.length === 0 || picked.length > room || pending !== null}
++        onClick={() => void run('add', async () => { await api.group.addMembers.mutate({ accountId: me, groupId: group.id, memberIds: picked.map(member => member.id) }); setPicked([]); })}>Add {picked.length > 0 ? pluralize(picked.length, 'person', 'people') : 'to group'}</Button></div>}
+     </div>}
+     {error && <Callout tone="danger" icon="alert" role="alert">{error}</Callout>}
    </Modal>;
  }
- 
+
+-/** Checkboxes for friends, capped at `limit` picks. */
+-function FriendPicker({ friends, picked, onChange, disabled, limit }: { friends: Friend[]; picked: string[]; onChange: (ids: string[]) => void; disabled?: boolean; limit: number }) {
++function MemberPicker({ online, exclude = [], picked, onChange, disabled, limit }: {
++  online: boolean; exclude?: { id: string }[]; picked: Member[]; onChange: (members: Member[]) => void; disabled: boolean; limit: number;
++}) {
+   const id = useId();
+-  return <ul className="grid max-h-[40vh] gap-1 overflow-y-auto" aria-label="Friends to add">
+-    {friends.map((friend) => {
+-      const checked = picked.includes(friend.id);
+-      const full = !checked && picked.length >= limit;
+-      return <li key={friend.id}>
+-        <Label htmlFor={`${id}-${friend.id}`} className={cn('flex cursor-pointer items-center gap-3 rounded-2xl px-2 py-2 hover:bg-muted', full && 'opacity-50')}>
+-          <Checkbox id={`${id}-${friend.id}`} checked={checked} disabled={disabled || full} onCheckedChange={(value) => onChange(value === true ? [...picked, friend.id] : picked.filter((entry) => entry !== friend.id))} />
+-          <MemberAvatar name={friend.displayName} src={friend.avatar} size="sm" />
+-          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-semibold"><span className="truncate">{friend.displayName}</span><StaffBadge rank={friend.staff} />{friend.verified && <Icon name="checkCircle" size={14} className="shrink-0 text-success" />}</span>
+-        </Label>
+-      </li>;
+-    })}
+-  </ul>;
++  const { query, setQuery, members, error, stale } = useMemberSearch(online);
++  // Keep selected people visible so a second search never hides an earlier selection.
++  const available = members?.filter(member => !exclude.some(other => other.id === member.id) && !picked.some(other => other.id === member.id)) ?? [];
++  return <>
++    <Input type="search" aria-label="Search by username" placeholder="Search by username" maxLength={80} value={query} onChange={event => setQuery(event.target.value)} disabled={disabled || !online} />
++    {!online && <Hint>Connect to search for people.</Hint>}
++    {error && <Callout tone="danger" icon="alert" role="alert">{error}</Callout>}
++    {online && !members && !error && <Hint role="status">Searching…</Hint>}
++    {!stale && members && !available.length && <Hint>No other people found.</Hint>}
++    <ul className="grid max-h-[40vh] gap-1 overflow-y-auto" aria-label="People to add">
++      {[...picked, ...available].map((member) => {
++        const checked = picked.includes(member);
++        const full = !checked && picked.length >= limit;
++        return <li key={member.id}>
++          <Label htmlFor={`${id}-${member.id}`} className={cn('flex cursor-pointer items-center gap-3 rounded-2xl px-2 py-2 hover:bg-muted', full && 'opacity-50')}>
++            <Checkbox id={`${id}-${member.id}`} checked={checked} disabled={disabled || !online || full || (stale && !checked)} onCheckedChange={(value) => onChange(value === true ? [...picked, member] : picked.filter(entry => entry.id !== member.id))} />
++            <MemberAvatar name={member.displayName} src={member.avatar} size="sm" />
++            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-semibold"><span className="truncate">{member.displayName}</span><StaffBadge rank={member.staff} />{member.verified && <Icon name="checkCircle" size={14} className="shrink-0 text-success" />}</span>
++          </Label>
++        </li>;
++      })}
++    </ul>
++  </>;
+ }
+
+-function NewGroupModal({ state, friends, onClose, onCreated }: { state: AppState; friends: Friend[]; onClose: () => void; onCreated: (group: GroupInfo) => void }) {
++function NewGroupModal({ state, onClose, onCreated }: { state: AppState; onClose: () => void; onCreated: (group: GroupInfo) => void }) {
+   const [name, setName] = useState('');
+-  const [picked, setPicked] = useState<string[]>([]);
++  const [picked, setPicked] = useState<Member[]>([]);
+   const [pending, setPending] = useState(false);
+   const [error, setError] = useState('');
+   const trimmed = name.trim();
+   const create = async () => {
+     setPending(true); setError('');
+-    try { onCreated(await api.group.create.mutate({ accountId: state.context.user.id, name: trimmed, memberIds: picked })); }
++    try { onCreated(await api.group.create.mutate({ accountId: state.context.user.id, name: trimmed, memberIds: picked.map(member => member.id) })); }
+     catch (err) { setError(errorMessage(err)); setPending(false); }
+   };
+-  return <Modal open onClose={onClose} busy={pending} dirty={trimmed.length > 0 || picked.length > 0} title="New group" description={`A group chat with your friends, up to ${CHAT.groupMaxMembers} people. You add and remove people; anyone can leave.`}
++  return <Modal open onClose={onClose} busy={pending} dirty={trimmed.length > 0 || picked.length > 0} title="New group" description={`A group chat for up to ${CHAT.groupMaxMembers} people. You add and remove people; anyone can leave.`}
+     footer={<><Button variant="ghost" disabled={pending} onClick={onClose}>Cancel</Button><Spacer /><Button variant="primary" icon="newGroup" busy={pending} disabled={!state.online || !trimmed || picked.length === 0} onClick={() => void create()}>Create group</Button></>}>
+     <Field label="Group name" htmlFor="group-name"><Input id="group-name" autoFocus maxLength={CHAT.groupNameMax} placeholder="Study crew" value={name} onChange={(event) => setName(event.target.value)} disabled={pending} /></Field>
+     <div className="grid gap-2">
+-      <span className="text-[13px] font-semibold text-foreground/80">Friends to add ({picked.length} of {CHAT.groupMaxMembers - 1})</span>
+-      {friends.length === 0 ? <Hint>Add friends in People first.</Hint> : <FriendPicker friends={friends} picked={picked} onChange={setPicked} disabled={pending} limit={CHAT.groupMaxMembers - 1} />}
++      <span className="text-[13px] font-semibold text-foreground/80">People to add ({picked.length} of {CHAT.groupMaxMembers - 1})</span>
++      <MemberPicker online={state.online} picked={picked} onChange={setPicked} disabled={pending} limit={CHAT.groupMaxMembers - 1} />
+     </div>
+     {error && <Callout tone="danger" icon="alert" role="alert">{error}</Callout>}
+   </Modal>;
+@@ -918,20 +880,10 @@ function RenameGroupModal({ state, group, onClose, onRenamed }: { state: AppStat
+   </Modal>;
+ }
+
 -/* ---------- Room threads: the global chat and the school chat ---------- */
 -
  type RoomModal = { kind: 'delete'; message: ChatMessage } | { kind: 'edit'; message: ChatMessage } | null;
- 
+
 -/**
 - * A room: the global chat (§11) or the member's school chat (§16). No block, report or "closed" state for the global
 - * room: it is public, and the owner moderates it directly with Edit and Delete on any message, each with a reason
@@ -150,7 +421,7 @@ index 92da2c41..9fed7a38 100644
    const [modal, setModal] = useState<RoomModal>(null);
    const [actionError, setActionError] = useState('');
    const [muting, setMuting] = useState(false);
-@@ -940,24 +895,12 @@ function RoomThread({ state, kind, phone, nudge, onChange }: { state: AppState;
+@@ -940,24 +892,12 @@ function RoomThread({ state, kind, phone, nudge, onChange }: { state: AppState;
    /** Who "@" can offer in a room: the people who posted in the part of it this device has loaded. */
    const people = useMemo(() => recentSenders(chat.messages, me), [chat.messages, me]);
    const canModerate = chat.room?.canModerate ?? false;
@@ -174,15 +445,15 @@ index 92da2c41..9fed7a38 100644
 -  if (chat.status !== 'ready' || !chat.room) return frame(<ThreadLoading state={state} chat={chat} back={back} title={<><strong className="truncate text-[15px] font-bold">{name}</strong><span className="ml-auto">{switcher}</span></>} />);
 +  const frame = (children: ReactNode) => <section ref={section} tabIndex={-1} aria-label={GLOBAL_NAME} className={FRAME}>{children}</section>;
 +  if (chat.status !== 'ready' || !chat.room) return frame(<ThreadLoading state={state} chat={chat} back={back} title={<strong>{GLOBAL_NAME}</strong>} />);
- 
+
    const members = chat.room.members;
    const toggleMute = async () => {
-@@ -965,37 +908,33 @@ function RoomThread({ state, kind, phone, nudge, onChange }: { state: AppState;
+@@ -965,37 +905,33 @@ function RoomThread({ state, kind, phone, nudge, onChange }: { state: AppState;
      try { await chat.setMuted(!chat.muted); } catch (err) { setActionError(errorMessage(err)); } finally { setMuting(false); }
    };
    const mine = modal?.kind === 'delete' && modal.message.fromMe;
 -  const everyone = kind === 'school' ? `everyone at ${schoolName}` : 'everyone';
- 
+
    return frame(<>
      <header className={HEADER}>
        {back}
@@ -213,14 +484,14 @@ index 92da2c41..9fed7a38 100644
        ? <PausedComposer pause={chat.pause} state={state} onAppealed={() => { chat.pollNow(); onChange(); }} />
 -      : <Composer key={kind} chat={chat} name={everyone} online={state.online} filtered people={people} />}
 +      : <Composer chat={chat} name="everyone" online={state.online} filtered people={people} />}
- 
+
      {modal?.kind === 'delete' && (mine
 -      ? <ConfirmModal title="Delete for everyone?" description={`It disappears from the ${kind === 'school' ? 'school' : 'global'} chat now.`} confirm="Delete" online={state.online}
 +      ? <ConfirmModal title="Delete for everyone?" description="It disappears from Global chat now." confirm="Delete" online={state.online}
            onClose={() => setModal(null)} onConfirm={async () => { await chat.deleteMessage(modal.message.id); setModal(null); }} />
        : <ReasonModal title={`Remove ${senderName(modal.message)}’s message?`} description={`Everyone sees “Removed by ${moderator}” and your reason in its place.`} confirm="Remove" online={state.online}
            onClose={() => setModal(null)} onConfirm={async (reason) => { await chat.deleteMessage(modal.message.id, reason); setModal(null); }} />)}
-@@ -1056,7 +995,6 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+@@ -1056,7 +992,6 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
    const [quiet, setQuiet] = useState(false);
    const [jump, setJump] = useState(false);
    const [openActions, setOpenActions] = useState<number | null>(null);
@@ -228,10 +499,10 @@ index 92da2c41..9fed7a38 100644
    const [copied, setCopied] = useState<number | null>(null);
    const [earlierError, setEarlierError] = useState('');
    /** The bubble a quote tap just scrolled to; its ring pulses for a moment. */
-@@ -1182,16 +1120,6 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+@@ -1182,16 +1117,6 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
      try { await chat.loadEarlier(); } catch (err) { setEarlierError(errorMessage(err)); settleEarlier(); }
    };
- 
+
 -  const addTask = async (message: ChatMessage) => {
 -    if (!message.body) return;
 -    setAdded((current) => ({ ...current, [message.seq]: 'saving' }));
@@ -245,16 +516,16 @@ index 92da2c41..9fed7a38 100644
    /** The message as shown (markup dropped, slurs censored) goes to the clipboard; "Copied." shows for a moment. */
    const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
    useEffect(() => () => clearTimeout(copyTimer.current), []);
-@@ -1237,7 +1165,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+@@ -1237,7 +1162,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
      && withinEditWindow(message.createdAt, Date.now()) && !(message.editedAt && !message.editedBySender);
- 
+
    const empty = messages.length === 0 && outgoing.length === 0;
 -  const logLabel = mode === 'global' ? 'Global chat messages' : mode === 'school' ? `School chat messages, ${name}` : mode === 'group' ? `Messages in ${name}` : `Messages with ${name}`;
 +  const logLabel = mode === 'global' ? 'Global chat messages' : mode === 'group' ? `Messages in ${name}` : `Messages with ${name}`;
    return <div className="chat-wallpaper relative flex min-h-0 flex-1 flex-col">
      {searching && <SearchPanel chat={chat} state={state} onClose={() => onSearchClose?.()} onPick={(seq) => jumpTo(seq, SEARCH_JUMP_PAGES)} />}
      {/* The side padding leaves room for the bubble tails, which hang 8 px past their bubble. */}
-@@ -1250,9 +1178,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+@@ -1250,9 +1175,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
        {empty && <div className="grid justify-items-center gap-2 px-4 py-10 text-center">
          <p className="text-[15px] font-bold">No messages yet.</p>
          {mode === 'global'
@@ -265,7 +536,7 @@ index 92da2c41..9fed7a38 100644
            : mode === 'group'
              ? <Hint className="max-w-[40ch] text-[13px]">Only the people in {name} can read this. New members see messages from when they joined. Support sees messages only if someone reports them.</Hint>
              : <Hint className="max-w-[40ch] text-[13px]">Only you and {name} can read this chat. Support sees messages only if one of you reports them.</Hint>}
-@@ -1268,7 +1194,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+@@ -1268,7 +1191,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
              staff={staff} key={item.key} message={message} date={item.date} time={item.time} startsRun={item.startsRun} endsRun={item.endsRun} showName={item.showName || (!!staff && item.startsRun)} status={status} online={state.online} mode={mode} canModerate={canModerate}
              fresh={mountedNewest.current !== null && message.seq > mountedNewest.current && !message.fromMe}
              open={openActions === message.seq} onOpenChange={(next) => setOpenActions((current) => (next ? message.seq : current === message.seq ? null : current))}
@@ -274,7 +545,7 @@ index 92da2c41..9fed7a38 100644
              onEditOwn={canEditOwn(message) ? () => chat.setEditing({ id: message.id, seq: message.seq, body: message.body ?? '', hasImage: !!message.image }) : undefined} editing={chat.editing?.seq === message.seq}
              highlighted={highlight === message.seq} canReact={canReact} reactError={reactError?.seq === message.seq ? reactError.text : ''} onReact={(emoji) => void react(message.seq, emoji)} onReply={canReact ? () => reply(message) : undefined} onJump={(target) => void jumpTo(target)} receipts={receipts} />;
          })}
-@@ -1439,13 +1365,13 @@ function QuoteCard({ reply, mine, onClick }: { reply: MessageReply; mine: boolea
+@@ -1439,13 +1362,13 @@ function QuoteCard({ reply, mine, onClick }: { reply: MessageReply; mine: boolea
   * message", "Edit message", "Delete message" / "Remove message"), plus "Reply to message" and "Copy". They are menu
   * rows, so unlike page buttons they carry no outline.
   */
@@ -291,7 +562,7 @@ index 92da2c41..9fed7a38 100644
  }) {
    const removeLabel = mine ? 'Delete message' : 'Remove message';
    const row = 'h-10 w-full justify-start gap-2.5 rounded-xl px-2.5 text-[14px] font-medium hover:bg-muted [&_svg]:text-muted-foreground';
-@@ -1463,7 +1389,6 @@ function MessageActionSheet({ mine, online, canModerate, canReact, reacted, adde
+@@ -1463,7 +1386,6 @@ function MessageActionSheet({ mine, online, canModerate, canReact, reacted, adde
      </div>
      <div className="grid">
        {onReply && <MenuRow variant="ghost" className={row} aria-label="Reply to message" onClick={onReply}><Icon name="reply" />Reply</MenuRow>}
@@ -299,10 +570,10 @@ index 92da2c41..9fed7a38 100644
        {hasText && <MenuRow variant="ghost" className={row} onClick={onCopy}><Icon name="copy" />Copy</MenuRow>}
        {onEditOwn
          ? <MenuRow variant="ghost" className={row} aria-label="Edit message" disabled={!online} onClick={onEditOwn}><Icon name="edit" />Edit</MenuRow>
-@@ -1527,9 +1452,9 @@ function ReaderList({ seq, receipts }: { seq: number; receipts: Receipt[] }) {
+@@ -1527,9 +1449,9 @@ function ReaderList({ seq, receipts }: { seq: number; receipts: Receipt[] }) {
    </div>;
  }
- 
+
 -function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showName, status, online, mode, canModerate, fresh, open, onOpenChange, added, copied, onAddTask, onCopy, onDelete, onEdit, onEditOwn, editing = false, onReport, highlighted, canReact, reactError, onReact, onReply, onJump, receipts }: {
 +function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showName, status, online, mode, canModerate, fresh, open, onOpenChange, copied, onCopy, onDelete, onEdit, onEditOwn, editing = false, onReport, highlighted, canReact, reactError, onReact, onReply, onJump, receipts }: {
    message: ChatMessage; sender: string; staff?: StaffRank | null; date: string; time: string; startsRun: boolean; endsRun: boolean; showName: boolean; status: ReturnType<typeof receiptStatus>; online: boolean; mode: Mode; canModerate: boolean; fresh: boolean;
@@ -311,7 +582,7 @@ index 92da2c41..9fed7a38 100644
    /** The sender may still rewrite this message (`onEditOwn`), and the composer is rewriting it right now (`editing`). */
    onEditOwn?: () => void; editing?: boolean;
    highlighted: boolean; canReact: boolean; reactError: string; onReact: (emoji: Reaction) => void; onReply?: () => void; onJump: (seq: number) => void; receipts: Receipt[];
-@@ -1630,7 +1555,6 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+@@ -1630,7 +1552,6 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
    const label = mode !== 'peer' && !mine ? `${name}: ` : '';
    const by = moderation(message).by;
    const editNote = edited ? (own ? 'Edited' : reason ? `Edited by ${by}: ${reason}` : `Edited by ${by}`) : '';
@@ -319,7 +590,7 @@ index 92da2c41..9fed7a38 100644
    /** The time a tap shows on any of the viewer's messages comes with who has read that one, not only the newest. */
    const eligible = receiptsFor(message.createdAt, receipts);
    const receipt = status ?? (stamp && mine && !removed && (mode === 'peer' || mode === 'group') && eligible.length ? receiptStatus(message.seq, eligible, mode === 'group') : null);
-@@ -1642,7 +1566,7 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+@@ -1642,7 +1563,7 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
    /** The pill that opened the list, which gets focus back when it closes. */
    const opener = useRef<HTMLButtonElement | null>(null);
    const reactors: MessageReactor[] = message.reactors ?? [];
@@ -328,7 +599,7 @@ index 92da2c41..9fed7a38 100644
    const reacted_ = message.reactions.length > 0;
    return <li data-seq={message.seq} data-highlighted={highlighted || undefined} className={cn('group/msg flex', mine ? 'justify-end' : 'justify-start', startsRun ? 'mt-2.5' : 'mt-0.5', reacted_ && 'pb-3', fresh && 'chat-bubble-in')}>
      {/* In a room or group, the sender's picture sits beside the last bubble of their run; the others keep the space. */}
-@@ -1711,9 +1635,9 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+@@ -1711,9 +1632,9 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
                if (closeFocus.current === 'trigger') trigger.current?.focus({ preventScroll: true });
                closeFocus.current = null;
              }}>
@@ -340,7 +611,7 @@ index 92da2c41..9fed7a38 100644
            </PopoverContent>
          </Popover>}
        {caption && <span className={cn('flex flex-wrap items-center gap-1 px-1.5 text-[12px] text-muted-foreground', reacted_ ? 'mt-2.5' : 'mt-0.5', mine && 'justify-end text-right')}>
-@@ -1736,8 +1660,6 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+@@ -1736,8 +1657,6 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
              </PopoverContent>
            </Popover>
            : <><Icon name={receipt.icon} size={13} className={receipt.read ? 'text-primary' : undefined} /><span className={cn(receipt.read && 'font-semibold text-primary')}>{receipt.label}</span></>)}

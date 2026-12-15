@@ -1,0 +1,431 @@
+diff --git a/src/server/chat.ts b/src/server/chat.ts
+index 83421d5..fd333e0 100644
+--- a/src/server/chat.ts
++++ b/src/server/chat.ts
+@@ -1,3 +1,4 @@
++import { canMessage, canMessageSql } from './webgfa-chat-access';
+ import type { StaffRank } from '@/domain/staff';
+ import { chatImageSchema } from '@/domain/chat';
+ import { notifyChat } from './chat-events';
+@@ -20,7 +21,7 @@ import type { Service, User } from './service';
+ /**
+  * Phase-4 chat (docs/CHAT.md §2, §3, §5).
+  *
+- * - Chat is one to one between accepted friends with no block in either direction. Every read and write
++ * - Chat is one to one between active WebGFA members with no block in either direction. Every read and write
+  *   re-checks that inside its own transaction, so revocation is immediate.
+  * - Support never reads chat_messages.body. Chat text reaches the owner only through a frozen report
+  *   snapshot, and every view of a snapshot writes audit_log.
+@@ -59,9 +60,8 @@ export type InboxRow =
+       lastMessage: { fromMe: boolean; preview: string | null; createdAt: string; deletedBy: 'sender' | 'support' | null } | null;
+       unread: number; muted: boolean }
+   | { state: 'closed'; staff?: StaffRank; userId: string; displayName: string; lastAt: string;
+-      /** How the viewer can reopen it: lift their own block (then re-friend), send a friend request, or not at all (other school). */
+-      reopen: 'unblock' | 'friend' | null };
+-export type ReopenResult = { unblocked: boolean; friendState: 'friends' | 'requested' };
++      reopen: 'unblock' | null };
++export type ReopenResult = { unblocked: boolean };
+ export type EvidenceItem = { seq: number; senderName: string; fromReported: boolean; body: string; image?: string; createdAt: string;
+   deletedBy: 'sender' | 'support' | null; anchor: boolean };
+ /**
+@@ -136,16 +136,7 @@ export function activePause(db: Db, userId: string, nowIso: string): ChatPause |
+   return { until: row.until, reason: row.reason, appealed };
+ }
+
+-/**
+- * SQL that is true when the pair of thread `t` may chat: an accepted friendship and no block either way
+- * (plus both verified at their current schools when CHAT.requiresVerification is on).
+- */
+-function accessibleSql(t: string): string {
+-  const verified = (column: string) => `EXISTS (SELECT 1 FROM users vu JOIN school_verifications vv ON vv.user_id=vu.id AND vv.school_id=vu.school_id WHERE vu.id=${column})`;
+-  return `(EXISTS (SELECT 1 FROM friendships af WHERE af.user_low=${t}.user_low AND af.user_high=${t}.user_high AND af.status='accepted')
+-    AND NOT EXISTS (SELECT 1 FROM blocks ab WHERE (ab.blocker_id=${t}.user_low AND ab.blocked_id=${t}.user_high) OR (ab.blocker_id=${t}.user_high AND ab.blocked_id=${t}.user_low))
+-    ${CHAT.requiresVerification ? `AND ${verified(`${t}.user_low`)} AND ${verified(`${t}.user_high`)}` : ''})`;
+-}
++const accessibleSql = canMessageSql('t.user_low', 't.user_high');
+
+ /**
+  * Number of accessible, unmuted threads with at least one unread, undeleted incoming message, plus one
+@@ -155,7 +146,7 @@ export function countUnreadChats(db: Db, userId: string): number {
+   const me = db.prepare('SELECT display_name, full_name FROM users WHERE id=?').get(userId) as { display_name: string; full_name: string } | undefined;
+   if (!me || !me.display_name || !me.full_name) return 0;
+   const row = db.prepare(`SELECT count(*) n FROM chat_members m JOIN chat_threads t ON t.id=m.thread_id
+-    WHERE m.user_id=? AND m.muted=0 AND ${accessibleSql('t')}
++    WHERE m.user_id=? AND m.muted=0 AND ${accessibleSql}
+     AND EXISTS (SELECT 1 FROM chat_messages c WHERE c.thread_id=t.id AND c.seq>m.last_read_seq AND c.sender_id<>? AND c.deleted_at IS NULL)`).get(userId, userId) as { n: number };
+   return row.n + countUnreadGroups(db, userId) + (countUnreadGlobal(db, userId) > 0 ? 1 : 0) + (countUnreadSchool(db, userId) > 0 ? 1 : 0);
+ }
+@@ -171,13 +162,7 @@ export class ChatService {
+   /** The viewer may chat with `otherId`. Throws NOT_FOUND "This chat is closed." for every cause. */
+   access(viewerId: string, otherId: string): User {
+     const viewer = this.service.ready(viewerId);
+-    if (otherId === viewerId) fail('NOT_FOUND', CLOSED);
+-    const [low, high] = pair(viewerId, otherId);
+-    const friends = this.db.prepare("SELECT 1 FROM friendships WHERE user_low=? AND user_high=? AND status='accepted'").get(low, high);
+-    const other = this.db.prepare('SELECT id, school_id FROM users WHERE id=?').get(otherId) as { id: string; school_id: string | null } | undefined;
+-    const blocked = this.db.prepare('SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)').get(viewerId, otherId, otherId, viewerId);
+-    if (!other || !friends || blocked) fail('NOT_FOUND', CLOSED);
+-    if (CHAT.requiresVerification && !(this.community.isVerified(viewerId, viewer.schoolId) && this.community.isVerified(otherId, other!.school_id))) fail('NOT_FOUND', CLOSED);
++    if (!canMessage(this.db, viewerId, otherId)) fail('NOT_FOUND', CLOSED);
+     return viewer;
+   }
+   /** The pair's thread. The viewer is a member by construction, because a thread is keyed by the pair. */
+@@ -257,54 +242,44 @@ export class ChatService {
+   private inboxPage(viewerId: string) {
+     const viewer = this.service.ready(viewerId);
+     return this.db.transaction(() => {
+-      const friends = this.db.prepare(`SELECT u.id, u.display_name, u.full_name, u.school_id, u.google_picture, u.avatar_version, u.avatar_hidden, t.id thread_id, t.last_message_at, m.last_read_seq, m.delivered_seq, m.muted
+-        FROM friendships f JOIN users u ON u.id = CASE WHEN f.user_low=? THEN f.user_high ELSE f.user_low END
+-        LEFT JOIN chat_threads t ON t.user_low=f.user_low AND t.user_high=f.user_high
+-        LEFT JOIN chat_members m ON m.thread_id=t.id AND m.user_id=?
+-        WHERE f.status='accepted' AND (f.user_low=? OR f.user_high=?)
+-        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id=f.user_low AND b.blocked_id=f.user_high) OR (b.blocker_id=f.user_high AND b.blocked_id=f.user_low))
+-        ORDER BY u.display_name COLLATE NOCASE, u.id`).all(viewerId, viewerId, viewerId, viewerId) as
+-        (PeerRow & { thread_id: string | null; last_message_at: string | null; last_read_seq: number | null; delivered_seq: number | null; muted: number | null })[];
++      // A draft or typing event can create a thread before anyone sends a message.
++      const contacts = this.db.prepare(`SELECT u.id, u.display_name, u.full_name, u.school_id, u.google_picture, u.avatar_version, u.avatar_hidden, t.id thread_id, t.last_message_at, m.last_read_seq, m.delivered_seq, m.muted
++        FROM chat_members m JOIN chat_threads t ON t.id=m.thread_id
++        JOIN users u ON u.id = CASE WHEN t.user_low=m.user_id THEN t.user_high ELSE t.user_low END
++        WHERE m.user_id=? AND t.last_message_at IS NOT NULL AND ${accessibleSql}
++        ORDER BY t.last_message_at DESC, t.id`).all(viewerId) as
++        (PeerRow & { thread_id: string; last_message_at: string; last_read_seq: number; delivered_seq: number; muted: number })[];
+       const latest = this.db.prepare('SELECT * FROM chat_messages WHERE thread_id=? ORDER BY seq DESC LIMIT 1');
+       const unread = this.db.prepare('SELECT count(*) n FROM chat_messages WHERE thread_id=? AND seq>? AND sender_id<>? AND deleted_at IS NULL');
+-      const open: { at: string; row: InboxRow }[] = [];
+-      const idle: InboxRow[] = [];
++      const open: InboxRow[] = [];
+       /** Threads whose newest incoming message this device has just fetched (marked delivered after the read, §13). */
+       const delivered: { threadId: string; seq: number }[] = [];
+-      const friendRoles = this.service.staffRanks(friends.map(row => row.id));
+-      for (const friend of friends) {
+-        if (CHAT.requiresVerification && !(this.community.isVerified(viewerId, viewer.schoolId) && this.community.isVerified(friend.id, friend.school_id))) continue;
+-        const peer = this.peerFromRow(viewer, friend, friendRoles.get(friend.id) ?? null);
+-        const muted = !!friend.muted;
+-        const last = friend.thread_id && friend.last_message_at ? latest.get(friend.thread_id) as MessageRow | undefined : undefined;
+-        if (!friend.thread_id || !friend.last_message_at || !last) {
+-          idle.push({ state: 'open', peer, lastMessage: null, unread: 0, muted });
+-          continue;
+-        }
++      const roles = this.service.staffRanks(contacts.map(row => row.id));
++      for (const contact of contacts) {
++        const last = latest.get(contact.thread_id) as MessageRow | undefined;
++        if (!last) continue;
++        const peer = this.peerFromRow(viewer, contact, roles.get(contact.id) ?? null);
++        const muted = !!contact.muted;
+         const deleted = !!last.deleted_at;
+-        if (last.sender_id !== viewerId && last.seq > (friend.delivered_seq ?? 0)) delivered.push({ threadId: friend.thread_id, seq: last.seq });
+-        open.push({ at: friend.last_message_at, row: {
++        if (last.sender_id !== viewerId && last.seq > contact.delivered_seq) delivered.push({ threadId: contact.thread_id, seq: last.seq });
++        open.push({
+           state: 'open', peer, muted,
+           lastMessage: { fromMe: last.sender_id === viewerId, preview: deleted ? null : listPreview(last.body) || (last.image ? 'Photo' : ''), createdAt: last.created_at, deletedBy: deleted ? last.deleted_by : null },
+-          unread: (unread.get(friend.thread_id, friend.last_read_seq ?? 0, viewerId) as { n: number }).n,
+-        } });
++          unread: (unread.get(contact.thread_id, contact.last_read_seq, viewerId) as { n: number }).n,
++        });
+       }
+-      open.sort((left, right) => right.at.localeCompare(left.at));
+-      // Only the viewer's own block and the schools are consulted, so the row never reveals whether the other person blocked them.
++      // Show the unblock action only for a block made by the viewer.
+       const closed = this.db.prepare(`SELECT u.id, u.display_name, u.school_id, t.last_message_at,
+         EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=u.id) AS blocked_by_me
+         FROM chat_members m JOIN chat_threads t ON t.id=m.thread_id
+         JOIN users u ON u.id = CASE WHEN t.user_low=? THEN t.user_high ELSE t.user_low END
+-        WHERE m.user_id=? AND t.last_message_at IS NOT NULL AND t.last_message_at>=? AND NOT ${accessibleSql('t')}
++        WHERE m.user_id=? AND t.last_message_at IS NOT NULL AND t.last_message_at>=? AND NOT ${accessibleSql}
+         ORDER BY t.last_message_at DESC`).all(viewerId, viewerId, viewerId, this.iso(-CHAT.closedRowDays * DAY)) as
+         { id: string; display_name: string; school_id: string | null; last_message_at: string; blocked_by_me: number }[];
+-      const reopenOf = (row: { school_id: string | null; blocked_by_me: number }): 'unblock' | 'friend' | null =>
+-        row.blocked_by_me ? 'unblock' : viewer.schoolId !== null && row.school_id === viewer.schoolId ? 'friend' : null;
+       const closedRoles = this.service.staffRanks(closed.map(row => row.id));
+       const rows: InboxRow[] = [
+-        ...open.map(entry => entry.row),
+-        ...closed.map(row => ({ state: 'closed' as const, staff: closedRoles.get(row.id), userId: row.id, displayName: row.display_name, lastAt: row.last_message_at, reopen: reopenOf(row) })),
+-        ...idle,
++        ...open,
++        ...closed.map(row => ({ state: 'closed' as const, staff: closedRoles.get(row.id), userId: row.id, displayName: row.display_name, lastAt: row.last_message_at, reopen: row.blocked_by_me ? 'unblock' as const : null })),
+       ];
+       return { rows, delivered, ...this.unreadChats(viewerId), pause: this.pause(viewerId) };
+     })();
+@@ -504,7 +479,7 @@ export class ChatService {
+     }).immediate();
+   }
+
+-  /** Needs only membership, so a student who blocked, was blocked or was unfriended can still report (D7). */
++  /** Needs only membership, so a student who blocked or was blocked can still report (D7). */
+   report(viewerId: string, otherId: string, raw: { category: ReportCategory; note?: string; seq?: number; block: boolean }): { blocked: boolean } {
+     if (otherId === viewerId) fail('BAD_REQUEST', SELF);
+     const input = chatReportSchema.omit({ userId: true }).parse(raw);
+@@ -538,20 +513,14 @@ export class ChatService {
+     }).immediate();
+   }
+
+-  /**
+-   * Reopens a closed chat from the viewer's side: lifts the viewer's own block, if any, then sends a friend
+-   * request (or accepts the other person's waiting one, which reopens the chat at once). The old history
+-   * comes back once they are friends again. Failures from `request` keep their phase-3 wording.
+-   */
++  /** Remove only the viewer's block. A block by the other participant still applies. */
+   reopen(viewerId: string, otherId: string): ReopenResult {
+     if (otherId === viewerId) fail('BAD_REQUEST', SELF);
+     return this.db.transaction(() => {
+       this.service.ready(viewerId);
+       const unblocked = !!this.db.prepare('SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?').get(viewerId, otherId);
+       if (unblocked) this.community.block(viewerId, otherId, false);
+-      const friendState = this.community.request(viewerId, otherId);
+-      if (friendState !== 'friends' && friendState !== 'requested') fail('CONFLICT', 'This chat cannot be reopened right now.');
+-      return { unblocked, friendState };
++      return { unblocked };
+     }).immediate();
+   }
+
+diff --git a/src/server/community.ts b/src/server/community.ts
+index c405c9a..6c9c2ea 100644
+--- a/src/server/community.ts
++++ b/src/server/community.ts
+@@ -1,3 +1,4 @@
++import { canMessage } from './webgfa-chat-access';
+ import { randomUUID } from 'node:crypto';
+ import { TRPCError } from '@trpc/server';
+ import { z } from 'zod';
+@@ -38,7 +39,7 @@ export type Verification = { status: 'verified' | 'pending' | 'none'; method: 'd
+ export type FriendState = 'none' | 'requested' | 'incoming' | 'friends';
+ /** An accepted friend's timetable, kept in memory on the client for date-specific classmate labels. */
+ export type Classmate = { id: string; staff?: StaffRank; displayName: string; avatar: string | null; personal: PersonalSchedule };
+-export type MemberSummary = { id: string; staff: StaffRank | null; displayName: string; fullName: string | null; grade: Grade | null; verified: boolean; joinedAt: string; friendState: FriendState; blocked: boolean; avatar: string | null };
++export type MemberSummary = { id: string; staff: StaffRank | null; displayName: string; fullName: string | null; grade: Grade | null; verified: boolean; joinedAt: string; blocked: boolean; avatar: string | null };
+ export type ReportSummary = { id: string; reason: string; createdAt: string; schoolId: string | null; schoolName: string | null; reportedId: string; reportedName: string; reportedEmail: string; reporterId: string; reporterName: string;
+   isChat: boolean; category: ReportCategory | null; evidenceCount: number; history: { reports: number; removals: number; pauses: number }; pause: ChatPause | null };
+ type MemberRow = AvatarRow & { display_name: string; full_name: string; email: string; created_at: string; school_id: string | null; verified: number };
+@@ -142,8 +143,8 @@ export class CommunityService {
+     const verified = !!row.verified;
+     return {
+       id: row.id, staff, displayName: row.display_name, fullName: viewerVerified && verified ? row.full_name : null,
+-      grade: this.personalOf(row.id).grade ?? null, verified, joinedAt: row.created_at,
+-      friendState: this.friendState(viewerId, row.id), blocked: !!this.db.prepare('SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?').get(viewerId, row.id),
++      grade: null, verified, joinedAt: row.created_at,
++      blocked: !!this.db.prepare('SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?').get(viewerId, row.id),
+       avatar: avatarUrl(row),
+     };
+   }
+@@ -151,29 +152,18 @@ export class CommunityService {
+     const viewer = this.member(viewerId);
+     const viewerVerified = this.isVerified(viewerId, viewer.schoolId);
+     const rows = this.db.prepare(`SELECT u.*, (SELECT count(*) FROM school_verifications v WHERE v.user_id=u.id AND v.school_id=u.school_id) verified
+-      FROM users u WHERE u.school_id=? AND u.id<>? AND u.display_name<>'' AND instr(lower(u.display_name), lower(?)) > 0
++      FROM users u WHERE u.school_id=? AND u.id<>? AND u.display_name<>'' AND u.full_name<>'' AND u.suspended_at IS NULL AND instr(lower(u.display_name), lower(?)) > 0
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id=? AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=?))
+       ORDER BY u.display_name COLLATE NOCASE, u.id LIMIT 200`).all(viewer.schoolId, viewerId, query.trim(), viewerId, viewerId) as MemberRow[];
+     const ranks = this.service.staffRanks(rows.map(row => row.id));
+     return { members: rows.map(row => this.summarize(viewerId, viewerVerified, row, ranks.get(row.id) ?? null)), viewerVerified };
+   }
+-  friends(viewerId: string): { friends: MemberSummary[]; incoming: MemberSummary[]; outgoing: MemberSummary[]; blocked: MemberSummary[] } {
+-    const viewer = this.service.ready(viewerId);
+-    const viewerVerified = this.isVerified(viewerId, viewer.schoolId);
+-    const rows = this.db.prepare(`SELECT u.*, (SELECT count(*) FROM school_verifications v WHERE v.user_id=u.id AND v.school_id=u.school_id) verified, f.status, f.requester_id
+-      FROM friendships f JOIN users u ON u.id = CASE WHEN f.user_low=? THEN f.user_high ELSE f.user_low END
+-      WHERE (f.user_low=? OR f.user_high=?) ORDER BY u.display_name COLLATE NOCASE`).all(viewerId, viewerId, viewerId) as (MemberRow & { status: string; requester_id: string })[];
++  blocked(viewerId: string): { blocked: MemberSummary[] } {
++    this.service.ready(viewerId);
+     const blockedRows = this.db.prepare('SELECT u.*, 0 verified FROM blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=? ORDER BY u.display_name COLLATE NOCASE').all(viewerId) as MemberRow[];
+-    const ranks = this.service.staffRanks([...rows, ...blockedRows].map(row => row.id));
+-    const summaries = rows.map(row => ({ row, summary: this.summarize(viewerId, viewerVerified, row, ranks.get(row.id) ?? null) }));
+-    return {
+-      friends: summaries.filter(entry => entry.row.status === 'accepted').map(entry => entry.summary),
+-      incoming: summaries.filter(entry => entry.row.status === 'pending' && entry.row.requester_id !== viewerId).map(entry => entry.summary),
+-      outgoing: summaries.filter(entry => entry.row.status === 'pending' && entry.row.requester_id === viewerId).map(entry => entry.summary),
+-      blocked: blockedRows.map(row => ({ ...this.summarize(viewerId, viewerVerified, row, ranks.get(row.id) ?? null), fullName: null })),
+-    };
++    const ranks = this.service.staffRanks(blockedRows.map(row => row.id));
++    return { blocked: blockedRows.map(row => this.summarize(viewerId, false, row, ranks.get(row.id) ?? null)) };
+   }
+-  /** A profile. Friends additionally receive classes and the full personal schedule so the client can render their day. */
+   profile(viewerId: string, otherId: string) {
+     const viewer = this.service.ready(viewerId);
+     if (otherId === viewerId) fail('BAD_REQUEST', 'This is your own account.');
+@@ -181,19 +171,16 @@ export class CommunityService {
+     // Someone who blocked the viewer is invisible. Someone the viewer blocked stays reachable so the block can be lifted.
+     const blockedByThem = !!this.db.prepare('SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?').get(otherId, viewerId);
+     if (!row || !row.school_id || blockedByThem) return fail('NOT_FOUND', 'This member is not available.');
+-    const friends = this.areFriends(viewerId, otherId);
+     const sameSchool = viewer.schoolId !== null && viewer.schoolId === row.school_id;
+-    if (!sameSchool && !friends) fail('NOT_FOUND', 'This member is not available.');
++    if (!sameSchool) fail('NOT_FOUND', 'This member is not available.');
+     const summary = this.summarize(viewerId, this.isVerified(viewerId, viewer.schoolId), row, this.service.staffRank(row.id));
+     const school = this.service.school(row.school_id);
+-    const shared = friends ? this.personalOf(otherId) : null;
+     // True when the pair's thread holds at least one message; the report panel then offers to include them.
+     const [low, high] = pair(viewerId, otherId);
+     const hasChat = !!this.db.prepare('SELECT 1 FROM chat_threads WHERE user_low=? AND user_high=? AND last_message_at IS NOT NULL').get(low, high);
+     return {
+-      ...summary, sameSchool, hasChat, school: { id: school.id, name: school.name, schedule: school.schedule },
+-      friendCount: (this.db.prepare("SELECT count(*) n FROM friendships WHERE status='accepted' AND (user_low=? OR user_high=?)").get(otherId, otherId) as { n: number }).n,
+-      shared: shared ? { classes: shared.classes, personal: shared } : null,
++      ...summary, sameSchool, hasChat, school: { id: school.id, name: school.name },
++      canMessage: canMessage(this.db, viewerId, otherId), shared: null,
+     };
+   }
+
+diff --git a/src/server/group-chat.ts b/src/server/group-chat.ts
+index 6178f51..e734fa6 100644
+--- a/src/server/group-chat.ts
++++ b/src/server/group-chat.ts
+@@ -1,3 +1,4 @@
++import { canMessage } from './webgfa-chat-access';
+ import type { StaffRank } from '@/domain/staff';
+ import { chatImageSchema, mentionIdsSchema, searchQuerySchema, type SearchHit } from '@/domain/chat';
+ import { notifyChat } from './chat-events';
+@@ -18,8 +19,8 @@ import { AVATAR_COLUMNS, avatarUrl, type AvatarRow } from './avatars';
+ import type { Service } from './service';
+
+ /**
+- * Friend groups (docs/CHAT.md §12): a named group of up to CHAT.groupMaxMembers friends. The creator is its admin:
+- * only they add people (their own accepted friends, with no block between the two of them), remove people and
++ * Groups (docs/CHAT.md §12): a named group of up to CHAT.groupMaxMembers members. The creator is its admin:
++ * only they add people (active members with no block either way), remove people and
+  * rename it; anyone can leave. Members see the messages sent since they joined. A block made anywhere applies one
+  * way, as in the global room: the blocker no longer sees the blocked member's group messages. Everything else
+  * (limits, pauses, pushes, retention, reports with a frozen snapshot) follows the one-to-one rules.
+@@ -34,7 +35,7 @@ const DAY = 86_400_000;
+ export const NOT_IN_GROUP = 'You are not in this group.';
+ export const PAUSED = 'Support paused your messaging.';
+ const ADMIN_ONLY = 'Only the group admin can do that.';
+-const NOT_A_FRIEND = 'You can only add your friends to a group.';
++const UNAVAILABLE = 'This person cannot be added to the group.';
+ const MISSING = 'That message is gone.';
+ const NOTHING_TO_REPORT = 'This group has no messages to report.';
+ export const GROUP_FULL_MESSAGE: `A group can have up to ${number} people.` = `A group can have up to ${CHAT.groupMaxMembers} people.`;
+@@ -72,7 +73,7 @@ const NAME_INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
+ export const groupNameSchema = z.string().max(CHAT.groupNameMax * 4).transform(name => censorSlurs(name.replace(NAME_INVISIBLE, '').replace(/\s+/gu, ' ').trim())).pipe(z.string().min(1, 'Give the group a name.').max(CHAT.groupNameMax, `Group names can be up to ${CHAT.groupNameMax} characters.`));
+ export const groupIdSchema = z.object({ groupId: z.uuid() });
+ export const groupMembersSchema = groupIdSchema.extend({ memberIds: z.array(z.uuid()).min(1).max(CHAT.groupMaxMembers) });
+-export const groupCreateSchema = z.object({ name: groupNameSchema, memberIds: z.array(z.uuid()).min(1, 'Add at least one friend.').max(CHAT.groupMaxMembers) });
++export const groupCreateSchema = z.object({ name: groupNameSchema, memberIds: z.array(z.uuid()).min(1, 'Add at least one person.').max(CHAT.groupMaxMembers) });
+ export const groupRenameSchema = groupIdSchema.extend({ name: groupNameSchema });
+ export const groupMemberSchema = groupIdSchema.extend({ userId: z.uuid() });
+ export const groupThreadSchema = groupIdSchema.extend({
+@@ -154,12 +155,9 @@ export class GroupChatService {
+     if (activePause(this.db, viewerId, this.iso())) fail('FORBIDDEN', PAUSED);
+   }
+   private pause(userId: string): ChatPause | null { return activePause(this.db, userId, this.iso()); }
+-  /** Each id must be an accepted friend of the adder with no block either way; otherwise BAD_REQUEST with one fixed wording. */
+-  private checkFriends(adderId: string, memberIds: string[]): void {
+-    const blocked = this.db.prepare('SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)');
++  private checkMembers(adderId: string, memberIds: string[]): void {
+     for (const id of memberIds) {
+-      if (id === adderId || !this.community.areFriends(adderId, id) || blocked.get(adderId, id, id, adderId)) fail('BAD_REQUEST', NOT_A_FRIEND);
+-      if (!this.db.prepare("SELECT 1 FROM users WHERE id=? AND display_name<>'' AND full_name<>''").get(id)) fail('BAD_REQUEST', NOT_A_FRIEND);
++      if (!canMessage(this.db, adderId, id)) fail('BAD_REQUEST', UNAVAILABLE);
+     }
+   }
+
+@@ -218,13 +216,13 @@ export class GroupChatService {
+     this.service.ready(viewerId);
+     const input = groupCreateSchema.parse(raw);
+     const memberIds = [...new Set(input.memberIds)].filter(id => id !== viewerId);
+-    if (!memberIds.length) fail('BAD_REQUEST', 'Add at least one friend.');
++    if (!memberIds.length) fail('BAD_REQUEST', 'Add at least one person.');
+     if (memberIds.length + 1 > CHAT.groupMaxMembers) fail('BAD_REQUEST', GROUP_FULL_MESSAGE);
+     return this.db.transaction(() => {
+       this.notPaused(viewerId);
+       const recent = this.db.prepare('SELECT count(*) n FROM chat_groups WHERE creator_id=? AND created_at>?').get(viewerId, this.iso(-DAY)) as { n: number };
+       if (recent.n >= CHAT.groupsPerDay) fail('TOO_MANY_REQUESTS', TOO_MANY_GROUPS_MESSAGE);
+-      this.checkFriends(viewerId, memberIds);
++      this.checkMembers(viewerId, memberIds);
+       const id = randomUUID();
+       const createdAt = this.iso();
+       this.db.prepare('INSERT INTO chat_groups(id,name,creator_id,revision,last_message_at,created_at) VALUES(?,?,?,0,NULL,?)').run(id, input.name, viewerId, createdAt);
+@@ -244,7 +242,7 @@ export class GroupChatService {
+     }).immediate();
+   }
+
+-  /** Adds the admin's friends. Someone who left (or was removed) comes back with a fresh join time, so they see only what follows. */
++  /** Adds members. Someone who left (or was removed) comes back with a fresh join time, so they see only what follows. */
+   addMembers(viewerId: string, groupId: string, rawIds: string[]): GroupInfo {
+     const memberIds = [...new Set(groupMembersSchema.shape.memberIds.parse(rawIds))].filter(id => id !== viewerId);
+     return this.db.transaction(() => {
+@@ -253,7 +251,7 @@ export class GroupChatService {
+       const current = this.members(group.id);
+       const fresh = memberIds.filter(id => !current.some(member => member.id === id));
+       if (current.length + fresh.length > CHAT.groupMaxMembers) fail('BAD_REQUEST', GROUP_FULL_MESSAGE);
+-      this.checkFriends(viewerId, fresh);
++      this.checkMembers(viewerId, fresh);
+       const joinedAt = this.iso();
+       const maxSeq = (this.db.prepare('SELECT coalesce(max(seq), 0) seq FROM chat_group_messages WHERE group_id=?').get(group.id) as { seq: number }).seq;
+       const upsert = this.db.prepare(`INSERT INTO chat_group_members(group_id,user_id,role,joined_at,last_read_seq,delivered_seq,notified_seq) VALUES(?,?,'member',?,?,?,?)
+diff --git a/src/server/notifications.ts b/src/server/notifications.ts
+index 1eddadc..5b4f08a 100644
+--- a/src/server/notifications.ts
++++ b/src/server/notifications.ts
+@@ -1,3 +1,4 @@
++import { canMessageSql } from './webgfa-chat-access';
+ import { createECDH, ECDH, randomUUID } from 'node:crypto';
+ import { Temporal } from '@js-temporal/polyfill';
+ import { TRPCError } from '@trpc/server';
+@@ -160,10 +161,9 @@ const SUPPORT_OPEN_SQL: Record<SupportSource, string> = {
+   schedule_proposals: "SELECT 1 FROM schedule_proposals WHERE id=? AND status='awaiting-support'",
+ };
+
+-const verifiedSql = (column: string) => `EXISTS (SELECT 1 FROM users vu JOIN school_verifications vv ON vv.user_id=vu.id AND vv.school_id=vu.school_id WHERE vu.id=${column})`;
+ /**
+  * The threads with messages to push to one recipient, with the highest such seq in each. Access is derived
+- * again here, never trusted from an earlier step: an accepted friendship, no block either way (and both
++ * again here, never trusted from an earlier step: active members, no block either way (and both
+  * verified when CHAT.requiresVerification is on), the recipient's names entered, chat_push on and the chat
+  * not muted. Only the other person's undeleted messages that are unread, not yet pushed, at least 60 s old
+  * and at most 24 h old count.
+@@ -174,9 +174,7 @@ const CHAT_CANDIDATES_SQL = `SELECT c.thread_id AS threadId, max(c.seq) AS seq
+   JOIN chat_threads t ON t.id=m.thread_id
+   JOIN chat_messages c ON c.thread_id=t.id
+   WHERE m.user_id=@owner AND m.muted=0 AND r.chat_push=1 AND r.display_name<>'' AND r.full_name<>''
+-    AND EXISTS (SELECT 1 FROM friendships f WHERE f.user_low=t.user_low AND f.user_high=t.user_high AND f.status='accepted')
+-    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id=t.user_low AND b.blocked_id=t.user_high) OR (b.blocker_id=t.user_high AND b.blocked_id=t.user_low))
+-    ${CHAT.requiresVerification ? `AND ${verifiedSql('t.user_low')} AND ${verifiedSql('t.user_high')}` : ''}
++    AND ${canMessageSql('t.user_low', 't.user_high')}
+     AND c.sender_id<>m.user_id AND c.seq>max(m.last_read_seq,m.notified_seq) AND c.deleted_at IS NULL
+     AND c.created_at<=@newest AND c.created_at>=@oldest
+   GROUP BY c.thread_id`;
+@@ -209,7 +207,7 @@ const SCHOOL_CANDIDATE_SQL = `SELECT 'school:' || r.school_id AS threadId, max(c
+   HAVING max(c.seq) IS NOT NULL`;
+ const SCHOOL_PREFIX = 'school:';
+ /**
+- * Friend groups (docs/CHAT.md §12) as candidates keyed 'group:<id>': the recipient is a live, unmuted member with
++ * Groups (docs/CHAT.md §12) as candidates keyed 'group:<id>': the recipient is a live, unmuted member with
+  * names and chat_push on, and an undeleted message from someone else (not blocked, sent since they joined) is past
+  * both their read and notified markers, at least 60 s old and at most 24 h old.
+  */
+@@ -373,7 +371,7 @@ export class NotificationService {
+           try { claimed = this.db.prepare(CLAIM_SQL).run(...identity, nowIso, leaseCutoff).changes; } catch { continue; }
+           if (!claimed) continue;
+           try {
+-            // 5. Recheck after earlier asynchronous sends: a read, mute, switch-off, unfriend or block wins.
++            // 5. Recheck after earlier asynchronous sends: a read, mute, switch-off, or block wins.
+             const current = candidates(recipient.id);
+             if (!current.length || !this.db.prepare('SELECT id FROM push_subscriptions WHERE id=? AND owner_id=?').get(row.subscription_id, recipient.id)) {
+               // An empty window must never count toward the 10-minute or daily caps.
+diff --git a/src/server/router.ts b/src/server/router.ts
+index ea4c394..08d7ac0 100644
+--- a/src/server/router.ts
++++ b/src/server/router.ts
+@@ -175,11 +175,8 @@ export const appRouter = t.router({
+     verification: authenticated.query(({ ctx }) => new CommunityService(ctx.service).verification(ctx.userId)),
+     requestVerification: accountScoped.input(proofSchema).mutation(({ ctx, input }) => new CommunityService(ctx.service).requestVerification(ctx.userId, input)),
+     members: authenticated.input(z.object({ query: z.string().max(80).default('') })).query(({ ctx, input }) => new CommunityService(ctx.service).members(ctx.userId, input.query)),
+-    friends: authenticated.query(({ ctx }) => new CommunityService(ctx.service).friends(ctx.userId)),
++    blocked: authenticated.query(({ ctx }) => new CommunityService(ctx.service).blocked(ctx.userId)),
+     profile: authenticated.input(memberIdSchema).query(({ ctx, input }) => new CommunityService(ctx.service).profile(ctx.userId, input.userId)),
+-    request: accountScoped.input(memberIdSchema).mutation(({ ctx, input }) => new CommunityService(ctx.service).request(ctx.userId, input.userId)),
+-    respond: accountScoped.input(memberIdSchema.extend({ accept: z.boolean() })).mutation(({ ctx, input }) => new CommunityService(ctx.service).respond(ctx.userId, input.userId, input.accept)),
+-    remove: accountScoped.input(memberIdSchema).mutation(({ ctx, input }) => new CommunityService(ctx.service).remove(ctx.userId, input.userId)),
+     block: accountScoped.input(memberIdSchema.extend({ blocked: z.boolean() })).mutation(({ ctx, input }) => new CommunityService(ctx.service).block(ctx.userId, input.userId, input.blocked)),
+     report: accountScoped.input(reportSchema).mutation(({ ctx, input }) => new CommunityService(ctx.service).report(ctx.userId, input)),
+   }),
+@@ -200,7 +197,7 @@ export const appRouter = t.router({
+     report: accountScoped.input(chatReportSchema).mutation(({ ctx, input }) => chat(ctx.service).report(ctx.userId, input.userId, input)),
+     setPush: accountScoped.input(z.object({ enabled: z.boolean() })).mutation(({ ctx, input }) => chat(ctx.service).setPush(ctx.userId, input.enabled)),
+   }),
+-  // Friend groups (docs/CHAT.md §12): the admin's friends, up to CHAT.groupMaxMembers, with the one-to-one rules otherwise.
++  // Groups (docs/CHAT.md §12): available members, up to CHAT.groupMaxMembers, with the one-to-one rules otherwise.
+   group: t.router({
+     create: accountScoped.input(groupCreateSchema).mutation(({ ctx, input }) => groups(ctx.service).create(ctx.userId, input)),
+     rename: accountScoped.input(groupRenameSchema).mutation(({ ctx, input }) => groups(ctx.service).rename(ctx.userId, input.groupId, input.name)),

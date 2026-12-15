@@ -14,7 +14,6 @@
   --primary-foreground: white;
 }
 
-/* The site-wide Friends drawer reads WebGFA's --bg/--accent, which mean something else here. */
 body .wgf {
   --wgf-bg: #0b0d12;
   --wgf-accent: #007bff;

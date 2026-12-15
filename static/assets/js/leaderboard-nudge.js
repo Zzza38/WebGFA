@@ -28,7 +28,7 @@
         const host = document.createElement("div");
         host.setAttribute("data-webgfa-lb-nudge", "");
         const root = host.attachShadow({ mode: "open" });
-        // Same look as the site's Friends and message toasts (friends.css), in a shadow root so the game's CSS can't reach it.
+        // Same look as the site's message toasts (messages.css), in a shadow root so the game's CSS can't reach it.
         root.innerHTML = `<style>
             :host { all: initial; }
             .card { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; box-sizing: border-box; width: min(360px, calc(100vw - 32px));

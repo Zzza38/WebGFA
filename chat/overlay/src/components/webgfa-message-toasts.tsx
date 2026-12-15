@@ -6,7 +6,7 @@ import type { ChatState } from './webgfa-chat-state';
 
 /**
  * Toasts for new messages in chats other than the open one. They look like WebGFA's site-wide ones
- * (static/assets/js/message-toasts.js, styled by friends.css, which friends.js loads here too) and follow the same
+ * (static/assets/js/message-toasts.js, styled by /assets/css/messages.css) and follow the same
  * rules: never your own messages or a muted chat, and Global chat only when someone mentions you.
  *
  * The chat list subscription shares the app's one event stream, so this adds no connection. Whatever is already in

@@ -35,7 +35,7 @@ nav.innerHTML = `
     <div class="states">
         <button id="page-states" type="button" aria-label="Save states" title="Save states"
             aria-haspopup="dialog" aria-expanded="false" aria-controls="states-panel">
-            <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>
+            <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v6h8V3M7 21v-7h10v7"/></svg>
         </button>
         <div id="states-panel" class="report-panel states-panel" role="dialog" aria-labelledby="states-heading" hidden>
             <div class="states-head">
@@ -871,11 +871,8 @@ leaderboardButton.addEventListener("click", () => visit(leaderboardUrl));
 frame.addEventListener("load", updateLeaderboardButton);
 updateLeaderboardButton();
 
-// Friends button, drawer and friend request toasts, so they stay reachable while playing.
-const friendsScript = document.createElement("script");
-friendsScript.src = document.documentElement.dataset.friendsSrc
-    || new URL("/assets/js/friends.js" + new URL(import.meta.url).search, import.meta.url).href;
-document.body.append(friendsScript);
+// The server loads Messages separately, sometimes before the toolbar exists.
+document.dispatchEvent(new Event("webgfa:toolbar-ready"));
 
 // Admin announcements show under the toolbar, so players see them while in a game.
 const announcementsScript = document.createElement("script");
@@ -894,7 +891,7 @@ const tourStops = [
     { id: "states", title: "Save states", hint: "Snapshot your progress, load it later", targets: ["#page-states"], cluster: true },
     { id: "leaderboard", title: "Leaderboard", hint: "See who's on top in this game", targets: ["#page-leaderboard"], cluster: true },
     { id: "report", title: "Report a problem", hint: "Tell us when a game is broken", targets: ["#page-report"], cluster: true },
-    { id: "friends", title: "Friends", hint: "Friend requests and messages", targets: [".wgf-trigger--toolbar"], cluster: true },
+    { id: "messages", title: "Messages", hint: "Open your inbox or message anyone", targets: [".wgf-trigger--toolbar"], cluster: true },
 ];
 let tourShown = false; // Covers browsers that block storage: at most once per toolbar page load.
 
@@ -1093,7 +1090,7 @@ function showTour() {
     }
     const scheduleLayout = () => { frameRequest ||= requestAnimationFrame(layout); };
 
-    // The toolbar can change under the tour: the Friends button appears once sign-in is known, windows resize.
+    // The toolbar can change under the tour: the Messages button appears once sign-in is known, windows resize.
     const resizeWatch = new ResizeObserver(scheduleLayout);
     resizeWatch.observe(nav);
     const mutationWatch = new MutationObserver(scheduleLayout);
@@ -1138,7 +1135,7 @@ function showTour() {
 }
 
 // Wait for the first page in the frame (so the toolbar has settled and sign-in has had a moment to show the
-// Friends button), then for the tab to be in front.
+// Messages button), then for the tab to be in front.
 function startTourWhenReady() {
     if (tourSeen()) return;
     let started = false;

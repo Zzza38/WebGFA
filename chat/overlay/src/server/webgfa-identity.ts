@@ -114,8 +114,8 @@ export function validateWebgfaSession(token: string | null): Auth {
   if (!token || token.startsWith('GUEST-ACCOUNT-')) return signedOut;
   const db = source();
   // Same check as WebGFA's users.getBySessionId: one user_sessions row per signed-in device. The old
-  // users.session_id column only holds the latest login, so checking it signed people out of Messages
-  // and Friends on every other device.
+  // users.session_id column only holds the latest login. Checking it would sign people out of
+  // Messages on every other device.
   const member = db.prepare(`SELECT ${memberColumns} FROM users
     WHERE username = (SELECT username FROM user_sessions WHERE session_id=?) AND ${active}`).get(token) as Member | undefined;
   if (!member) return signedOut;

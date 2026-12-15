@@ -1,6 +1,6 @@
 // Site-wide toasts for new messages: who sent it, a short preview, and a click that opens that chat in Messages.
-// The server injects this only for signed-in people (src/server.ts), and friends.js starts it in the about:blank
-// toolbar. Messages shows its own toasts (chat/overlay/src/components/webgfa-message-toasts.tsx), so it skips there.
+// The same inbox powers the Messages button and unread badge in the site header or toolbar.
+// Messages shows its own toasts (chat/overlay/src/components/webgfa-message-toasts.tsx), so it skips there.
 //
 // One connection per tab: the Messages event stream (/api/chat/events), which only says "something changed in this
 // chat". Each change refetches the chat list (chat.inbox) and compares it with what this account has already been
@@ -40,6 +40,10 @@
     let globalTimer = 0;
     let toasts = null;
     const shown = new Map(); // chat key -> { toast, count, update }
+    const frame = location.pathname === "/toolbar.html" ? document.getElementById("webgfa-page") : null;
+    let trigger;
+    let unreadAt = "";
+    let generation = 0;
 
     /* ---------- Talking to Messages ---------- */
 
@@ -48,6 +52,7 @@
         const response = await fetch(href("/api/trpc/" + name + search), {
             credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" },
         });
+        if (response.status === 401) throw Object.assign(new Error("Signed out"), { code: "UNAUTHORIZED" });
         const body = await response.json();
         const item = Array.isArray(body) ? body[0] : body;
         if (item?.error) throw Object.assign(new Error("Messages refused"), { code: item.error.data?.code });
@@ -160,11 +165,15 @@
             again = true;
             return checking;
         }
+        const current = account;
         checking = (async () => {
             try {
-                announce(await query("chat.inbox", { accountId: account.id }));
+                const inbox = await query("chat.inbox", { accountId: current.id });
+                if (account !== current || !inbox) return;
+                updateUnread(inbox.unreadChats, inbox.unreadAt);
+                announce(inbox);
             } catch (error) {
-                if (error.code === "UNAUTHORIZED") setTimeout(stop);
+                if (account === current && error.code === "UNAUTHORIZED") stop();
             } finally {
                 checking = null;
                 if (again) {
@@ -281,6 +290,44 @@
     const messageIcon = '<path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>';
     const closeIcon = '<path d="M6 6l12 12M18 6 6 18"/>';
 
+    function markCurrentPage() {
+        if (!trigger) return;
+        if (messagesOnScreen()) trigger.setAttribute("aria-current", "page");
+        else trigger.removeAttribute("aria-current");
+    }
+
+    function attachInbox() {
+        const nav = document.querySelector(frame ? "nav.toolbar" : ".wg-nav");
+        if (!nav || trigger) return;
+        trigger = h("button", {
+            type: "button", class: "wgf wgf-trigger" + (frame ? " wgf-trigger--toolbar" : ""),
+            title: "Messages", "aria-label": "Messages", onclick: () => {
+                // A second click should return focus to the conversation without discarding drafts.
+                if (frame && messagesOnScreen()) frame.contentWindow.focus();
+                else openChat("/tools/messages/");
+            },
+        }, icon(messageIcon), frame ? null : h("span", { class: "wgf-trigger__label", text: "Messages" }),
+        h("span", { class: "wgf-badge", hidden: true, "aria-hidden": "true" }));
+        trigger.hidden = !account;
+        if (frame) nav.append(trigger);
+        else nav.after(trigger);
+        markCurrentPage();
+        if (account) updateUnread(account.unread ?? 0, unreadAt);
+    }
+
+    function updateUnread(count, at) {
+        if (!account || !Number.isSafeInteger(count) || count < 0 || typeof at !== "string" || at < unreadAt) return;
+        unreadAt = at;
+        account.unread = count;
+        if (!trigger) return;
+        const badge = trigger.querySelector(".wgf-badge");
+        badge.hidden = !count;
+        badge.textContent = count > 99 ? "99+" : String(count);
+        const label = count ? `Messages, ${count} unread chat${count === 1 ? "" : "s"}` : "Messages";
+        trigger.title = label;
+        trigger.setAttribute("aria-label", label);
+    }
+
     function avatar(member) {
         if (!member) return h("span", { class: "wgf-avatar wgf-avatar--icon", "aria-hidden": "true" }, icon(messageIcon));
         const initial = h("span", { class: "wgf-avatar", "aria-hidden": "true", text: (member.displayName || "?").trim().charAt(0).toUpperCase() });
@@ -294,14 +341,10 @@
 
     function container() {
         if (toasts?.isConnected) return toasts;
-        // friends.js has the same corner for friend requests; share it so the two never overlap.
-        toasts = document.querySelector(".wgf.wgf-toasts");
-        if (!toasts) {
-            toasts = h("div", { class: "wgf wgf-toasts", role: "region", "aria-label": "Notifications", "aria-live": "polite" });
-            document.body.append(toasts);
-        }
-        if (!document.querySelector('link[href*="/assets/css/friends.css"]')) {
-            document.head.append(h("link", { rel: "stylesheet", href: href("/assets/css/friends.css" + (version ? "?v=" + version : "")) }));
+        toasts = h("div", { class: "wgf wgf-toasts", role: "region", "aria-label": "Notifications", "aria-live": "polite" });
+        document.body.append(toasts);
+        if (!document.querySelector('link[href*="/assets/css/messages.css"]')) {
+            document.head.append(h("link", { rel: "stylesheet", href: href("/assets/css/messages.css" + (version ? "?v=" + version : "")) }));
         }
         return toasts;
     }
@@ -309,7 +352,6 @@
     function openChat(url) {
         const target = href(url);
         // The about:blank toolbar shows pages in its frame; everywhere else this tab moves.
-        const frame = document.getElementById("webgfa-page");
         if (frame) frame.src = target;
         else location.assign(target);
     }
@@ -375,7 +417,11 @@
     /* ---------- Starting and stopping ---------- */
 
     function stop() {
+        generation++;
+        starting = null;
         account = null;
+        unreadAt = "";
+        if (trigger) trigger.hidden = true;
         clearTimeout(checkTimer);
         clearTimeout(pollTimer);
         clearTimeout(retryTimer);
@@ -387,30 +433,63 @@
         shown.clear();
     }
 
-    // `me` is { id } of the Messages account when the caller already knows it (friends.js does).
-    function start(me) {
+    function start() {
         if (account) return Promise.resolve(account);
+        const ticket = generation;
         starting ??= (async () => {
             if (outerPageListens()) return null;
-            let id = me?.id;
-            if (!id) {
-                try {
-                    id = (await query("session"))?.user?.id;
-                } catch {
-                    id = null;
-                }
-            }
-            if (!id || account) return account;
+            let id;
+            try { id = (await query("session"))?.user?.id; }
+            catch { return null; }
+            if (!id || account || ticket !== generation) return account;
             account = { id };
+            if (trigger) trigger.hidden = false;
+            updateUnread(0, "");
+            // Don't wait for a stream that some networks buffer or never open.
             connect();
-            if (!source) fallbackPoll();
+            if (source) schedule(1000);
+            else {
+                check();
+                fallbackPoll();
+            }
             return account;
-        })().finally(() => { starting = null; });
+        })().finally(() => { if (ticket === generation) starting = null; });
         return starting;
     }
 
     WebGFA.messageToasts = { start, stop, check };
     if (script?.hasAttribute("data-autostart")) {
+        attachInbox();
+        if (frame) {
+            document.addEventListener("webgfa:toolbar-ready", attachInbox, { once: true });
+            window.addEventListener("webgfa:chat-unread", ({ detail }) => {
+                if (account && detail?.id === account.id) updateUnread(detail.count, detail.at);
+            });
+            // Signing in or out in the page frame doesn't reload its toolbar.
+            let username;
+            let visit = 0;
+            const refresh = async () => {
+                markCurrentPage();
+                const ticket = ++visit;
+                // WebGFA revalidates its HTML and embeds the current user. Messages and some
+                // games serve their own documents, so check the session directly for those.
+                const pageUser = frame.contentDocument?.querySelector('meta[name="webgfa-user"]')?.content;
+                const name = pageUser || (WebGFA.getUser ? await WebGFA.getUser(true) :
+                    await fetch(href("/api/get-user"), { cache: "no-store" })
+                        .then(response => response.ok ? response.json() : null).then(data => data?.user).catch(() => null));
+                if (ticket !== visit || !name) return;
+                if (name !== username) stop();
+                username = name;
+                if (name !== "guest") start();
+            };
+            frame.addEventListener("load", refresh);
+            refresh();
+            return;
+        }
+        if (trigger) {
+            start();
+            return;
+        }
         // Game pages come first: wait until the page has loaded and gone idle.
         const idle = () => ("requestIdleCallback" in window ? requestIdleCallback(() => start(), { timeout: 4000 }) : setTimeout(() => start(), 1500));
         if (document.readyState === "complete") idle();

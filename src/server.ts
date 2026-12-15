@@ -814,13 +814,11 @@ function serveHtmlFile(
     if (!imported) {
       const hasNav = html.includes("wg-nav");
       const hasMasthead = html.includes("wg-masthead");
-      const hasFriendsDrawer = html.includes("data-friends-drawer");
       if (hasNav && !signedIn && !offline) {
         filteredTags.push("<script src='/assets/js/account-nudge.js' defer></script>");
       }
-      if (hasNav || hasFriendsDrawer || isToolbar) {
-        filteredTags.push("<link rel='stylesheet' href='/assets/css/friends.css'>");
-        filteredTags.push("<script src='/assets/js/friends.js' defer></script>");
+      if ((signedIn && hasNav) || isToolbar) {
+        filteredTags.push("<link rel='stylesheet' href='/assets/css/messages.css'>");
       }
       if (hasMasthead || isToolbar) {
         filteredTags.push("<script src='/assets/js/announcements.js' defer></script>");
@@ -840,13 +838,13 @@ function serveHtmlFile(
       filteredTags.unshift(panicTag());
     }
 
-    // New-message toasts, on every page a signed-in person opens (imported games too). Guests never get the script.
-    if (signedIn) {
+    // A toolbar can outlive a login or logout in its page frame.
+    if (signedIn || isToolbar) {
       filteredTags.push(`<script src="${stampedAsset("/assets/js/message-toasts.js")}" defer data-autostart></script>`);
     }
     // The about:blank cloak builds its popup in script, so hand it stamped URLs for the toolbar files.
     if (!imported) {
-      filteredTags.unshift(`<meta name="webgfa-cloak-assets" data-nav="${stampedAsset("/assets/js/about-blank-navigation.js")}" data-css="${stampedAsset("/assets/css/about-blank.css")}" data-friends="${stampedAsset("/assets/js/friends.js")}">`);
+      filteredTags.unshift(`<meta name="webgfa-cloak-assets" data-nav="${stampedAsset("/assets/js/about-blank-navigation.js")}" data-css="${stampedAsset("/assets/css/about-blank.css")}">`);
     }
 
     const game = !offline && normalizedPath.startsWith("/games/") && lookupGame(request.url);

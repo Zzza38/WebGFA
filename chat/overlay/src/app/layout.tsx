@@ -16,7 +16,7 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return <html lang="en" data-appearance="dark"><body data-friends-drawer><Script src="/assets/js/site.js" strategy="afterInteractive" />{children}</body></html>;
+  return <html lang="en" data-appearance="dark"><head><link rel="stylesheet" href="/assets/css/messages.css" /></head><body><Script src="/assets/js/site.js" strategy="afterInteractive" />{children}</body></html>;
 }
 
 

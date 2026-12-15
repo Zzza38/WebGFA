@@ -813,7 +813,7 @@ iframe {
     display: none;
 }
 
-/* Phones: with the Friends button showing, the search box (which can't shrink past its padding) used to
+/* Phones: with the Messages button showing, the search box (which can't shrink past its padding) used to
    spill over the Full screen button. Tighter spacing leaves it room, and its results open full width. */
 @media (max-width: 480px) {
     .toolbar {
@@ -1075,7 +1075,7 @@ iframe {
 }
 
 /* The leaderboard trophy is the first button to go on narrow phones, so the search box keeps room.
-   Signed-in players also have the Friends button; the board stays one tap away in the site nav. */
+   Signed-in players also have the Messages button; the board stays one tap away in the site nav. */
 @media (max-width: 420px) {
     .toolbar:has(.wgf-trigger--toolbar:not([hidden])) #page-leaderboard {
         display: none;

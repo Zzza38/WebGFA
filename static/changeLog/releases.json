@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.115",
+    "date": "2026-12-14",
+    "notes": [
+      "Open Messages, choose New message and search for a username. Your message goes straight to their inbox without a friend request.",
+      "Your existing chats are still there. You can block or report someone from the chat menu."
+    ]
+  },
+  {
     "version": "2.0.114",
     "date": "2026-12-14",
     "notes": [

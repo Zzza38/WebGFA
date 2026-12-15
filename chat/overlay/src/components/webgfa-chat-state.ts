@@ -3,7 +3,7 @@ import type { AppState } from './app-state';
 export type ChatContext = {
   user: Pick<AppState['context']['user'], 'id' | 'displayName'>;
   school: Pick<AppState['context']['school'], 'id' | 'name'>;
-  community: Pick<AppState['context']['community'], 'chatPush' | 'unreadChats' | 'unreadAt' | 'incomingRequests'>;
+  community: Pick<AppState['context']['community'], 'chatPush' | 'unreadChats' | 'unreadAt'>;
   staff: AppState['context']['staff'];
 };
 

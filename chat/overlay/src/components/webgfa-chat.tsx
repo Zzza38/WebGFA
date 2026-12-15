@@ -37,7 +37,12 @@ export function WebGfaChat({ initial, initialQuery, renderedAt }: {
     if (at < unreadAt.current) return;
     unreadAt.current = at;
     setUnread(count);
-  }, []);
+    if (parent !== window) {
+      try {
+        parent.dispatchEvent(new CustomEvent('webgfa:chat-unread', { detail: { id: initial.user.id, count, at } }));
+      } catch { /* A cross-origin embed cannot update the toolbar directly. */ }
+    }
+  }, [initial.user.id]);
 
   const refresh = useCallback(async () => {
     const request = ++latestRequest.current;
@@ -73,11 +78,8 @@ export function WebGfaChat({ initial, initialQuery, renderedAt }: {
     window.addEventListener('popstate', pop);
     window.addEventListener('pageshow', restored);
     document.addEventListener('visibilitychange', visibility);
-    // The site-wide Friends drawer changed a friendship, so the People badge may be out of date.
-    window.addEventListener('webgfa:friends-changed', visibility);
     navigator.serviceWorker?.addEventListener('message', activity);
     return () => {
-      window.removeEventListener('webgfa:friends-changed', visibility);
       ++latestRequest.current;
       window.clearInterval(timer);
       window.removeEventListener('online', connection);
@@ -115,7 +117,7 @@ export function WebGfaChat({ initial, initialQuery, renderedAt }: {
         </button>
         <button type="button" aria-current={viewingPeople ? 'page' : undefined} onClick={() => navigate('people')}
           className={cn(navTab, viewingPeople && 'bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft')}>
-          <Icon name="users" size={16} />People{context.community.incomingRequests > 0 && <span className={countPill} aria-label={context.community.incomingRequests + ' pending requests'}>{context.community.incomingRequests}</span>}
+          <Icon name="users" size={16} />People
         </button>
       </nav>
     </header>

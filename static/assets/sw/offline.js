@@ -13,7 +13,7 @@
     ...rootFiles, "/assets/json/public-catalog.json", "/assets/css/webgfa.css", "/assets/css/about-blank.css",
     "/assets/js/site.js", "/assets/js/panic-key.js", "/assets/js/frame-debug.js", "/assets/js/app-logins.js",
     "/assets/js/about-blank-navigation.js", "/assets/js/offline-catalog.js",
-    "/assets/js/announcements.js", "/assets/js/friends.js",
+    "/assets/js/announcements.js", "/assets/js/message-toasts.js", "/assets/css/messages.css",
     "/assets/js/save-sync.js", "/assets/js/save-engine.js", "/assets/js/save-units.js", "/assets/js/game-idb.js",
     "/assets/js/taste-visit.js", "/assets/media/images/webgfa-logo.png",
     ...["catalog-imports", "game-artwork-sources", "game-artwork", "tool-artwork", "game-artwork-cdn"]
