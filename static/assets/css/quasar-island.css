@@ -100,6 +100,7 @@
     & .label small { font-weight:400; color:var(--muted); margin-top:3px; font-size:11px }
     & .due { font-size:11.5px; color:var(--muted); white-space:nowrap }
     & .due.today { color:var(--accent) }
+    & .due.overdue { color:color-mix(in srgb,var(--danger) 68%,white); text-align:right; white-space:pre-line }
     & .edit { color:var(--muted); width:16px; height:28px }
     & .edit .i { width:14px; height:14px }
     & .list { max-height:145px; overflow:auto; scrollbar-width:thin }
@@ -116,6 +117,12 @@
 @media (min-width:565px) {
     #quasar-island .blocks { display:grid; grid-template-columns:1fr 1.25fr }
     #quasar-island .hw { display:flex; flex-direction:column; justify-content:center }
+    /* Let the adjacent card set the height. A long list must not stretch the popup. */
+    #quasar-island .quasar-block.loaded + .hw .list:has(.todo:nth-child(4)) {
+        flex:1 1 145px;
+        height:145px;
+        max-height:none;
+    }
 }
 @media (min-width:471px) and (max-width:564px) {
     #quasar-island .hw { margin-top:12px }

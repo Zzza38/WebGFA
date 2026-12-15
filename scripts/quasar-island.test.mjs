@@ -66,7 +66,7 @@ async function origins(t, state) {
       window.onmessage = e => {
         if (e.source !== parent || e.origin !== location.origin || e.data.type !== 'quasar:block-data') return;
         document.querySelector('button').textContent = e.data.block.periods[0].class.name;
-        parent.postMessage({type:'quasar:block-height',height:180}, location.origin);
+        parent.postMessage({type:'quasar:block-height',height:299}, location.origin);
       };
       onkeydown = e => { if (e.key === 'Escape') parent.postMessage({type:'quasar:block-close'}, location.origin); };
       parent.postMessage({type:'quasar:block-ready'}, location.origin);
@@ -106,11 +106,12 @@ async function origins(t, state) {
       task.className = data.classes.find(row => row.id === task.classId)?.name;
       task.version++;
     }
-    const serverTime = date(0);
+    const serverTime = data.serverTime || date(0);
     if (!data.native) return { ...data, serverTime };
+    const localClock = new Intl.DateTimeFormat('en-GB', { timeZone: data.timeZone, hour: '2-digit', minute: '2-digit' });
     const periods = data.periods.map((p, index) => ({
       ...p, date: data.today, status: index ? 'upcoming' : 'current',
-      start: p.startAt.slice(11,16), end: p.endAt.slice(11,16),
+      start: localClock.format(new Date(p.startAt)), end: localClock.format(new Date(p.endAt)),
       class: { id: data.classes[index].id, name: p.name, room: p.room, teacher: index ? 'Ms. Rivera' : 'Mr. Lee',
         color: index ? '#2667b8' : '#9034af' },
     }));
@@ -201,6 +202,78 @@ test('Quasar toolbar popup', async t => {
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
   });
 
+  await t.test('long homework lists fill the native card height and mark overdue work on the school clock', async sub => {
+    const { page, trigger, dialog } = await visit(sub, 'direct', {}, data => {
+      data.native = true;
+      data.timeZone = 'America/New_York';
+      data.serverTime = '2026-12-15T13:20:00Z';
+      data.today = '2026-12-15';
+      data.periods[0].startAt = '2026-12-15T13:10:00Z';
+      data.periods[0].endAt = '2026-12-15T13:50:00Z';
+      data.periods[1].startAt = '2026-12-15T13:51:00Z';
+      data.periods[1].endAt = '2026-12-15T14:10:00Z';
+      const task = (title, dueDate, dueTime = null, completed = false) =>
+        ({ ...data.tasks[0], id: randomUUID(), title, dueDate, dueTime, completed });
+      data.tasks = [
+        task('Past date', '2026-12-11'), task('Earlier today', data.today, '08:19'),
+        task('This minute', data.today, '08:20'), task('Later today', data.today, '09:00'),
+        task('All day', data.today), ...Array.from({ length: 10 }, (_, i) => task('Reading ' + i, null)),
+        task('Finished', '2026-12-11', null, true),
+      ];
+    });
+    await trigger.press('Enter');
+    await dialog.locator('iframe.loaded').waitFor();
+    await page.waitForTimeout(600);
+    const list = dialog.locator('.list');
+    const height = () => list.evaluate(el => el.clientHeight);
+    const cardHeight = await dialog.locator('iframe.loaded').evaluate(el => el.clientHeight);
+    assert.ok(await height() > 200);
+    assert.ok(Math.abs(await height() - (cardHeight - 48)) <= 1);
+    assert.equal(await dialog.locator('.count').innerText(), '15');
+    assert.deepEqual(await list.locator('.overdue').allTextContents(), ['Overdue\nToday', 'Overdue\nDec 11']);
+    assert.deepEqual((await list.locator('.label span').allTextContents()).slice(0, 5),
+      ['Earlier today', 'This minute', 'Later today', 'All day', 'Past date']);
+    assert.equal(await list.locator('.today').count(), 3);
+    assert.equal(await list.locator('.done .due').innerText(), 'Done');
+    await capture(page, 'homework-tall');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    assert.equal(await height(), 145);
+    await capture(page, 'homework-stacked');
+  });
+
+  await t.test('today moves ahead of past dates after a toggle and at school midnight between polls', async sub => {
+    const { page, trigger, dialog } = await visit(sub, 'direct', {}, data => {
+      data.timeZone = 'America/New_York';
+      data.serverTime = '2026-12-16T04:59:00Z';
+      data.today = '2026-12-15';
+      const task = (title, dueDate) => ({ ...data.tasks[0], id: randomUUID(), title, dueDate, dueTime: null });
+      data.tasks = [task('Old', '2026-12-01'), task('Undated', null), task('New day', '2026-12-16'),
+        task('Current day', '2026-12-15'), task('Future', '2026-12-17')];
+    });
+    await trigger.press('Enter');
+    const list = dialog.locator('.list');
+    const names = () => list.locator('.label span').allTextContents();
+    await list.locator('.today').waitFor();
+    assert.deepEqual(await names(), ['Current day', 'Old', 'New day', 'Future', 'Undated']);
+    const check = list.getByRole('button', { name: 'Toggle assignment Current day' });
+    await check.click();
+    await list.locator('.done').waitFor();
+    assert.deepEqual(await names(), ['Old', 'New day', 'Future', 'Undated', 'Current day']);
+    await check.click();
+    await list.locator('.today').waitFor();
+    assert.deepEqual(await names(), ['Current day', 'Old', 'New day', 'Future', 'Undated']);
+    const reads = state.reads;
+    await page.evaluate(() => {
+      const original = Date.now;
+      Date.now = () => original() + 61000;
+    });
+    await list.locator('.todo:first-child').getByText('New day', { exact: true }).waitFor();
+    assert.equal(state.reads, reads);
+    assert.deepEqual(await names(), ['New day', 'Old', 'Current day', 'Future', 'Undated']);
+    assert.equal(await list.locator('.overdue').count(), 2);
+  });
+
   await t.test('hover reveals the schedule and leaves the game usable after dismissal', async sub => {
     const { page, toolbar, trigger, dialog } = await visit(sub, 'direct');
     await trigger.hover();
@@ -256,6 +329,8 @@ test('Quasar toolbar popup', async t => {
     const { page, trigger, dialog } = await visit(sub, 'direct', {}, data => {
       const task = (title, dueDate, dueTime = null, completed = false) =>
         ({ ...data.tasks[0], id: randomUUID(), title, dueDate, dueTime, completed });
+      data.serverTime = '2026-12-15T12:00:00Z';
+      data.today = '2026-12-15';
       data.tasks = [
         ...Array.from({ length: 7 }, (_, i) => task('Old ' + i, '2025-09-01', null, true)),
         task('Undated', null), task('Afternoon', '2026-09-01', '14:00'),
