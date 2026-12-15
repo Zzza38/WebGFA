@@ -29,13 +29,7 @@ function createPanel() {
                 <button id="quasar-action" hidden></button>
             </div>
             <div class="blocks" hidden>
-                <section class="schedule" aria-label="Class schedule">
-                    <div class="now">
-                        <div><div class="eyebrow"></div><h2></h2><span class="when"></span></div>
-                        <div class="clock"><span class="time"></span><small></small></div>
-                    </div>
-                    <div class="nextline"><small>Next</small><span></span><time></time></div>
-                </section>
+                <p class="block-status" role="status"></p>
                 <section class="hw">
                     <h3>Homework <span class="count"></span>
                         <button class="round" id="quasar-add" title="New assignment" aria-label="New assignment">${icon("plus")}</button>
@@ -218,51 +212,6 @@ function dueLabel(task, today) {
     return new Date(date).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
 }
 
-function showSchedule(root, data, now) {
-    const periods = data.periods || [];
-    const current = periods.find((period) => Date.parse(period.startAt) <= now && Date.parse(period.endAt) > now);
-    const next =
-        periods.find((period) => Date.parse(period.startAt) > now) ||
-        (Date.parse(data.nextPeriod?.startAt) > now ? data.nextPeriod : null);
-    const between =
-        !current &&
-        next &&
-        periods.some((p) => Date.parse(p.endAt) <= now) &&
-        periods.some((p) => p.startAt === next.startAt);
-    const isBreak = ["break", "lunch"].includes(current?.kind) || between || current?.name === "Free period";
-    const heading = current?.name || (between ? "Break" : periods.length ? "No class now" : "No classes today");
-    const text = (selector, value) => {
-        const element = root.querySelector(selector);
-        if (element.textContent !== value) element.textContent = value;
-    };
-    text(".eyebrow", isBreak ? "Break" : current?.kind === "other" ? "Now" : current ? "In class" : "Schedule");
-    text("h2", heading);
-    const room = current?.room;
-    const location = room && !/^room\b/i.test(room) ? "Room " + room : room;
-    text(".when", [location, current?.label !== heading && current?.label].filter(Boolean).join(" · "));
-    const end = current?.endAt || next?.startAt;
-    const seconds = Math.ceil((Date.parse(end) - now) / 1000);
-    const timed = seconds > 0 && seconds < 86400;
-    root.querySelector(".clock").hidden = !timed;
-    if (timed) {
-        const parts = [Math.floor(seconds / 60) % 60, seconds % 60];
-        if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
-        text(".time", parts.map((n) => String(n).padStart(2, "0")).join(":"));
-        text(".clock small", current || between ? "remaining" : "until class");
-    }
-    root.querySelector(".nextline").hidden = !next;
-    if (next) {
-        text(".nextline span", next.name);
-        const time = new Date(next.startAt).toLocaleTimeString("en-US", {
-            timeZone: data.timeZone,
-            hour: "numeric",
-            minute: "2-digit",
-            weekday: next.date && next.date !== data.today ? "short" : undefined,
-        });
-        text(".nextline time", time);
-    }
-}
-
 export function mountQuasarIsland({ trigger, controller, onOpen }) {
     const abort = new AbortController();
     const { signal } = abort;
@@ -281,14 +230,16 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
     document.body.append(island, reminder);
     const find = (selector) => island.querySelector(selector);
     const panel = find(".panel");
-    const fallback = find(".schedule");
-    let card, connected, retire;
+    const status = find(".block-status");
+    let card, connected, retire, loadingTimer;
     function removeCard() {
         clearTimeout(retire);
+        clearTimeout(loadingTimer);
         card?.remove();
         card = null;
         connected = false;
-        fallback.hidden = false;
+        status.hidden = false;
+        status.textContent = "Schedule unavailable.";
     }
 
     function sendBlock() {
@@ -307,7 +258,11 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
             card.title = "Quasar class schedule";
             card.className = "quasar-block";
             card.src = "/tools/quasar/toolbar-block";
-            fallback.after(card);
+            status.textContent = "Loading schedule…";
+            status.after(card);
+            loadingTimer = setTimeout(() => {
+                status.textContent = "Schedule unavailable.";
+            }, 12_000);
         } else sendBlock();
     }
 
@@ -320,7 +275,8 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         } else if (type === "quasar:block-height" && connected && Number.isFinite(height) && height > 0) {
             card.style.height = Math.min(4096, Math.ceil(height)) + "px";
             card.classList.add("loaded");
-            fallback.hidden = true;
+            clearTimeout(loadingTimer);
+            status.hidden = true;
         } else if (type === "quasar:block-close") close(true);
         else if (type === "quasar:block-open") {
             close();
@@ -339,17 +295,10 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
     let open = false,
         held = false,
         leaveTimer,
-        tickTimer,
         editing = null;
     let snapshot = { status: "loading" },
         savedAt = 0,
         activeSave = null;
-
-    function tick() {
-        if (open && !fallback.hidden && snapshot.status === "ready") {
-            showSchedule(island, snapshot, (Date.parse(snapshot.serverTime) || savedAt) + Date.now() - savedAt);
-        }
-    }
 
     function message(value) {
         notice.textContent = value;
@@ -369,7 +318,6 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         clearTimeout(leaveTimer);
         if (!open) return;
         held = open = false;
-        clearInterval(tickTimer);
         // Keep the card in place through the closing animation.
         retire = setTimeout(removeCard, 380);
         island.inert = true;
@@ -389,8 +337,6 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         trigger.setAttribute("aria-expanded", "true");
         island.inert = false;
         controller.setOpen(true);
-        tick();
-        tickTimer = setInterval(tick, 1000);
         motion.set(true);
     }
 
@@ -554,8 +500,7 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
             fields.classId.replaceChildren();
             list.replaceChildren();
             setBusy(false);
-            for (const child of island.querySelectorAll("h2,.when,.time,.nextline span,.nextline time,.count"))
-                child.textContent = "";
+            find(".count").textContent = "";
         }
         if (!same || data.serverTime !== snapshot.serverTime) savedAt = data.receivedAt || Date.now();
         snapshot = data;
@@ -565,7 +510,6 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         find(".state").hidden = ready;
         find(".blocks").hidden = !ready;
         if (ready) {
-            tick();
             if (redraw) renderList();
             if (firstLoad) list.scrollTop = 0;
             if (activeSave) setBusy(true);

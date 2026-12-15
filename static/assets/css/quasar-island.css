@@ -65,26 +65,16 @@
     & .round:hover { background:#8896b646; color:var(--accent) }
 }
 #quasar-island {
-    & :is(.cap,.name,.now,.nextline,.todo,.row) { display:flex; align-items:center }
+    & :is(.cap,.name,.todo,.row) { display:flex; align-items:center }
     & .cap { justify-content:space-between; gap:8px; user-select:none; background:#08080c; border-radius:24px 24px 0 0; padding:12px 17px 6px }
     & .cap .name { gap:6px; font-size:13px; font-weight:600; letter-spacing:-.03em }
     & .cap .q { width:18px; height:18px }
     & .blocks { background:#08080c; border-radius:0 0 24px 24px; padding:10px; gap:9px }
     & .quasar-block { display:block; position:absolute; visibility:hidden; width:100%; min-width:0; height:1px; border:0; border-radius:28px; background:transparent; color-scheme:normal }
     & .quasar-block.loaded { position:static; visibility:visible }
-    & .schedule { background:linear-gradient(150deg,#423965,#242039); padding:13px; border-radius:18px; min-width:0; overflow-wrap:anywhere }
+    & .block-status { display:grid; place-items:center; min-height:145px; color:var(--muted); font-size:13px }
     & .hw { background:#1b1b22; border-radius:18px; padding:11px; min-width:0 }
-    & .now { display:block; padding:0 0 8px; justify-content:space-between; gap:10px }
-    & :is(h2,h3,p) { margin:0 }
-    & h2 { font-size:24px; line-height:1.15; letter-spacing:-.047em; font-weight:650 }
-    & .when { display:block; font-size:12px; color:var(--muted); margin:2px 0 }
-    & .eyebrow { color:var(--accent); display:flex; align-items:center; gap:6px; font-size:10px; letter-spacing:.09em; font-weight:700; margin-bottom:5px; text-transform:uppercase }
-    & .eyebrow:before { content:''; width:6px; height:6px; background:currentColor; border-radius:50% }
-    & .clock { letter-spacing:-.04em; line-height:1; font-weight:520; color:var(--accent); font-variant-numeric:tabular-nums; margin:10px 0 2px; font-size:32px }
-    & .clock small { font-size:11px; letter-spacing:0; margin-left:5px; color:var(--muted) }
-    & .nextline { gap:7px; padding:5px 0; font-size:12px; font-weight:550 }
-    & .nextline small { font-size:12px; color:var(--muted); font-weight:400 }
-    & .nextline time { margin-left:auto; color:var(--muted); font-weight:500; white-space:nowrap }
+    & :is(h3,p) { margin:0 }
     & .hw h3 { display:flex; align-items:center; gap:7px; font-size:15px; letter-spacing:-.03em; font-weight:600 }
     & #quasar-add { margin-left:auto; color:var(--accent) }
     & #quasar-add svg { width:17px; height:17px }
@@ -131,15 +121,6 @@
 }
 @media (max-width:470px) {
     #quasar-island .hw { margin-top:8px }
-    #quasar-island {
-        & .now { display:flex; padding-bottom:3px }
-        & .clock { margin:0; font-size:24px }
-        & .clock small { display:block; text-align:right; margin-top:5px }
-        & .schedule { padding:9px 12px }
-        & .nextline { padding-bottom:0 }
-        & .eyebrow { display:none }
-        & h2 { font-size:20px }
-    }
 }
 #quasar-reminder {
     position:fixed;

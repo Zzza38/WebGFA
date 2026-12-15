@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.124",
+    "date": "2026-12-15",
+    "note": "The Quasar toolbar no longer flashes the old purple schedule while your class card loads."
+  },
+  {
     "version": "2.0.123",
     "date": "2026-12-15",
     "notes": [

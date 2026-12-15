@@ -181,7 +181,7 @@ test('Quasar toolbar popup', async t => {
     await page.waitForTimeout(520);
     const card = iframe.contentFrame();
     await card.getByText('Algebra', { exact:true }).waitFor();
-    assert.equal(await dialog.locator('.schedule').isVisible(), false);
+    assert.equal(await dialog.locator('.block-status').isVisible(), false);
     await dialog.getByText('Graph equations', { exact:true }).waitFor();
     const clock = card.getByTitle('Show seconds');
     if (quasarBuild) {
@@ -200,6 +200,44 @@ test('Quasar toolbar popup', async t => {
     await page.keyboard.press('Escape');
     await dialog.locator('iframe').waitFor({ state: 'detached' });
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+  });
+
+  await t.test('slow, failed and retried native card never paint a replacement schedule', async sub => {
+    const { page, trigger, dialog } = await visit(sub, 'direct', {}, data => { data.native = true; });
+    await page.evaluate(() => {
+      window.legacyFrames = 0;
+      function sample() {
+        const root = document.querySelector('#quasar-island');
+        if (root?.querySelector('.schedule,.clock,.nextline') || /In class|remaining|Room 217/.test(root?.textContent)) window.legacyFrames++;
+        requestAnimationFrame(sample);
+      }
+      sample();
+      new MutationObserver(sampleOnce).observe(document.body, { childList: true, subtree: true });
+      function sampleOnce() {
+        if (document.querySelector('#quasar-island .schedule')) window.legacyFrames++;
+      }
+    });
+    const path = '**/tools/quasar/toolbar-block';
+    await page.route(path, route => route.abort());
+    await trigger.press('Enter');
+    await dialog.getByText('Loading schedule…').waitFor();
+    await dialog.getByText('Graph equations').waitFor();
+    await page.waitForTimeout(600);
+    await capture(page, 'failed-card');
+    await page.keyboard.press('Escape');
+    await dialog.locator('iframe').waitFor({ state: 'detached' });
+    await page.unroute(path);
+    let resume;
+    const delayed = new Promise(resolve => { resume = resolve; });
+    await page.route(path, async route => { await delayed; await route.continue(); });
+    await trigger.press('Enter');
+    await dialog.getByText('Loading schedule…').waitFor();
+    await page.waitForTimeout(600);
+    resume();
+    await dialog.locator('iframe.loaded').waitFor();
+    await dialog.locator('.todo .check').click();
+    await dialog.locator('.todo.done').waitFor();
+    assert.equal(await page.evaluate(() => window.legacyFrames), 0);
   });
 
   await t.test('long names fit beside a scrollable homework list at Chromebook and phone widths', async sub => {
@@ -270,10 +308,7 @@ test('Quasar toolbar popup', async t => {
     const clip = await dialog.evaluate(el => el.style.clipPath);
     assert.match(clip, /^path\(/);
     await capture(page, 'desktop');
-    const clock = dialog.locator('.schedule .clock .time');
-    const first = await clock.innerText();
-    assert.match(first, /^\d{1,2}:\d{2}$/);
-    await page.waitForFunction(value => document.querySelector('.schedule .clock .time').innerText !== value, first);
+    await dialog.getByText('Schedule unavailable.').waitFor();
     await page.mouse.move(5, 510);
     await toolbar.locator('#page-quasar[aria-expanded="false"]').waitFor();
     await page.waitForFunction(() => document.querySelector('#quasar-island')?.style.clipPath === 'inset(50%)');
