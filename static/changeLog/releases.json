@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.119",
+    "date": "2026-12-15",
+    "note": "The Quasar popup gives class details and assignment titles more room and restores the previous homework order and dates."
+  },
+  {
     "version": "2.0.118",
     "date": "2026-12-15",
     "note": "Toolbar homework puts today's assignments first, marks overdue work and shows more rows beside your schedule."

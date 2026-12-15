@@ -112,7 +112,7 @@ async function origins(t, state) {
     const periods = data.periods.map((p, index) => ({
       ...p, date: data.today, status: index ? 'upcoming' : 'current',
       start: localClock.format(new Date(p.startAt)), end: localClock.format(new Date(p.endAt)),
-      class: { id: data.classes[index].id, name: p.name, room: p.room, teacher: index ? 'Ms. Rivera' : 'Mr. Lee',
+      class: { id: data.classes[index].id, name: p.name, room: p.room, teacher: p.teacher ?? (index ? 'Ms. Rivera' : 'Mr. Lee'),
         color: index ? '#2667b8' : '#9034af' },
     }));
     return { ...data, serverTime, block: { serverTime, periods, today: data.today, timeZone: data.timeZone,
@@ -202,76 +202,61 @@ test('Quasar toolbar popup', async t => {
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
   });
 
-  await t.test('long homework lists fill the native card height and mark overdue work on the school clock', async sub => {
-    const { page, trigger, dialog } = await visit(sub, 'direct', {}, data => {
+  await t.test('long names fit beside a scrollable homework list at Chromebook and phone widths', async sub => {
+    const { page, trigger, dialog } = await visit(sub, 'direct', { viewport: { width: 1200, height: 580 } }, data => {
       data.native = true;
       data.timeZone = 'America/New_York';
       data.serverTime = '2026-12-15T13:20:00Z';
       data.today = '2026-12-15';
-      data.periods[0].startAt = '2026-12-15T13:10:00Z';
-      data.periods[0].endAt = '2026-12-15T13:50:00Z';
-      data.periods[1].startAt = '2026-12-15T13:51:00Z';
-      data.periods[1].endAt = '2026-12-15T14:10:00Z';
-      const task = (title, dueDate, dueTime = null, completed = false) =>
-        ({ ...data.tasks[0], id: randomUUID(), title, dueDate, dueTime, completed });
+      Object.assign(data.periods[0], {
+        name: 'SPANISH 2R', label: 'Period 2B', room: '109', teacher: 'MARTINEZ-SERRANO, ALEXANDRA',
+        startAt: '2026-12-15T13:10:00Z', endAt: '2026-12-15T13:50:00Z',
+      });
+      Object.assign(data.periods[1], {
+        name: 'Homeroom', teacher: '', room: '', startAt: '2026-12-15T13:51:00Z', endAt: '2026-12-15T14:10:00Z',
+      });
+      const task = (title, dueDate, className = 'ALGEBRA 2H', completed = false) =>
+        ({ ...data.tasks[0], id: randomUUID(), title, dueDate, className, completed });
       data.tasks = [
-        task('Past date', '2026-12-11'), task('Earlier today', data.today, '08:19'),
-        task('This minute', data.today, '08:20'), task('Later today', data.today, '09:00'),
-        task('All day', data.today), ...Array.from({ length: 10 }, (_, i) => task('Reading ' + i, null)),
-        task('Finished', '2026-12-11', null, true),
+        task('Unit 7 HW #4', '2026-12-11'), task('Class Engagement/Participation', '2026-12-11', 'SPANISH 2R'),
+        task('Unit 7 HW #5', data.today), task('Review the first chapter and write a short response', '2026-12-16', 'ENGLISH'),
+        ...Array.from({ length: 11 }, (_, i) => task('Reading ' + (i + 1), null, 'ENGLISH')),
+        task('Finished', '2026-12-01', 'ALGEBRA 2H', true),
       ];
     });
     await trigger.press('Enter');
-    await dialog.locator('iframe.loaded').waitFor();
+    const frame = dialog.locator('iframe.loaded');
+    await frame.waitFor();
     await page.waitForTimeout(600);
     const list = dialog.locator('.list');
-    const height = () => list.evaluate(el => el.clientHeight);
-    const cardHeight = await dialog.locator('iframe.loaded').evaluate(el => el.clientHeight);
-    assert.ok(await height() > 200);
-    assert.ok(Math.abs(await height() - (cardHeight - 48)) <= 1);
     assert.equal(await dialog.locator('.count').innerText(), '15');
-    assert.deepEqual(await list.locator('.overdue').allTextContents(), ['Overdue\nToday', 'Overdue\nDec 11']);
-    assert.deepEqual((await list.locator('.label span').allTextContents()).slice(0, 5),
-      ['Earlier today', 'This minute', 'Later today', 'All day', 'Past date']);
-    assert.equal(await list.locator('.today').count(), 3);
+    assert.deepEqual((await list.locator('.label span').allTextContents()).slice(0, 3),
+      ['Unit 7 HW #4', 'Class Engagement/Participation', 'Unit 7 HW #5']);
+    assert.deepEqual((await list.locator('.due').allTextContents()).slice(0, 3), ['Dec 11', 'Dec 11', 'Today']);
     assert.equal(await list.locator('.done .due').innerText(), 'Done');
-    await capture(page, 'homework-tall');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(300);
-    assert.equal(await height(), 145);
-    await capture(page, 'homework-stacked');
-  });
-
-  await t.test('today moves ahead of past dates after a toggle and at school midnight between polls', async sub => {
-    const { page, trigger, dialog } = await visit(sub, 'direct', {}, data => {
-      data.timeZone = 'America/New_York';
-      data.serverTime = '2026-12-16T04:59:00Z';
-      data.today = '2026-12-15';
-      const task = (title, dueDate) => ({ ...data.tasks[0], id: randomUUID(), title, dueDate, dueTime: null });
-      data.tasks = [task('Old', '2026-12-01'), task('Undated', null), task('New day', '2026-12-16'),
-        task('Current day', '2026-12-15'), task('Future', '2026-12-17')];
-    });
-    await trigger.press('Enter');
-    const list = dialog.locator('.list');
-    const names = () => list.locator('.label span').allTextContents();
-    await list.locator('.today').waitFor();
-    assert.deepEqual(await names(), ['Current day', 'Old', 'New day', 'Future', 'Undated']);
-    const check = list.getByRole('button', { name: 'Toggle assignment Current day' });
-    await check.click();
-    await list.locator('.done').waitFor();
-    assert.deepEqual(await names(), ['Old', 'New day', 'Future', 'Undated', 'Current day']);
-    await check.click();
-    await list.locator('.today').waitFor();
-    assert.deepEqual(await names(), ['Current day', 'Old', 'New day', 'Future', 'Undated']);
-    const reads = state.reads;
-    await page.evaluate(() => {
-      const original = Date.now;
-      Date.now = () => original() + 61000;
-    });
-    await list.locator('.todo:first-child').getByText('New day', { exact: true }).waitFor();
-    assert.equal(state.reads, reads);
-    assert.deepEqual(await names(), ['New day', 'Old', 'Current day', 'Future', 'Undated']);
-    assert.equal(await list.locator('.overdue').count(), 2);
+    for (const [width, height] of [[1200, 580], [1043, 530], [650, 530], [390, 844], [320, 640]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(350);
+      const box = await dialog.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width && box.y + box.height <= height);
+      const card = await frame.boundingBox();
+      const listHeight = await list.evaluate(el => el.clientHeight);
+      if (width >= 650) {
+        assert.ok(card.width >= 295);
+        assert.ok(Math.abs(listHeight - (card.height - 48)) <= 1);
+      } else assert.equal(listHeight, 145);
+      assert.ok(await list.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth));
+      const label = list.locator('.label span').nth(1);
+      assert.ok(await label.evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+      if (quasarBuild) {
+        const block = frame.contentFrame().locator('#toolbar-block');
+        assert.ok(await block.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= innerHeight + 1));
+        const teacher = frame.contentFrame().getByText('MARTINEZ-SERRANO, ALEXANDRA', { exact: true });
+        await teacher.waitFor();
+        if (width >= 650) assert.ok((await teacher.boundingBox()).height < 30);
+        await capture(page, 'roomy-' + width);
+      }
+    }
   });
 
   await t.test('hover reveals the schedule and leaves the game usable after dismissal', async sub => {

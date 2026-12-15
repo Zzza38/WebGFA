@@ -154,7 +154,7 @@ function mountMotion(trigger, island, panel, signal) {
         const center = rect.top + rect.height / 2;
         const anchor = rect.left + rect.width / 2;
         const origin = Math.round(trigger.closest("nav").getBoundingClientRect().bottom + 11);
-        const width = Math.min(innerWidth - 16, 525);
+        const width = Math.min(innerWidth - 16, innerWidth >= 650 ? 720 : 525);
         const left = Math.max(8, Math.min(innerWidth - width - 8, anchor - width / 2));
         Object.assign(bridge.style, {
             left: anchor - 29 + "px",
@@ -202,9 +202,8 @@ function mountMotion(trigger, island, panel, signal) {
     };
 }
 
-function byHomeworkPriority(a, b, today) {
+function byHomeworkPriority(a, b) {
     if (a.completed !== b.completed) return a.completed ? 1 : -1;
-    if (!a.completed && (a.dueDate === today) !== (b.dueDate === today)) return a.dueDate === today ? -1 : 1;
     if (!a.dueDate || !b.dueDate) return Number(!!b.dueDate) - Number(!!a.dueDate);
     return a.dueDate.localeCompare(b.dueDate) || (a.dueTime || "23:59").localeCompare(b.dueTime || "23:59");
 }
@@ -346,25 +345,10 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         savedAt = 0,
         activeSave = null;
 
-    let renderedMinute, renderedDate;
-    function tick(redraw = false) {
-        if (!open || snapshot.status !== "ready") return;
-        const now = (Date.parse(snapshot.serverTime) || savedAt) + Date.now() - savedAt;
-        if (!fallback.hidden) showSchedule(island, snapshot, now);
-        const minute = Math.floor(now / 60000);
-        if (!redraw && renderedMinute === minute) return;
-        renderedMinute = minute;
-        // Match Quasar's school date and minute even between polls or across midnight.
-        const clock = new Intl.DateTimeFormat("en-US", {
-            timeZone: snapshot.timeZone, year: "numeric", month: "2-digit", day: "2-digit",
-            hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-        });
-        const parts = Object.fromEntries(clock.formatToParts(now).map(part => [part.type, part.value]));
-        const today = [parts.year, parts.month, parts.day].join("-");
-        renderList(today, parts.hour + ":" + parts.minute);
-        if (renderedDate !== today) list.scrollTop = 0;
-        renderedDate = today;
-        if (activeSave) setBusy(true);
+    function tick() {
+        if (open && !fallback.hidden && snapshot.status === "ready") {
+            showSchedule(island, snapshot, (Date.parse(snapshot.serverTime) || savedAt) + Date.now() - savedAt);
+        }
     }
 
     function message(value) {
@@ -473,8 +457,8 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         for (const item of island.querySelectorAll(".hw button, input, textarea, select")) item.disabled = value;
     }
 
-    function renderList(schoolDate, nowTime) {
-        const tasks = [...(snapshot.tasks || [])].sort((a, b) => byHomeworkPriority(a, b, schoolDate));
+    function renderList() {
+        const tasks = [...(snapshot.tasks || [])].sort(byHomeworkPriority);
         const focused = document.activeElement || document.body;
         const row = focused.closest(".todo");
         const focusClass = focused.classList[0];
@@ -489,14 +473,11 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
                 <button class="label"><span></span><small></small></button>
                 <span class="due"></span><button class="edit">${icon("edit")}</button>`;
             item.querySelector(".label span").textContent = task.title;
+            item.querySelector(".label").title = task.title;
             item.querySelector("small").textContent = task.className || "";
             const due = item.querySelector(".due");
-            const today = !task.completed && task.dueDate === schoolDate;
-            const overdue = !task.completed && task.dueDate && (task.dueDate < schoolDate ||
-                (today && task.dueTime && task.dueTime < nowTime));
-            due.textContent = (overdue ? "Overdue\n" : "") + dueLabel(task, schoolDate);
-            due.classList.toggle("today", today && !overdue);
-            due.classList.toggle("overdue", !!overdue);
+            due.textContent = dueLabel(task, snapshot.today);
+            due.classList.toggle("today", !task.completed && !!task.dueDate && task.dueDate === snapshot.today);
             due.title = [task.dueDate, task.dueTime].filter(Boolean).join(" ");
             const check = item.querySelector(".check");
             check.setAttribute("aria-label", "Toggle assignment " + task.title);
@@ -584,8 +565,10 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         find(".state").hidden = ready;
         find(".blocks").hidden = !ready;
         if (ready) {
-            tick(redraw || firstLoad);
+            tick();
+            if (redraw) renderList();
             if (firstLoad) list.scrollTop = 0;
+            if (activeSave) setBusy(true);
         } else {
             const [text, label] = states[data.status] || states.error;
             find(".state .notice").textContent = (data.status === "error" && data.message) || text;
