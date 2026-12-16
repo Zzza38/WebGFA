@@ -16,7 +16,12 @@ test('Quasar receives only the current WebGFA identity and loses chat access on 
   const { registerQuasar } = await import('../src/quasar.ts');
   const { db, users, markEmailVerified } = await import('../src/database.ts');
   const app = Fastify();
+  let state = 'linked';
   const backend = createServer((req, res) => {
+    if (req.url.endsWith('/api/webgfa')) {
+      res.statusCode = state === 'denied' ? 403 : state === 'down' ? 503 : 200;
+      return res.end(JSON.stringify({ status: state }));
+    }
     if (req.url.endsWith('/events')) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write('first');
@@ -41,7 +46,7 @@ test('Quasar receives only the current WebGFA identity and loses chat access on 
   const url = (await app.listen({ host: '127.0.0.1', port: 0 })) + '/tools/quasar';
   const headers = { cookie: 'uid=sample', authorization: 'ignored', 'x-webgfa-user': 'ignored', 'x-webgfa-bridge': 'ignored' };
   const read = async () => {
-    const response = await fetch(url, { headers });
+    const response = await fetch(url + '/api/read', { headers });
     assert.equal(response.headers.get('set-cookie'), null);
     assert.match(response.headers.get('cache-control'), /no-store/);
     const forwarded = await response.json();
@@ -51,6 +56,9 @@ test('Quasar receives only the current WebGFA identity and loses chat access on 
     return forwarded['x-webgfa-user'] && JSON.parse(Buffer.from(forwarded['x-webgfa-user'], 'base64url'));
   };
   assert.equal(await read(), undefined);
+  const prompt = await (await fetch(url, { headers })).text();
+  assert.match(prompt, /Create account/);
+  assert.match(prompt, /Sign in/);
   const toolbar = url + '/api/toolbar';
   const guest = await fetch(toolbar, { headers });
   assert.deepEqual(await guest.json(), { status: 'guest' });
@@ -64,6 +72,21 @@ test('Quasar receives only the current WebGFA identity and loses chat access on 
   const block = await (await fetch(url + '/toolbar-block', { headers })).json();
   assert.equal(block['x-webgfa-user'], undefined);
   assert.equal(db.prepare('SELECT COUNT(*) FROM quasar_identities').pluck().get(), 0);
+  assert.match(await (await fetch(url, { headers })).text(), /Create or connect Quasar account/);
+  const start = origin => fetch(url + '?start=1', { method: 'POST', headers: { ...headers, origin } });
+  assert.equal((await start('https://untrusted.example')).status, 403);
+  assert.equal(db.prepare('SELECT COUNT(*) FROM quasar_identities').pluck().get(), 0);
+  assert.ok((await (await start(new URL(url).origin)).json())['x-webgfa-user']);
+  state = 'new';
+  assert.match(await (await fetch(url, { headers })).text(), /Create or connect Quasar account/);
+  state = 'guest';
+  assert.match(await (await fetch(url, { headers })).text(), /Create account/);
+  state = 'denied';
+  assert.equal((await fetch(url, { headers })).status, 403);
+  state = 'down';
+  assert.equal((await fetch(url, { headers })).status, 502);
+  state = 'linked';
+  assert.ok((await (await fetch(url, { headers })).json())['x-webgfa-user']);
   const first = await read();
   const linked = await (await fetch(toolbar, { headers })).json();
   assert.equal(JSON.parse(Buffer.from(linked['x-webgfa-user'], 'base64url')).id, first.id);

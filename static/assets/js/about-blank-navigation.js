@@ -55,9 +55,17 @@ nav.innerHTML = `
             <a class="states-all" href="/tools/fileSave/" target="webgfa-page">All saves and states</a>
         </div>
     </div>
-    <button id="page-leaderboard" type="button" aria-label="Leaderboard" title="Leaderboard" hidden>
+    <button id="page-leaderboard" type="button" aria-label="Leaderboard" title="Leaderboard" aria-haspopup="dialog" aria-controls="leaderboard-panel" hidden>
         <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zm0 2H5v1a3 3 0 0 0 3 3m8-4h3v1a3 3 0 0 1-3 3m-4 3v4m-4 3h8m-6 0 .5-3h3l.5 3"/></svg>
     </button>
+    <dialog id="leaderboard-panel" class="report-panel" aria-labelledby="leaderboard-title">
+        <div class="states-head">
+            <h2 id="leaderboard-title"></h2>
+            <button class="report-close" type="button" aria-label="Close leaderboard" title="Close (Esc)" autofocus>
+                <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </div>
+    </dialog>
     <div class="report">
         <button id="page-report" type="button" aria-label="Report a broken game" title="Report a broken game"
             aria-haspopup="dialog" aria-expanded="false" aria-controls="report-panel">
@@ -884,32 +892,49 @@ window.addEventListener("blur", () => setTimeout(() => {
     if (document.activeElement === frame) closeStates();
 }));
 
-// Leaderboard: while a game is open, a trophy opens that game's board in the frame.
+// Open the score page separately so the running game keeps its frame and state.
 const leaderboardButton = nav.querySelector("#page-leaderboard");
-const leaderboardBoards = new Map();
-let leaderboardUrl = null;
+const leaderboardPanel = nav.querySelector("#leaderboard-panel");
 let leaderboardToken = 0;
+let leaderboardUrl;
 
 async function updateLeaderboardButton() {
     const token = ++leaderboardToken;
-    let game = null;
-    try { game = await openGameName(); } catch { game = null; }
-    let board = null;
-    if (game) {
-        if (!leaderboardBoards.has(game)) {
-            leaderboardBoards.set(game, fetch(new URL(`/api/leaderboards/public/resolve?game=${encodeURIComponent(game)}`, home))
-                .then(response => response.ok ? response.json() : null).catch(() => null));
-        }
-        board = await leaderboardBoards.get(game);
-    }
-    if (token !== leaderboardToken) return;
-    leaderboardUrl = board ? new URL(board.url, home).href : null;
-    leaderboardButton.hidden = !board;
-    const label = board ? filterSafe(`${board.title} leaderboard`) : "Leaderboard";
-    leaderboardButton.title = label;
-    leaderboardButton.setAttribute("aria-label", label);
+    leaderboardPanel.close();
+    leaderboardButton.hidden = true;
+    leaderboardUrl = null;
+    try {
+        const game = await openGameName();
+        if (!game || token !== leaderboardToken) return;
+        const url = new URL("/api/leaderboards/public/resolve", home);
+        url.searchParams.set("game", game);
+        const response = await fetch(url);
+        if (!response.ok) return;
+        const board = await response.json();
+        if (token !== leaderboardToken || !/^\/leaderboards\/[a-z0-9-]+\/$/.test(board?.url)) return;
+        leaderboardUrl = new URL(board.url, home).href;
+        const label = filterSafe(`${board.title} leaderboard`);
+        leaderboardButton.title = label;
+        leaderboardButton.setAttribute("aria-label", label);
+        leaderboardButton.hidden = false;
+    } catch { /* No board available. Check again on the next navigation. */ }
 }
-leaderboardButton.addEventListener("click", () => visit(leaderboardUrl));
+leaderboardButton.addEventListener("click", () => {
+    if (!leaderboardUrl || leaderboardPanel.open) return;
+    const scores = document.createElement("iframe");
+    scores.title = leaderboardButton.title;
+    scores.src = leaderboardUrl;
+    leaderboardPanel.querySelector("h2").textContent = scores.title;
+    scores.addEventListener("load", () => {
+        scores.contentDocument?.addEventListener("keydown", event => {
+            if (event.key === "Escape" && !event.defaultPrevented) leaderboardPanel.close();
+        });
+    });
+    leaderboardPanel.append(scores);
+    leaderboardPanel.showModal();
+});
+leaderboardPanel.querySelector("button").onclick = () => leaderboardPanel.close();
+leaderboardPanel.addEventListener("close", () => leaderboardPanel.querySelector("iframe")?.remove());
 frame.addEventListener("load", updateLeaderboardButton);
 updateLeaderboardButton();
 

@@ -235,7 +235,12 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         }
         document.body.appendChild(frame.frame);
         document.body.classList.add("scramjet-open");
-        frame.go(target());
+        try { frame.go(target()); }
+        catch (error) {
+            frame.frame.remove();
+            document.body.classList.remove("scramjet-open");
+            throw error;
+        }
         stage = "open";
         sync?.startPushing();
     }
@@ -253,11 +258,23 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
     async function main() {
         let user = null;
         try {
-            const res = await fetch("/api/spotify-web/me", { credentials: "same-origin" });
-            const me = res.ok ? await res.json() : {};
-            user = me.user ?? null;
+            const res = await fetch("/api/spotify-web/me", { credentials: "same-origin", signal: AbortSignal.timeout(15000) });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const me = await res.json();
+            if (!me || !(me.user === null || (typeof me.user === "string" && me.user))) throw new Error("Invalid response");
+            user = me.user;
             if (typeof me.site === "string" && /^https?:\/\/[^/]+$/.test(me.site)) site = me.site;
-        } catch { /* offline */ }
+        } catch (error) {
+            stage = "WebGFA account check failed";
+            const reason = error.name === "TimeoutError" ? "timed out" :
+                /^HTTP \d+$/.test(error.message) ? error.message : "no valid response";
+            debugError(stage + " (" + reason + ")");
+            $("start").hidden = false;
+            status(`Couldn't check your WebGFA account (${reason}). Reload to try again.`, "error");
+            $("open").textContent = "Try again";
+            $("open").onclick = () => location.reload();
+            return;
+        }
         if (!user) {
             $("gate").hidden = false;
             // Signed out of WebGFA (or the session ended): this device shouldn't keep a key for anyone's sign-ins.

@@ -743,6 +743,9 @@ function serveHtmlFile(
 
     const signedIn = Boolean(user) && user !== "guest";
     const headExtras: string[] = [];
+    if (/^\/games\/(?:downloaded|vendor-gn)\/117\/index\.html$/.test(normalizedPath)) {
+      headExtras.push(`<script src="${stampedAsset("/assets/js/space-waves.js")}"></script>`);
+    }
     // State.io creates its WebGL textures from relative URLs. They redirect to the CDN,
     // so the browser must request the images with CORS before the game sets their src.
     if (normalizedPath === "/games/downloaded/161/index.html" || normalizedPath === "/games/vendor-gn/161/index.html") {

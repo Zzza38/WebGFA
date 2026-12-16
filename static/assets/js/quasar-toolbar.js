@@ -31,7 +31,9 @@ async function request(body, summary) {
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-        const message = typeof data?.error === "string" ? data.error : "Quasar returned HTTP " + response.status + ".";
+        if (!body && response.status === 403 && ["guest", "setup"].includes(data?.status)) return { status: data.status };
+        const message = response.status === 403 ? "Quasar denied access to this account." :
+            typeof data?.error === "string" ? data.error : "Quasar returned HTTP " + response.status + ".";
         throw Object.assign(new Error(message), { status: response.status });
     }
     if (!["guest", "setup", "suspended", "ready"].includes(data?.status) ||
@@ -126,6 +128,7 @@ export function createQuasarController({ frame, openQuasar }) {
         } catch (error) {
             if (ticket !== sequence) return;
             if (error.status === 401) publish({ status: "guest" });
+            else if (error.status === 403) publish({ status: "error", message: error.message });
             else publish({ status: "error", accountId: snapshot.accountId,
                 message: error.status ? error.message : "Couldn't reach Quasar. Try again." });
         }

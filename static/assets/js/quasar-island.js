@@ -479,8 +479,8 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
 
     const states = {
         loading: ["Loading Quasar…"],
-        guest: ["Sign in to WebGFA to use Quasar.", "Sign in"],
-        setup: ["Finish setting up your schedule in Quasar.", "Open Quasar"],
+        guest: ["Use your WebGFA email to set up Quasar.", "Create account or sign in"],
+        setup: ["Create or connect your account, then finish setting up your schedule.", "Set up Quasar"],
         suspended: ["This Quasar account is suspended."],
         error: ["Couldn’t load Quasar.", "Try again"],
     };

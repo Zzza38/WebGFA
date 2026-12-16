@@ -98,7 +98,7 @@ export function registerLeaderboards(fastify: FastifyInstance) {
     const { game = "" } = query(request);
     const board = Object.hasOwn(gamesFor(false), game) ? findBoard(game) : undefined;
     reply.header("Cache-Control", "public, max-age=300");
-    if (!board) return reply.code(404).send({ error: "Unknown game." });
+    if (!board || !boardVisible(board)) return reply.code(404).send({ error: "Unknown game." });
     return reply.send({ slug: board.slug, title: board.title, custom: Boolean(board.adapter), url: `/leaderboards/${board.slug}/` });
   });
 

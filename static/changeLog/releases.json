@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.128",
+    "date": "2026-12-16",
+    "notes": [
+      "Open a game's leaderboard with the trophy in the toolbar and close it without restarting your game.",
+      "Space Waves skips the five-second MidGame test screen between attempts.",
+      "Quasar offers account creation and sign-in when you haven't set it up yet.",
+      "If Instagram verification stalls, you can open instagram.com in a separate tab. A failed WebGFA account check now offers a retry."
+    ]
+  },
+  {
     "version": "2.0.127",
     "date": "2026-12-16",
     "note": "Startup reports now show whether the toolbar or home page failed, what the server returned and whether a saved copy loaded. You can retry a failed report upload."

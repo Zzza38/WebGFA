@@ -104,3 +104,31 @@ test('a delayed toolbar replaces the timeout notice without reloading the page',
     assert.equal(await page.locator('#toolbar-error').isVisible(), false);
     assert.equal(await game.getAttribute('data-active'), 'yes');
 });
+
+test('the trophy opens scores without unloading a supported game and disappears on navigation', async t => {
+    const page = await open(t);
+    await page.route(base + '/game', route => route.fulfill({ contentType: 'text/html',
+        body: '<script data-save-game="Space%20Waves"></script><input value="active">' }));
+    await page.route(base + '/api/leaderboards/public/resolve?game=Space+Waves', route =>
+        route.fulfill({ json: { title: 'Space Waves', url: '/leaderboards/space-waves/' } }));
+    await page.route(base + '/leaderboards/space-waves/', route => route.fulfill({ contentType: 'text/html', body: 'Scores' }));
+    await page.locator('html[data-toolbar-ready=true] nav.toolbar').waitFor();
+    const frame = page.locator('#webgfa-page');
+    await frame.evaluate(el => el.src = '/game');
+    const input = page.frameLocator('#webgfa-page').locator('input');
+    await input.fill('still playing');
+    const button = page.getByRole('button', { name: 'Space Waves leaderboard' });
+    await button.press('Enter');
+    const scores = page.frameLocator('#leaderboard-panel iframe');
+    await scores.getByText('Scores').waitFor();
+    await scores.getByText('Scores').click();
+    await page.keyboard.press('Escape');
+    await page.locator('#leaderboard-panel').waitFor({ state: 'hidden' });
+    assert.equal(await input.inputValue(), 'still playing');
+    await page.setViewportSize({ width: 320, height: 620 });
+    await button.click();
+    await scores.getByText('Scores').waitFor();
+    await page.getByRole('button', { name: 'Close leaderboard' }).click();
+    await frame.evaluate(el => el.src = '/');
+    await button.waitFor({ state: 'hidden' });
+});

@@ -1080,16 +1080,25 @@ iframe {
     }
 }
 
-/* The leaderboard trophy is the first button to go on narrow phones, so the search box keeps room.
-   Signed-in players also have the Messages button; the board stays one tap away in the site nav. */
-@media (max-width: 420px) {
-    .toolbar:has(.wgf-trigger--toolbar:not([hidden])) #page-leaderboard {
-        display: none;
-    }
+#leaderboard-panel {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(960px, 96vw);
+    height: min(820px, 95dvh);
+    color: var(--ink);
 }
 
-@media (max-width: 340px) {
-    .toolbar #page-leaderboard {
-        display: none;
+#leaderboard-panel[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+#leaderboard-panel::backdrop { background: #000a; }
+
+@media (max-width: 420px) {
+    .toolbar:has(#page-leaderboard:not([hidden])) > button,
+    .toolbar:has(#page-leaderboard:not([hidden])) > div > button {
+        width: clamp(24px, 7.5vw, 32px);
     }
 }

@@ -1,3 +1,4 @@
+import { noticePage } from './notice-page.js';
 import { request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { connect } from 'node:net';
 import type { Duplex } from 'node:stream';
@@ -7,16 +8,6 @@ import { users } from './database.js';
 // WebSSH2 runs as its own service bound to 127.0.0.1 (see ~/webssh2 and webgfa-webssh.service on the server).
 // Everything under /ssh, including its Socket.IO websocket, goes through here, and only admin sessions get through.
 const prefix = /^\/ssh(?:\/|$|\?)/;
-
-// The 403 and 502 pages use the site's own panel and buttons, like every other WebGFA page.
-function noticePage(title: string, text: string, actions: string) {
-  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-    `<title>${title} · WebGFA</title><link rel="icon" href="/favicon.ico">` +
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Martian+Mono:wght@400;500;600&display=swap">' +
-    '<link rel="stylesheet" href="/assets/css/webgfa.css"></head><body>' +
-    `<main class="wg-shell wg-page wg-page--form"><section class="wg-panel"><h2>${title}</h2><p>${text}</p><div class="wg-actions">${actions}</div></section></main>` +
-    '</body></html>';
-}
 
 function sessionFromCookie(header: string | undefined) {
   for (const part of (header ?? '').split(';')) {

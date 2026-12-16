@@ -130,3 +130,21 @@ test('homework reminders honor server time and completion, defer while hidden an
     await second.controller.refresh();
     assert.equal(second.latest().reminder, null);
 });
+
+test('guest and setup prompts stay distinct from a denied or offline request', async t => {
+    const { tab, reply } = setup(t);
+    const { controller, latest } = tab();
+    await settle();
+    for (const status of ['guest', 'setup']) {
+        globalThis.fetch = async () => reply({ status }, 403);
+        await controller.refresh();
+        assert.equal(latest().status, status);
+        assert.equal(latest().tasks, undefined);
+    }
+    globalThis.fetch = async () => new Response('', { status: 403 });
+    await controller.refresh();
+    assert.match(latest().message, /denied/);
+    globalThis.fetch = async () => { throw Error(); };
+    await controller.refresh();
+    assert.match(latest().message, /reach Quasar/);
+});

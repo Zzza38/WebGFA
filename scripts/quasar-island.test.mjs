@@ -431,7 +431,7 @@ test('Quasar toolbar popup', async t => {
     await notes.fill('Private draft');
     state.data = { status: 'guest' };
     await page.evaluate(() => dispatchEvent(new StorageEvent('storage', { key: 'webgfa-signed-in' })));
-    await dialog.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'Create account or sign in', exact: true }).waitFor();
     assert.doesNotMatch(await dialog.textContent(), /Graph equations|Algebra|Room 217|Private draft/);
     assert.equal(await notes.inputValue(), '');
     assert.doesNotMatch(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])), /Graph equations|Private draft/);

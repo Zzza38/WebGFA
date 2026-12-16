@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHmac, randomUUID } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { db, users, emailVerified } from './database.js';
+import { noticePage } from './notice-page.js';
 import { injectHead } from './chat.js';
 import { LAUNCHER_ORIGIN } from './launcher.js';
 
@@ -94,20 +95,64 @@ export function registerQuasar(app: FastifyInstance, pageTags?: (request: Fastif
     // Loading a WebGFA toolbar must not enroll a member in Quasar, even on a write request.
     const toolbar = pathname === QUASAR_TOOLBAR;
     const asset = pathname.startsWith(PREFIX + '/_next/') || pathname === PREFIX + '/toolbar-block';
-    const user = asset ? undefined : identity(session, !toolbar);
-    if ((toolbar && !user) || user?.id === null) {
+    const root = pathname === PREFIX || pathname === PREFIX + '/';
+    const document = root && req.method === 'GET' && !req.headers.rsc;
+    const start = req.method === 'POST' && req.url === PREFIX + '?start=1';
+    const notice = (title: string, text: string, actions: string, code = 200) =>
+      reply.code(code).header('Cache-Control', 'private, no-store').type('text/html').send(noticePage(title, text, actions));
+    const denied = () => notice('Quasar access denied', 'Quasar refused this request.', '<a class="wg-btn" href="/">Back to catalog</a>', 403);
+    const guest = () => notice('Get started with Quasar', 'Create a WebGFA account or sign in, then return here to set up Quasar with your email.',
+      '<a class="wg-btn" href="/account/#create">Create account</a><a class="wg-btn wg-btn--ghost" href="/login/">Sign in</a>');
+    if (start) {
+      const origin = forwardedHeaders(req, secret, undefined);
+      if (!origin.origin || origin.origin !== origin['x-webgfa-origin']) return denied();
+    }
+    const user = asset ? undefined : identity(session, !toolbar && !document);
+    if (toolbar && !user?.id) {
       reply.header('Cache-Control', 'private, no-store');
       if (req.method !== 'GET') return reply.code(user ? 409 : 401).send({ error: 'Open Quasar to sign in first.' });
       return reply.send(user ? { status: 'setup', webgfaUsername: user.username } : { status: 'guest' });
     }
-    if (!user && session && pathname === PREFIX && req.method === 'GET') {
-      const account = users.getBySessionId(session);
+    if ((document || start) && !user) {
+      const account = session && users.getBySessionId(session);
       if (account && account.username !== 'guest' && !account.creation_id && !account.email) {
         return reply.header('Cache-Control', 'no-store').redirect('/account/#changeEmail');
       }
+      return guest();
     }
-    const headers = forwardedHeaders(req, secret, user);
-    const page = pageTags && req.method === 'GET' && pathname === PREFIX && !req.headers.rsc;
+
+    const headers = forwardedHeaders(req, secret, user?.id ? user : undefined);
+    // A local identifier can outlive an unfinished signup. Ask Quasar before loading its
+    // document, which starts enrollment automatically when it becomes visible.
+    if (document && user) {
+      let state = 'new';
+      if (user.id) {
+        try {
+          const check = await fetch(new URL(PREFIX + '/api/webgfa', target), {
+            redirect: 'error', signal: AbortSignal.timeout(5000),
+            headers: { 'x-webgfa-bridge': secret, 'x-webgfa-user': String(headers['x-webgfa-user']),
+              'x-webgfa-origin': String(headers['x-webgfa-origin']) },
+          });
+          if (check.status === 401) return guest();
+          if (check.status === 403) return denied();
+          if (!check.ok) throw new Error('Quasar unavailable');
+          state = (await check.json()).status;
+          if (state === 'guest') return guest();
+          if (!['linked', 'suspended', 'new'].includes(state)) throw new Error('Unknown Quasar account state');
+        } catch {
+          return notice('Couldn’t reach Quasar', 'We couldn’t check your account. Try again in a moment.',
+            '<a class="wg-btn" href="/tools/quasar">Try again</a>', 502);
+        }
+      }
+      if (state === 'new') return notice('Set up Quasar', 'Quasar will use your WebGFA email. If you already use Quasar, you may need to verify that address to connect your account.',
+        '<form method="post" action="/tools/quasar?start=1"><button class="wg-btn" type="submit">Create or connect Quasar account</button></form>');
+    }
+    // The local form only opens the official Quasar page. Quasar handles verification and creation.
+    if (start) {
+      delete headers['content-length'];
+      delete headers['content-type'];
+    }
+    const page = pageTags && (document || start);
     if (page) {
       headers['accept-encoding'] = 'identity';
       delete headers['if-none-match'];
@@ -115,7 +160,7 @@ export function registerQuasar(app: FastifyInstance, pageTags?: (request: Fastif
     }
     reply.hijack();
     const upstream = httpRequest({
-      hostname: target.hostname, port: target.port || 80, method: req.method, path: req.url, headers,
+      hostname: target.hostname, port: target.port || 80, method: start ? 'GET' : req.method, path: start ? PREFIX : req.url, headers,
     }, res => {
       const inject = page && res.statusCode === 200 && res.headers['content-type']?.startsWith('text/html') && !res.headers['content-encoding'];
       for (const [name, value] of Object.entries(res.headers)) {
@@ -155,7 +200,8 @@ export function registerQuasar(app: FastifyInstance, pageTags?: (request: Fastif
     });
     reply.raw.on('close', () => upstream.destroy());
     req.raw.on('error', () => upstream.destroy());
-    req.raw.pipe(upstream);
+    if (start) { req.raw.resume(); upstream.end(); }
+    else req.raw.pipe(upstream);
     return reply;
   });
 }
