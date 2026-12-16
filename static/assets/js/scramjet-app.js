@@ -12,7 +12,7 @@
 //
 // Sign-ins follow the WebGFA account to other devices (static/assets/js/app-logins.js): the cookies and localStorage
 // of syncDomains (default: domains) are encrypted with the WebGFA password and saved under the tool's folder name.
-window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup, frameId, frameAllow = "autoplay; fullscreen; clipboard-write", signInNotes = [] }) => {
+window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup, frameId, frameAllow = "autoplay; fullscreen; clipboard-write", signInNotes = [], onStartupWait }) => {
     const PREFIX = "/scramjet/go/";
     const LIB = "/tools/spotify-web/lib";
     const $ = id => document.getElementById(id);
@@ -142,8 +142,19 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         errors: errors.slice(),
     });
 
+    // A slow launch is still allowed to complete. Never reload a running stream or a
+    // sign-in page on a timer. Start timing only after the WebGFA setup prompt closes.
+    let startupTimer;
+    function clearStartupWait() {
+        clearTimeout(startupTimer);
+        onStartupWait?.(null);
+    }
     async function start() {
         stage = "initializing";
+        if (onStartupWait) startupTimer = setTimeout(() => {
+            debugError("Still waiting after 20 seconds: " + stage);
+            onStartupWait(stage);
+        }, 20000);
         status(`Starting ${name}…`);
         // init() creates Scramjet's IndexedDB tables. It has to run before the service worker starts, because
         // the worker opens the same database without creating them.
@@ -235,18 +246,27 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         }
         document.body.appendChild(frame.frame);
         document.body.classList.add("scramjet-open");
+        // Appending the blank iframe can fire an initial load before navigation.
+        if (onStartupWait) {
+            stage = "loading the " + name + " page";
+            frame.frame.addEventListener("load", () => {
+                stage = "frame loaded";
+                clearStartupWait();
+            }, { once: true });
+        }
         try { frame.go(target()); }
         catch (error) {
             frame.frame.remove();
             document.body.classList.remove("scramjet-open");
             throw error;
         }
-        stage = "open";
+        if (!onStartupWait) stage = "open";
         sync?.startPushing();
     }
 
     function open() {
         starting ??= syncReady.then(start).catch(error => {
+            clearStartupWait();
             debugError(stage + " failed");
             stage = "failed";
             starting = null;

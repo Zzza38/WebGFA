@@ -14,16 +14,16 @@
     .gfn-status[data-tone="error"] { color: var(--danger); }
     .gfn-muted { font-size: 14px; line-height: 1.5; color: var(--ink-2); }
     .gfn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; }
-    /* Once GeForce NOW is open it covers the whole window, site chrome included. */
-    body.scramjet-open { overflow: hidden; }
-    #geforce-now-frame {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      border: 0;
-      z-index: 2147483646;
-      background: #000;
+    body.scramjet-open { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+    .scramjet-open > main { display: contents; }
+    .scramjet-open > header, .scramjet-open > main > :not(.gfn-help, .tl-note) { display: none; }
+    .gfn-help { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 16px; }
+    .gfn-help:has(#gfn-delay:not([hidden])) ~ #start { display: none; }
+    .gfn-help p { margin: 0; flex: 1 1 225px; }
+    .scramjet-open .gfn-help { padding: 5px 10px; margin: 0; }
+    #geforce-now-frame { width: 100%; min-height: 0; flex: 1; border: 0; background: #000; }
+    @media (max-width: 550px) {
+      .scramjet-open #gfn-tip { display: none; }
     }
   </style>
 </head>
@@ -47,10 +47,15 @@
   <main class="wg-shell wg-page">
     <div class="wg-heading wg-rise">
       <h1 class="wg-title">GeForce NOW</h1>
-      <p>NVIDIA's real GeForce NOW website, with your own NVIDIA account. The website and login load through
-        WebGFA, so they work where geforcenow.com is blocked. WebGFA never sees your NVIDIA password: the connection
-        to NVIDIA is encrypted inside your browser.</p>
+      <p>Open GeForce NOW here or go straight to NVIDIA in a separate tab.</p>
     </div>
+
+    <aside class="gfn-help gfn-muted" aria-label="GeForce NOW startup help">
+      <p id="gfn-tip">Having trouble? You may need to sign in separately on NVIDIA's site.</p>
+      <p id="gfn-delay" role="status" hidden></p>
+      <button class="wg-btn wg-btn--sm" id="gfn-retry" type="button" hidden>Try again</button>
+      <a class="wg-btn wg-btn--sm wg-btn--ghost" href="https://play.geforcenow.com/mall/" target="_blank" rel="noopener noreferrer">Open on NVIDIA ↗</a>
+    </aside>
 
     <section class="wg-panel gfn-gate wg-rise" id="gate" hidden>
       <h2>Log in to play</h2>
@@ -62,7 +67,7 @@
       <p class="gfn-status" id="status" role="status">Starting GeForce NOW…</p>
       <div class="gfn-actions">
         <button class="wg-btn" id="open" type="button">Open GeForce NOW</button>
-        <button class="wg-btn wg-btn--ghost" id="new-tab" type="button" hidden>Open in a new tab</button>
+        <button class="wg-btn wg-btn--ghost" id="new-tab" type="button" hidden>Open WebGFA in a new tab</button>
       </div>
       <p class="gfn-muted">Log in with your NVIDIA account's email and password, or with Apple or Microsoft. Google,
         Discord and Facebook sign-in don't work through WebGFA.</p>

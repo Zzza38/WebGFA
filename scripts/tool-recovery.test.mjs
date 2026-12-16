@@ -65,3 +65,80 @@ test('Space Waves resumes a local midgame request once and leaves other requests
         return events;
     }), ['resume', 'rewarded']);
 });
+
+test('GeForce NOW offers a separate official tab and retry during a stall, but lets a slow frame finish', async t => {
+    const page = await browser.newPage({ viewport: { width: 1043, height: 530 } });
+    t.after(() => page.close());
+    page.setDefaultTimeout(5000);
+    await page.clock.install();
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'serviceWorker', { value: Object.assign(new EventTarget(), {
+            register: async () => ({ active: {} }),
+        }) });
+        window.$scramjetLoadController = () => ({
+            ScramjetController: class {
+                async init() {}
+                createFrame() {
+                    const frame = document.createElement('iframe');
+                    return Object.assign(new EventTarget(), { frame, go() { frame.src = '/viewer'; } });
+                }
+            },
+        });
+        window.BareMux = {
+            BareMuxConnection: class {
+                async setTransport() {
+                    if (location.search === '?stalled') await new Promise(() => {});
+                }
+            },
+            BareClient: class { async fetch() { return new Response(''); } },
+        };
+    });
+    const slow = Promise.withResolvers();
+    let attempts = 0;
+    await page.context().route('**/*', async route => {
+        const url = new URL(route.request().url());
+        const path = url.pathname;
+        if (url.href === 'https://play.geforcenow.com/mall/') {
+            return route.fulfill({ contentType: 'text/html', body: 'Direct NVIDIA tab' });
+        }
+        if (url.origin !== origin) return route.abort();
+        if (path === '/viewer') {
+            attempts++;
+            if (attempts === 1) await slow.promise;
+            return route.fulfill({ contentType: 'text/html', body: 'Terms screen' });
+        }
+        if (path === '/api/spotify-web/me') return route.fulfill({ json: { user: 'sample' } });
+        if (path === '/tools/geforce-now/') return route.fulfill({ contentType: 'text/html', body: await asset(path + 'index.html') });
+        if (['/assets/js/scramjet-app.js', '/tools/geforce-now/main.js'].includes(path)) {
+            return route.fulfill({ contentType: 'text/javascript', body: await asset(path) });
+        }
+        if (path.endsWith('.css')) return route.fulfill({ contentType: 'text/css', body: await asset(path) });
+        return route.abort();
+    });
+    await page.goto(origin + '/tools/geforce-now/?to=private', { waitUntil: 'domcontentloaded' });
+    await page.locator('#geforce-now-frame').waitFor();
+    await page.clock.fastForward(21000);
+    await page.getByText(/Still waiting after 20 seconds.*loading the GeForce NOW page/).waitFor();
+    await page.locator('#gfn-retry').waitFor();
+    const [tab] = await Promise.all([page.waitForEvent('popup'), page.getByRole('link', { name: /Open on NVIDIA/ }).click()]);
+    await tab.waitForLoadState();
+    assert.equal(tab.url(), 'https://play.geforcenow.com/mall/');
+    assert.equal(await tab.evaluate(() => window.opener === null && document.referrer === ''), true);
+    await tab.close();
+    slow.resolve();
+    await page.frameLocator('#geforce-now-frame').getByText('Terms screen').waitFor();
+    await page.locator('#gfn-retry').waitFor({ state: 'hidden' });
+    await page.clock.fastForward(60000);
+    assert.equal(attempts, 1);
+    assert.equal(await page.evaluate(() => window.WebGFA.scramjetDebugStatus().stage), 'frame loaded');
+    assert.equal(await page.locator('#gfn-delay').isVisible(), false);
+
+    await page.goto(origin + '/tools/geforce-now/?stalled');
+    await page.waitForFunction(() => window.WebGFA?.scramjetDebugStatus().stage === 'setting transport');
+    await page.clock.fastForward(21000);
+    await page.getByText(/Still waiting after 20 seconds.*connecting to WebGFA/).waitFor();
+    await page.locator('#gfn-retry').click();
+    await page.waitForURL(origin + '/tools/geforce-now/');
+    await page.frameLocator('#geforce-now-frame').getByText('Terms screen').waitFor();
+    assert.equal(attempts, 2);
+});

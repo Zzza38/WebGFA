@@ -4,7 +4,21 @@
 const NVIDIA_LOGIN = "https://play.geforcenow.com/mall/#/loginwall";
 const onHost = (url, host) => url.hostname === host || url.hostname.endsWith("." + host);
 const BLOCKED_SIGN_IN = ["discord.com", "facebook.com"];
+document.getElementById("gfn-retry").onclick = () => location.replace("/tools/geforce-now/");
 scramjetApp({
+    onStartupWait(stage) {
+        const delay = document.getElementById("gfn-delay");
+        const step = {
+            initializing: "starting the viewer",
+            "starting service worker": "starting the browser service worker",
+            "setting transport": "connecting to WebGFA",
+            "checking relay": "connecting to NVIDIA",
+        }[stage] || stage;
+        delay.hidden = !stage;
+        delay.textContent = stage ? `Still waiting after 20 seconds (${step}). You can keep waiting or try again.` : "";
+        document.getElementById("gfn-tip").hidden = Boolean(stage);
+        document.getElementById("gfn-retry").hidden = !stage;
+    },
     name: "GeForce NOW",
     home: "https://play.geforcenow.com/mall/",
     domains: ["geforcenow.com"],
