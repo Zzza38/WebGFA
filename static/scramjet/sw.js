@@ -406,6 +406,26 @@ function toolPage(tail) {
   return /(^|\.)tiktok\.com$/.test(host) ? "/tools/tiktok/" : "/tools/spotify-web/";
 }
 
+// A worker's relative imports still use its original URL, even when the worker
+// itself loaded from a corrected URL. Remember only public GeForce NOW bundles.
+const gfnWorkers = new Set();
+const gfnRoot = "https://play.geforcenow.com/mall/";
+const gfnChunk = /^[a-z0-9_-]+\.[a-f0-9]{8,64}\.js$/i;
+function gfnImport(request, fixed) {
+  if (request.method !== "GET") return null;
+  if (request.destination === "worker" && fixed) {
+    const resolved = proxiedUrl(fixed);
+    if (resolved.startsWith(gfnRoot) && gfnChunk.test(resolved.slice(gfnRoot.length))) {
+      if (gfnWorkers.size >= 64) gfnWorkers.delete(gfnWorkers.values().next().value);
+      gfnWorkers.add(request.url.split("?")[0]);
+    }
+  }
+  if (request.destination !== "script" || !gfnWorkers.has(request.referrer.split("?")[0])) return null;
+  const name = proxiedUrl(request.url);
+  if (!gfnChunk.test(name)) return null;
+  return self.location.origin + PROXY_PREFIX + encodeURIComponent(gfnRoot + name);
+}
+
 async function handleRequest(event) {
   await scramjet.loadConfig();
   if (!scramjet.config || !scramjet.route(event)) return fetch(event.request);
@@ -419,7 +439,8 @@ async function handleRequest(event) {
     return Response.redirect(toolPage(tail) + "?to=" + encodeURIComponent(tail), 302);
   }
   if (request.mode === "navigate" && request.destination === "document") announceWindow(request).catch(() => {});
-  const fixed = unleakedUrl(request);
+  const original = unleakedUrl(request);
+  const fixed = gfnImport(request, original) || original;
   if (fixed) {
     // A navigation can't be rebuilt as a Request, so send the frame to the right address instead.
     if (request.mode === "navigate") return Response.redirect(fixed, 302);
@@ -493,6 +514,27 @@ const PAGE_PATCH = "<script>(() => {"
   + "document.currentScript?.remove();"
   + "})();</script>";
 
+// A native worker holds its blob immediately. In the viewer the service worker
+// has to fetch it asynchronously, and GeForce NOW revokes startup scripts within
+// a few milliseconds of construction. Give those small scripts time to load.
+function holdGfnScripts() {
+  const pending = new Set();
+  const create = URL.createObjectURL.bind(URL);
+  const revoke = URL.revokeObjectURL.bind(URL);
+  URL.createObjectURL = blob => {
+    const url = create(blob);
+    if (blob?.size <= 65536 && /^(text|application)\/javascript$/i.test(blob.type)) {
+      if (pending.size >= 64) pending.delete(pending.values().next().value);
+      pending.add(url);
+    }
+    return url;
+  };
+  URL.revokeObjectURL = url => {
+    if (!pending.delete(url)) return revoke(url);
+    setTimeout(() => revoke(url), 3000);
+  };
+}
+
 async function withPagePatch(request, response) {
   if (request.destination !== "document" && request.destination !== "iframe") return response;
   if (response.status !== 200 || !/^text\/html/i.test(response.headers.get("content-type") || "")) return response;
@@ -502,7 +544,10 @@ async function withPagePatch(request, response) {
   const at = end < 0 ? -1 : end + "</script>".length;
   const headers = new Headers(response.headers);
   headers.delete("content-length");
-  return new Response(at < 0 ? html : html.slice(0, at) + PAGE_PATCH + html.slice(at), {
+  const patch = proxiedUrl(request.url).startsWith(gfnRoot)
+    ? PAGE_PATCH + "<script>(" + holdGfnScripts.toString() + ")();document.currentScript?.remove();</script>"
+    : PAGE_PATCH;
+  return new Response(at < 0 ? html : html.slice(0, at) + patch + html.slice(at), {
     status: response.status, statusText: response.statusText, headers,
   });
 }

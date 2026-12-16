@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.132",
+    "date": "2026-12-16",
+    "note": "Fixed two errors that stopped GeForce NOW from loading its startup scripts in WebGFA and the launcher."
+  },
+  {
     "version": "2.0.131",
     "date": "2026-12-16",
     "note": "New “Won't load” reports now go straight to automatic review."
