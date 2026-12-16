@@ -51,7 +51,10 @@ for (const fallback of [false, true]) {
     const dispatch = worker(fallback);
     assert.equal((await dispatch('/index.html?reload=1', {}, true)).response, undefined);
     assert.equal((await dispatch('/sw.js')).response, undefined);
-    assert.equal((await dispatch('/toolbar.html', {}, true)).response.status, 502);
+    const { response } = await dispatch('/toolbar.html?omitted=private', {}, true);
+    assert.equal(response.status, 502);
+    assert.match(response.headers.get('server-timing'), /Toolbar fetch: TypeError before HTTP response/);
+    assert.doesNotMatch(response.headers.get('server-timing'), /omitted|private/);
     const alternate = worker(fallback, '?launcher=%2Fcustom.html');
     assert.equal((await alternate('/custom.html', {}, true)).response, undefined);
   });

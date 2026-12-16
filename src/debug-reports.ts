@@ -29,7 +29,12 @@ const list = db.prepare("SELECT id, created_at, username FROM debug_reports ORDE
 const get = db.prepare("SELECT report FROM debug_reports WHERE id = ?");
 const remove = db.prepare("DELETE FROM debug_reports WHERE id = ?");
 const insert = db.prepare("INSERT OR IGNORE INTO debug_reports (id, created_at, username, report) VALUES (?, ?, ?, ?)");
+// A gateway can lose the receipt after the insert commits. Repeating the same
+// redacted report (including its capture timestamp) should return the original ID.
+const previous = db.prepare("SELECT id FROM debug_reports WHERE created_at > ? AND report = ? LIMIT 1").pluck();
 const store = db.transaction((now: number, username: string, report: string) => {
+  const existing = previous.get(now - RATE_WINDOW, report);
+  if (typeof existing === "string") return existing;
   let id: string;
   do {
     id = randomBytes(5).toString("hex");

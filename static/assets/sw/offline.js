@@ -584,10 +584,14 @@
 
   // The toolbar and catalog are small HTML documents. Wait for their body too:
   // receiving headers alone can still leave the inner frame blank indefinitely.
-  async function startupPage(request, network) {
+  async function startupPage(request, network, trace) {
     const signal = AbortSignal.timeout(10_000);
     try {
       const response = await network(request, false, signal);
+      trace.headers = Date.now() - trace.start;
+      const ray = response.headers.get("cf-ray");
+      if (/^[a-f0-9]{16,20}-[A-Z]{3}$/i.test(ray || "")) trace.ray = ray;
+      if (response.status && !response.headers.has("x-webgfa-upstream-unreachable")) trace.status = response.status;
       if (!response.ok || !response.body || response.redirected) return response;
       const body = await response.arrayBuffer();
       return decoded(response, body, body.byteLength);
@@ -608,22 +612,119 @@
     finally { clearTimeout(timer); }
   }
 
-  function offlinePage(status, timeoutPage) {
+  // Keep the trace on this navigation only. Never serialize a URL, response body,
+  // exception message or arbitrary header. Server-Timing belongs to the page that loaded.
+  function describeStartup(trace, result) {
+    const source = trace.error ? trace.error + (trace.status ? " after HTTP " + trace.status : " before HTTP response")
+      : trace.status ? "upstream HTTP " + trace.status : "network failure before HTTP response";
+    return trace.page + " fetch: " + source +
+      (trace.headers === undefined ? "" : ", headers " + trace.headers + " ms") +
+      ", fetch " + trace.ms + " ms, " + result +
+      (trace.ray ? ", CF-Ray " + trace.ray : "");
+  }
+
+  function withTrace(response, trace, result) {
+    if (!trace || response.type === "error" || response.redirected || (response.status >= 300 && response.status < 400)) return response;
+    const headers = new Headers(response.headers);
+    headers.append("Server-Timing", 'webgfa-startup;dur=' + trace.ms + ';desc="' + describeStartup(trace, result) + '"');
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
+
+  // Self-contained for a failed toolbar, even if no site JavaScript can load.
+  function startupDebug() {
+    const detail = document.getElementById("startup-detail").textContent;
+    const report = ["WebGFA debug report", "time: " + new Date().toISOString(), detail,
+      "online: " + navigator.onLine, "worker: " + (navigator.serviceWorker?.controller?.state || "none")].join("\n");
+    const panel = document.getElementById("startup-report");
+    const area = panel.querySelector("textarea");
+    const upload = panel.querySelector(".upload");
+    const status = panel.querySelector("[role=status]");
+    area.value = report;
+    let pending = false, sent = false;
+    async function send() {
+      if (pending || sent) return;
+      pending = upload.disabled = true;
+      status.textContent = "Uploading…";
+      try {
+        const res = await fetch("/api/debug-reports", { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          body: report, referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000) });
+        if (!res.ok) { status.textContent = "Upload failed. HTTP " + res.status + "."; return; }
+        const { id } = await res.json();
+        if (!/^[a-f0-9]{10}$/.test(id)) throw new Error();
+        sent = true;
+        upload.hidden = true;
+        status.textContent = "Uploaded to WebGFA. Report ID: " + id;
+      } catch (error) {
+        status.textContent = error.name === "TimeoutError" ? "Upload timed out after 8 seconds." : "Upload failed. Keep this report and try again.";
+      } finally { pending = upload.disabled = false; }
+    }
+    upload.onclick = send;
+    const copy = panel.querySelector(".copy");
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(report); }
+      catch { area.select(); }
+    };
+    const save = panel.querySelector(".save");
+    save.onclick = () => {
+      const href = URL.createObjectURL(new Blob([report], { type: "text/plain" }));
+      Object.assign(document.createElement("a"), { href, download: "webgfa-debug.txt" }).click();
+      setTimeout(() => URL.revokeObjectURL(href), 10000);
+    };
+    function show() {
+      if (!panel.hidden) return;
+      panel.hidden = false;
+      copy.click();
+      save.click();
+      send();
+    }
+    try {
+      if (top !== window && top.document.body.dataset.startup) {
+        top.document.body.dataset.diagnostics = detail;
+        if (top.showLauncherDebug) {
+          document.getElementById("startup-debug").onclick = top.showLauncherDebug;
+        }
+      }
+    } catch { /* An unrelated parent has no access to this report. */ }
+    const button = document.getElementById("startup-debug");
+    button.onclick ??= show;
+    addEventListener("keydown", event => {
+      if (event.isTrusted && !event.repeat && event.code === "KeyD" && event.ctrlKey && event.shiftKey && event.altKey && !event.metaKey) {
+        event.preventDefault();
+        button.click();
+      }
+    });
+  }
+
+  function offlinePage(status, timeoutPage, trace) {
+    const detail = trace && describeStartup(trace, "no saved copy, retry page");
     const reason = timeoutPage ? `The ${timeoutPage} did not finish loading within 10 seconds.` : status ? `The server returned HTTP ${status}.` : "The network request failed.";
     return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <title>Can't reach the site</title>
       <body style="font:1rem/1.5 system-ui;background:#0b0d11;color:#e6e6e6;padding:2rem">
       <h1>Can't reach the site</h1><p>${reason} No saved copy was available.</p>
-      <button onclick="location.reload()" style="font:inherit;background:#26344b;color:inherit;border:1px solid #53627d;border-radius:.55rem;padding:.55rem 1rem;cursor:pointer">Try again</button>
+      <style>button{font:inherit;background:#26344b;color:inherit;border:1px solid #53627d;border-radius:.55rem;padding:.55rem 1rem;cursor:pointer}
+      textarea{background:#0b0d11;color:inherit;border:1px solid #53627d;border-radius:.55rem;padding:.75rem;margin:1rem 0;box-sizing:border-box}</style>
+      <button onclick="location.reload()">Try again</button>
+      ${detail ? `<p id="startup-detail">${detail}</p>
+      <button type="button" id="startup-debug">Debug info</button>
+      <div id="startup-report" hidden><textarea readonly aria-label="Debug report" style="width:100%;height:9em"></textarea>
+      <button class="copy">Copy</button> <button class="save">Download</button> <button class="upload">Retry upload</button>
+      <p role="status"></p></div>` : ""}
       <p><a href="/" style="color:#b5c7ff">Back to the game library</a></p>
       <script>
-        window.addEventListener("online", () => location.reload(), { once: true });
+        function retry() {
+          if (typeof document !== "undefined" && (document.querySelector("#startup-report:not([hidden])") ||
+              document.querySelector("#webgfa-debug-overlay[open]"))) return;
+          try { if (typeof top !== "undefined" && top.document.querySelector("#webgfa-debug-overlay[open]")) return; } catch {}
+          location.reload();
+        }
+        window.addEventListener("online", retry, { once: true });
         // Retry a brief server restart once. Never loop or overwrite a game's history state.
         if (${Boolean(status)} && history.state === null) {
           history.replaceState({ webgfaRetried: true }, "");
-          setTimeout(() => location.reload(), 5000);
+          setTimeout(retry, 5000);
         }
-      </script>`, {
+      </script>${detail ? `<script>(${startupDebug.toString()})();</script>` : ""}`, {
       status: status || 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
     });
   }
@@ -651,9 +752,11 @@
         clientsByGame.set(event.resultingClientId, sourceGame);
         if (clientsByGame.size > 300) clientsByGame.delete(clientsByGame.keys().next().value);
       }
+      const trace = shellPage && { page: name === "/toolbar.html" ? "Toolbar" : "Home", start: Date.now() };
       let failure, timeoutPage;
       try {
-        const response = shellPage ? await startupPage(request, network) : await network(request);
+        const response = shellPage ? await startupPage(request, network, trace) : await network(request);
+        if (trace) trace.ms = Date.now() - trace.start;
         const { status } = response;
         const unavailable = (status >= 502 && status <= 504) || (status >= 520 && status <= 529);
         if (response.type !== "error" && !response.headers.has("x-webgfa-upstream-unreachable") && !unavailable) {
@@ -662,10 +765,14 @@
             defer(warmPage(url, network, sourceGame));
             if (group && !request.headers.has("range")) defer(warmGame(url, network, group));
           }
-          return response;
+          return withTrace(response, trace, "network");
         }
         failure = response;
       } catch (error) {
+        if (trace) {
+          trace.ms = Date.now() - trace.start;
+          trace.error = ["TimeoutError", "AbortError", "TypeError"].includes(error?.name) ? error.name : "network failure";
+        }
         if (shellPage && error?.name === "TimeoutError") timeoutPage = name === "/toolbar.html" ? "toolbar" : "home page";
       }
       const key = pageUrl(url);
@@ -675,11 +782,11 @@
         if (key.pathname.endsWith("/") && !url.pathname.endsWith("/") && !/\.html?$/i.test(name)) {
           return Response.redirect(key.href, 302);
         }
-        return decoded(cached);
+        return withTrace(decoded(cached), trace, "saved copy");
       }
       // The launcher already provides the browser's fetch error and a retry button.
       if (failure?.headers.has("x-webgfa-upstream-unreachable")) return failure;
-      return offlinePage(failure?.status, timeoutPage);
+      return withTrace(offlinePage(failure?.status, timeoutPage, trace), trace, "no saved copy, retry page");
     }
     const owner = shellAsset(name) ? "" : (await gameForClient(event.clientId)) || group;
     if (!owner && !shellAsset(name)) return network(request);

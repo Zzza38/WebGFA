@@ -64,7 +64,13 @@
     function monitorStartup() {
       const frame = document.getElementById("site-frame");
       const progress = document.getElementById("launch-progress");
-      let timer, started;
+      let timer, started, watchedPage;
+      function startupTrace(target) {
+        const nav = target.contentWindow.performance.getEntriesByType("navigation")[0];
+        const entry = nav?.serverTiming?.find(item => item.name === "webgfa-startup");
+        const trace = entry?.description || target.contentDocument?.getElementById("startup-detail")?.textContent || "";
+        return /^(Toolbar|Home) fetch: (?:upstream HTTP \d{3}|(?:TimeoutError|TypeError|AbortError|network failure) (?:before HTTP response|after HTTP \d{3}))(?:, headers \d+ ms)?, fetch \d+ ms, (?:network|saved copy|no saved copy, retry page)(?:, CF-Ray [a-f0-9]{16,20}-[A-Z]{3})?$/i.test(trace) ? trace : "";
+      }
       // The blank parent often has no controller. Inspect the actual navigation and its worker instead.
       function diagnostics(target, label) {
         const doc = target.contentDocument;
@@ -72,8 +78,11 @@
         if (doc.URL === "about:blank") return label + " still at about:blank (no document committed)";
         const win = target.contentWindow;
         const nav = win.performance.getEntriesByType("navigation")[0];
-        const lines = [label + " document " + doc.readyState + ", HTTP " + (nav?.responseStatus || "unknown") +
+        const trace = startupTrace(target);
+        const kind = trace?.includes("retry page") ? "local retry page" : "document";
+        const lines = [label + " " + kind + " " + doc.readyState + ", HTTP " + (nav?.responseStatus || "unknown") +
           ", worker " + (win.navigator.serviceWorker?.controller?.state || "none")];
+        if (trace) lines.push(trace);
         const assets = [...doc.querySelectorAll('script[src],link[rel="stylesheet"]')];
         const completed = new Set(win.performance.getEntriesByType("resource").map(entry => entry.name));
         const pending = assets.map(el => el.src || el.href).filter(url => !completed.has(url))
@@ -115,18 +124,26 @@
         const status = target.contentWindow.performance.getEntriesByType("navigation")[0]?.responseStatus;
         const detail = path + (status ? " HTTP " + status : "") + " (" + doc.readyState + ").";
         if (status >= 400 || doc.title === "Can't reach the site") {
-          const reason = doc.title === "Can't reach the site" ? doc.querySelectorAll("p")[1]?.textContent : "";
-          return { error: detail + (reason ? " " + reason : "") };
+          const trace = startupTrace(target);
+          return { error: trace || detail };
         }
         return { doc, detail };
       }
       function check(timedOut) {
         const toolbar = inspect(frame, "/toolbar.html");
         const page = toolbar.doc?.getElementById("webgfa-page");
+        if (page && page !== watchedPage) {
+          watchedPage = page;
+          // Reloading only the inner page does not fire a new toolbar load event.
+          page.addEventListener("load", () => {
+            if (progress.isConnected && watchedPage === page) check(false);
+          });
+        }
         const result = page ? inspect(page, "/") : toolbar;
         if (page && result.doc?.body && result.doc.readyState !== "loading") {
           clearTimeout(timer);
           document.body.dataset.startup = "page ready";
+          delete document.body.dataset.diagnostics;
           progress.remove();
           return;
         }
@@ -140,7 +157,10 @@
         progress.style.cssText += ";position:fixed;inset:0 0 auto;margin:0;background:#0b0d11;z-index:1";
         progress.textContent = (result.error ? "Failed to load the " + step + ". " + result.error :
           "TimeoutError: Still loading the " + step + " after " + elapsed + "s. " + detail + (exception ? " " + exception : " No browser error was returned.")) + " ";
-        if (timedOut && !result.error) void diagnose(page);
+        if (result.error) {
+          document.body.dataset.diagnostics = ["Failed after " + elapsed + "s at " + step,
+            diagnostics(frame, "Toolbar"), ...(page ? [diagnostics(page, "Page")] : [])].join("\n");
+        } else if (timedOut) void diagnose(page);
         const retry = document.createElement("button");
         retry.textContent = "Try again";
         retry.onclick = () => {
@@ -148,7 +168,10 @@
           frame.src = frame.src;
           watch();
         };
-        progress.append(retry);
+        const debug = document.createElement("button");
+        debug.textContent = "Debug info";
+        debug.onclick = () => window.showLauncherDebug();
+        progress.append(retry, " ", debug);
       }
       function watch() {
         delete document.body.dataset.diagnostics;
@@ -186,7 +209,9 @@
         show();
       }, true);
 
+      if (useToolbar) window.showLauncherDebug = show;
       async function show() {
+        if (document.getElementById("webgfa-debug-overlay")?.open) return;
         const dialog = document.createElement("dialog");
         dialog.id = "webgfa-debug-overlay";
         dialog.setAttribute("aria-labelledby", "launcher-debug-title");
@@ -247,27 +272,38 @@
         copy.onclick();
         save.onclick();
         upload.hidden = false;
-        upload.textContent = "Uploading to WebGFA…";
-        try {
-          // A new about:blank tab can lack a controller even when its parent has one.
-          // Send only this redacted report to the upload endpoint if startup never completed.
+        const retry = document.createElement("button");
+        retry.textContent = "Retry upload";
+        retry.onclick = send;
+        copy.parentNode.insertBefore(retry, close);
+        async function send() {
+          if (retry.disabled) return;
+          retry.hidden = retry.disabled = true;
+          upload.textContent = "Uploading to WebGFA…";
           const controlled = !!workers?.controller;
           const endpoint = (controlled ? origin : "https://webgfa.ziona.dev") + "/api/debug-reports";
-          const response = await fetch(endpoint, {
-            method: "POST", credentials: controlled ? "same-origin" : "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000),
-            headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: text,
-          });
-          if (response.status === 429) {
-            upload.textContent = "Upload rate limit reached. Try again in a few minutes.";
-            return;
+          let problem;
+          try {
+            const response = await fetch(endpoint, {
+              method: "POST", credentials: controlled ? "same-origin" : "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000),
+              headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: text,
+            });
+            if (!response.ok) {
+              problem = "HTTP " + response.status + (response.status === 429 ? ". Try again in a few minutes" : "");
+            } else {
+              const { id } = await response.json();
+              if (!/^[a-f0-9]{10}$/.test(id)) throw new SyntaxError();
+              upload.textContent = "Uploaded to WebGFA. Report ID: " + id;
+              return;
+            }
+          } catch (error) {
+            problem = error.name === "TimeoutError" ? "timed out after 8 seconds" :
+              error.name === "SyntaxError" ? "invalid receipt" : "no HTTP response";
           }
-          if (!response.ok) throw new Error();
-          const { id } = await response.json();
-          if (!/^[a-f0-9]{10}$/.test(id)) throw new Error();
-          upload.textContent = "Uploaded to WebGFA. Report ID: " + id;
-        } catch {
-          upload.textContent = "Couldn't upload to WebGFA.";
+          upload.textContent = "Upload failed: " + problem + ". Your report is still here.";
+          retry.hidden = retry.disabled = false;
         }
+        await send();
       }
     }
     installDebug(location.origin, () => [

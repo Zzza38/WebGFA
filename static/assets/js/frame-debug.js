@@ -306,6 +306,11 @@ function frameDiagnostics(frames) {
         lines.push(shortUrl(href));
         const timing = navTiming(win);
         if (timing) lines.push(`  ${timing}`);
+        const trace = win.performance.getEntriesByType("navigation")[0]?.serverTiming
+            ?.find(entry => entry.name === "webgfa-startup")?.description;
+        if (/^(Toolbar|Home) fetch: (?:upstream HTTP \d{3}|(?:TimeoutError|TypeError|AbortError|network failure) (?:before HTTP response|after HTTP \d{3}))(?:, headers \d+ ms)?, fetch \d+ ms, (?:network|saved copy|no saved copy, retry page)(?:, CF-Ray [a-f0-9]{16,20}-[A-Z]{3})?$/i.test(trace || "")) {
+            lines.push("  " + trace);
+        }
         for (const event of (win.WebGFA?.debug?.events ?? []).slice(-25)) {
             const source = event.source ? ` ${shortUrl(event.source)}` : "";
             const coordinates = event.line ? `:${event.line}:${event.column || 0}` : "";
@@ -467,6 +472,7 @@ function download(doc, text) {
 }
 
 async function upload(text, status) {
+    status.textContent = "Uploading to WebGFA…";
     try {
         const response = await fetch(origin + "/api/debug-reports", {
             method: "POST",
@@ -476,16 +482,19 @@ async function upload(text, status) {
             signal: AbortSignal.timeout(8000),
             body: text,
         });
-        if (response.status === 429) {
-            status.textContent = "Upload rate limit reached. Try again in a few minutes.";
-            return;
-        }
-        if (!response.ok) throw new Error();
+        if (!response.ok) throw Object.assign(new Error(), { status: response.status });
         const { id } = await response.json();
         if (!/^[a-f0-9]{10}$/.test(id)) throw new Error();
         status.textContent = `Uploaded to WebGFA. Report ID: ${id}`;
-    } catch {
-        status.textContent = "Couldn't upload to WebGFA.";
+    } catch (error) {
+        const detail = error.status ? "HTTP " + error.status :
+            error.name === "TimeoutError" ? "timed out after 8 seconds" : "no valid receipt";
+        status.textContent = "Upload failed: " + detail + (error.status === 429 ? ". Try again in a few minutes. " : ". ");
+        const retry = status.ownerDocument.createElement("button");
+        retry.className = "wg-btn wg-btn--ghost wg-btn--sm";
+        retry.textContent = "Retry upload";
+        retry.addEventListener("click", () => upload(text, status), { once: true });
+        status.append(retry);
     }
 }
 

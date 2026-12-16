@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.127",
+    "date": "2026-12-16",
+    "note": "Startup reports now show whether the toolbar or home page failed, what the server returned and whether a saved copy loaded. You can retry a failed report upload."
+  },
+  {
     "version": "2.0.126",
     "date": "2026-12-15",
     "note": "Admin now shows tool opens and time spent in tools separately from game plays and playtime."

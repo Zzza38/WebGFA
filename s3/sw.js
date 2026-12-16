@@ -125,6 +125,8 @@ function startLegacyLauncher() {
   }
 
   async function proxy(request, url) {
+    const startup = request.mode === "navigate" && ["/", "/toolbar.html"].includes(url.pathname);
+    const started = Date.now();
     const target = UPSTREAM + url.pathname + url.search;
     const headers = new Headers();
     for (const [key, value] of request.headers) {
@@ -148,7 +150,15 @@ function startLegacyLauncher() {
     try {
       response = await fetch(target, { ...init, credentials: request.credentials === "omit" ? "omit" : "include" });
     } catch (error) {
-      if (!canRetryWithoutCookies(request, url)) return failure(request, error);
+      if (!canRetryWithoutCookies(request, url)) {
+        const page = failure(request, error);
+        if (startup) {
+          const kind = ["AbortError", "TimeoutError", "TypeError"].includes(error?.name) ? error.name : "network failure";
+          const label = url.pathname === "/" ? "Home" : "Toolbar";
+          page.headers.set("Server-Timing", `webgfa-startup;desc="${label} fetch: ${kind} before HTTP response, fetch ${Date.now() - started} ms, no saved copy, retry page"`);
+        }
+        return page;
+      }
       try {
         response = await fetch(target, { ...init, credentials: "omit" });
       } catch (retryError) {
@@ -156,6 +166,14 @@ function startLegacyLauncher() {
       }
     }
 
+    if (startup && response.status >= 400) {
+      const page = passThrough(request, response);
+      const label = url.pathname === "/" ? "Home" : "Toolbar";
+      const ray = response.headers.get("cf-ray");
+      const suffix = /^[a-f0-9]{16,20}-[A-Z]{3}$/i.test(ray || "") ? ", CF-Ray " + ray : "";
+      page.headers.set("Server-Timing", `webgfa-startup;desc="${label} fetch: upstream HTTP ${response.status}, fetch ${Date.now() - started} ms, network${suffix}"`);
+      return page;
+    }
     const location = response.headers.get("x-webgfa-location");
     if (location) {
       const next = local(new URL(location, target));
@@ -175,7 +193,8 @@ function startLegacyLauncher() {
 
   function failure(request, error) {
     if (request.mode !== "navigate") return Response.error();
-    const reason = String(error?.message || error).replace(/[<&>]/g, "");
+    const reason = "Launcher fetch failed before an HTTP response (" +
+      (["AbortError", "TimeoutError", "TypeError"].includes(error?.name) ? error.name : "network error") + ").";
     return new Response(
       `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Can't reach the site</title>` +
       `<body style="font:1rem/1.5 system-ui,sans-serif;background:#0b0d11;color:#e6e6e6;display:grid;place-content:center;min-height:100dvh;margin:0;gap:.75rem">` +

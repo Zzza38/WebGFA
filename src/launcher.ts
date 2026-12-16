@@ -14,7 +14,7 @@ export const LAUNCHER_ORIGIN = process.env.WEBGFA_LAUNCHER_ORIGIN || 'https://ed
 
 const EXPOSED_HEADERS = [
   'X-WebGFA-Location', 'X-WebGFA-Status', 'Accept-Ranges', 'Content-Range', 'Content-Encoding', 'Content-Disposition',
-  'ETag', 'X-WebGFA-Offline', 'Cross-Origin-Embedder-Policy', 'Cross-Origin-Opener-Policy', 'Cross-Origin-Resource-Policy',
+  'ETag', 'CF-Ray', 'X-WebGFA-Offline', 'Cross-Origin-Embedder-Policy', 'Cross-Origin-Opener-Policy', 'Cross-Origin-Resource-Policy',
   // Krillion's Next.js router (src/krillion.ts) reads these on in-app navigations. Without
   // X-NextJS-Deployment-ID it assumes a new deployment and does a full page load of the unprefixed path,
   // which 404s (clicking Unlimited landed on /unlimited/classic/).

@@ -8,7 +8,7 @@ const source = readFileSync(new URL('../static/assets/sw/offline.js', import.met
 const origin = 'https://example.test';
 
 // Exercise both worker entry points with a single public page and an empty offline index.
-function worker(network, launcher = false, signals = AbortSignal) {
+function worker(network, launcher = false, signals = AbortSignal, saved = '/') {
   const handlers = {};
   const self = { location: { origin }, addEventListener(type, callback) { handlers[type] = callback; } };
   function request(result) {
@@ -19,7 +19,7 @@ function worker(network, launcher = false, signals = AbortSignal) {
   const store = { getAllKeys: () => request([]), getAll: () => request([]) };
   const indexedDB = { open: () => request({ transaction: () => ({ objectStore: () => store }) }) };
   const caches = { open: async () => ({
-    async match(url) { if (url === origin + '/') return new Response('saved library'); },
+    async match(url) { if (url === origin + saved) return new Response('saved library'); },
   }) };
   runInNewContext(source, { self, URL, Headers, Response, indexedDB, caches, fetch: network, setTimeout, clearTimeout, AbortSignal: signals });
   const proxy = launcher && self.webgfaOffline.launcher('https://upstream.test', network);
@@ -118,6 +118,17 @@ test('stalled startup navigations time out into the cached library or a specific
     assert.equal(await (await load('/')).text(), 'saved library');
     const message = await (await load('/toolbar.html')).text();
     assert.match(message, /toolbar did not finish loading within 10 seconds/);
+    assert.match(message, /Toolbar fetch: TimeoutError before HTTP response/);
     assert.match(message, /Try again/);
   }
+});
+
+test('a cached toolbar replaces a failed gateway without exposing response bodies or arbitrary request headers', async () => {
+  const load = worker(() => new Response('private gateway page', {
+    status: 502, headers: { 'CF-Ray': 'unexpected-sensitive-header' },
+  }), true, AbortSignal, '/toolbar.html');
+  const response = await load('/toolbar.html');
+  assert.match(response.headers.get('server-timing'), /Toolbar fetch: upstream HTTP 502, .*saved copy/);
+  assert.doesNotMatch(response.headers.get('server-timing'), /unexpected-sensitive-header|private gateway page/);
+  assert.equal(await response.text(), 'saved library');
 });
