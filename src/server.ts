@@ -34,6 +34,7 @@ import { getArtworkBundle } from "./artwork.js";
 import { registerWebhook, releaseInfo } from "./release.js";
 import { registerChat } from "./chat.js";
 import { registerSaves } from "./saves.js";
+import { startLoadFailures } from "./load-failures.js";
 import { registerAppLogins } from "./app-logins.js";
 import { registerWebSsh } from "./webssh.js";
 import { registerKrillion } from "./krillion.js";
@@ -380,6 +381,7 @@ if (webgfaConfig.features.interstellar && webgfaConfig.installed.interstellar &&
     !/(^|\.)example\.(com|net|org)\.?$/i.test(interstellarURL.hostname)) {
   (games.tools as Record<string, string>).Interstellar = interstellarURL.href;
 }
+const stopLoadFailures = startLoadFailures();
 try {
   await startServer();
 } catch (error) {
@@ -959,6 +961,7 @@ let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopLoadFailures?.();
   console.log("🛑 Trying to shut down gracefully...");
 
   const forceTimeout = setTimeout(() => {

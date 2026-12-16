@@ -1,3 +1,4 @@
+import { enqueueLoadFailure, loadReason } from "./load-failures.js";
 import { db } from "./database.js";
 
 // Players flag broken games from the toolbar; admins work through them in the admin panel.
@@ -13,9 +14,26 @@ db.exec(`
     resolved_at INTEGER
   );
   CREATE INDEX IF NOT EXISTS idx_game_reports_open ON game_reports(resolved_at, created_at);
+  CREATE TABLE IF NOT EXISTS load_failures (
+    event_id TEXT PRIMARY KEY,
+    report_id INTEGER NOT NULL UNIQUE REFERENCES game_reports(id) ON DELETE CASCADE,
+    next_at INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    sent_at INTEGER,
+    lease TEXT,
+    lease_until INTEGER,
+    revision INTEGER NOT NULL DEFAULT 1,
+    outcome TEXT,
+    finished_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS load_failure_due ON load_failures(next_at) WHERE sent_at IS NULL AND finished_at IS NULL;
+  CREATE TRIGGER IF NOT EXISTS load_failure_revision AFTER UPDATE ON game_reports
+  BEGIN
+    UPDATE load_failures SET revision=revision+1, lease=NULL, lease_until=NULL WHERE report_id=NEW.id;
+  END;
 `);
 
-export const reportReasons = ["Won't load", "Crashes or freezes", "Controls don't work", "No sound", "Wrong language", "Something else"] as const;
+export const reportReasons = [loadReason, "Crashes or freezes", "Controls don't work", "No sound", "Wrong language", "Something else"] as const;
 
 export interface GameReport {
   id: number;
@@ -32,6 +50,10 @@ const insert = db.prepare(`
   INSERT INTO game_reports (page_url, page_title, reason, note, reporter, created_at)
   VALUES (@page_url, @page_title, @reason, @note, @reporter, @created_at)
 `);
+const saveReport = db.transaction((report: Omit<GameReport, "id" | "resolved_at">) => {
+  const { lastInsertRowid } = insert.run(report);
+  if (report.reason === loadReason) enqueueLoadFailure(lastInsertRowid);
+});
 const recentByReporter = db.prepare("SELECT COUNT(*) AS count FROM game_reports WHERE reporter = ? AND created_at > ?");
 const duplicate = db.prepare(`
   SELECT 1 FROM game_reports
@@ -70,7 +92,7 @@ export function addGameReport(input: { url: unknown; title: unknown; reason: unk
   }
   // A repeat of the same open report just counts as sent.
   if (duplicate.get(reporter, path, input.reason, since)) return { ok: true };
-  insert.run({ page_url: path, page_title: title || path, reason: input.reason, note, reporter, created_at: now });
+  saveReport({ page_url: path, page_title: title || path, reason: input.reason, note, reporter, created_at: now });
   return { ok: true };
 }
 

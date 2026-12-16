@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.131",
+    "date": "2026-12-16",
+    "note": "New “Won't load” reports now go straight to automatic review."
+  },
+  {
     "version": "2.0.130",
     "date": "2026-12-16",
     "note": "If GeForce NOW stalls, you can retry after 20 seconds or open NVIDIA’s website in a separate tab."
