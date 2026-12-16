@@ -486,6 +486,11 @@
       "mp3": "sounds/wiimusic.mp3"
     },
     {
+      "name": "School Phone Ring",
+      "color": "#3eb9b1",
+      "mp3": "sounds/school-phone-ring.mp3"
+    },
+    {
       "name": "Telephone Dial tone",
       "color": "#32a852",
       "mp3": "sounds/telephonedial.mp3"
