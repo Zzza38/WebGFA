@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.136",
+    "date": "2026-12-17",
+    "note": "Slope leaderboards now rank every version together."
+  },
+  {
     "version": "2.0.135",
     "date": "2026-12-17",
     "note": "Added Steezy Stunter, a wheelie and stunt bike game."

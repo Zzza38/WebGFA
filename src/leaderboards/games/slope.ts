@@ -5,7 +5,8 @@ import { num, unityPlayerPrefs } from "../save-formats.js";
 //   Slope, Slope v1.2, Slope v1.3  HighScoreSlope  best score (an int, the number shown in game)
 //   Slope 2 (two-player race)      BestDistance    best distance in metres, shared by both players
 //                                  Diamond         gem balance (a currency, not ranked)
-// Slope 2's metres run far higher than the original's score, so the board has no "All versions".
+// Slope 2's best distances land in the same range as the original's scores (80 m against 58 to 99),
+// so "All versions" is the default and ranks each player by their best run in any version.
 // IndexedDB-only, so guests aren't recorded (no saveKeys).
 
 const KEY: Record<string, string> = {
@@ -24,14 +25,13 @@ const adapter: Adapter = {
     { name: "Slope v1.3", version: "v1.3" },
     { name: "Slope 2", version: "Slope 2" },
   ],
-  versions: { comparable: false },
-  summary: "Roll down the slope without falling off. Ranked by best run, per version.",
+  summary: "Roll down the slope without falling off. Ranked by best run across every version.",
   source: "save",
   primary: "best",
   charts: ["best"],
   stats: [{
     id: "best", label: "Best run", type: "score", sort: "desc", format: "int", keep: "max",
-    description: "Best score in one run (Slope 2: best distance in metres).",
+    description: "Best score in one run of any version (Slope 2 counts its best distance in metres).",
     period: { agg: "max" },
     bounds: { min: 1, max: 20_000, integer: true, maxJump: 5_000 },
   }],
