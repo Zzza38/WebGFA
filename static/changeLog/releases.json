@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.135",
+    "date": "2026-12-17",
+    "note": "Added Steezy Stunter, a wheelie and stunt bike game."
+  },
+  {
     "version": "2.0.134",
     "date": "2026-12-17",
     "note": "Fixed Gobble and Bendy and the Ink Machine getting stuck while loading, and Ice Dodo levels missing their maps and textures."
