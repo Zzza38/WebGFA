@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.133",
+    "date": "2026-12-17",
+    "note": "Fixed Monster Tracks getting stuck on its loading bar."
+  },
+  {
     "version": "2.0.132",
     "date": "2026-12-16",
     "note": "Fixed two errors that stopped GeForce NOW from loading its startup scripts in WebGFA and the launcher."
