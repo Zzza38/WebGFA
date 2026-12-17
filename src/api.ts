@@ -1,7 +1,7 @@
 import { generateUID, SESSION_COOKIE } from "./session-cookie.js";
 import { intervalReport, validTimeZone } from "./player-analytics.js";
 import { selfplayReport } from "./selfplay-stats.js";
-import { selfplayOptedOut, selfplayOptOuts, setSelfplayOptOut } from "./selfplay-optout.js";
+import { MAX_SELFPLAY_CORES, selfplayCoreLimits, selfplayCores, selfplayOptedOut, selfplayOptOuts, setSelfplayCores, setSelfplayOptOut } from "./selfplay-optout.js";
 import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { coinHistory, db, markEmailVerified, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
@@ -953,6 +953,16 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         if (!setSelfplayOptOut(target.trim(), optedOut, user)) return reply.code(404).send({ error: "No account with that username." });
         return reply.header("Cache-Control", "private, no-store").send({ optOuts: selfplayOptOuts() });
       },
+      "admin-selfplay-cores": async () => {
+        if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
+        const { username: target, cores } = (request.body ?? {}) as { username?: unknown; cores?: unknown };
+        const valid = cores === null || (typeof cores === "number" && Number.isInteger(cores) && cores >= 1 && cores <= MAX_SELFPLAY_CORES);
+        if (typeof target !== "string" || !target.trim() || !valid) {
+          return reply.code(400).send({ error: `Send a username and cores: null for auto, or a whole number from 1 to ${MAX_SELFPLAY_CORES}.` });
+        }
+        if (!setSelfplayCores(target.trim(), cores as number | null, user)) return reply.code(404).send({ error: "No account with that username." });
+        return reply.header("Cache-Control", "private, no-store").send({ cores: selfplayCoreLimits() });
+      },
       "admin-update-permissions": async () => {
         // Admin-only
         const currentUser = getCurrentUser();
@@ -1258,7 +1268,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         });
       },
       "selfplay-status": async () => {
-        return reply.header("Cache-Control", "private, no-store").send({ allowed: !selfplayOptedOut(user) });
+        return reply.header("Cache-Control", "private, no-store").send({ allowed: !selfplayOptedOut(user), cores: selfplayCores(user) });
       },
       // Admin Panel GET Endpoints
       "admin-get-users": async () => {
@@ -1341,7 +1351,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       },
       "admin-selfplay-optouts": async () => {
         if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
-        return reply.header("Cache-Control", "private, no-store").send({ optOuts: selfplayOptOuts() });
+        return reply.header("Cache-Control", "private, no-store").send({ optOuts: selfplayOptOuts(), cores: selfplayCoreLimits() });
       },
       "admin-selfplay-stats": async () => {
         if (user === "guest" || !getCurrentUser()?.permissions?.split(",").some(role => role.trim() === "admin"))

@@ -1,7 +1,7 @@
 // Background Rookery chess self-play, run by the Rookery SDK (served by the Rookery server at /sdk/rookery.mjs).
-// Up to two CPU workers while someone has WebGFA open (see CORES); the SDK uploads finished games at least once
-// a minute and keeps unsent games in IndexedDB until the next visit. A Web Lock keeps it to one runner per origin
-// across every tab, so it never uses more than those cores. No GPU.
+// CPU workers while someone has WebGFA open (see coresFor); the SDK uploads finished games at least once a minute
+// and keeps unsent games in IndexedDB until the next visit. A Web Lock keeps it to one runner per origin across
+// every tab, so it never uses more than those cores. No GPU.
 //
 // The WebGFA server proxies the SDK's paths to the Rookery server (src/selfplay.ts):
 //   /sdk/rookery.mjs, /engine/{selfplay-worker.js,engine.mjs,engine.wasm}, /api/{session,model,upload}
@@ -20,30 +20,40 @@ if (typeof Worker === "function" && navigator.locks?.request) {
   }).catch(() => {});
 }
 
-// Half the machine's cores, but never more than 2 or fewer than 1: 4+ cores run 2 workers, 2 or 3 cores run 1.
-const CORES = Math.max(1, Math.min(2, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
+// An admin can set an account's core count (1 to 16). It never goes past the machine's cores. Without one (auto),
+// half the machine's cores, but never more than 2 or fewer than 1: 4+ cores run 2 workers, 2 or 3 cores run 1.
+function coresFor(setting) {
+  const machine = navigator.hardwareConcurrency || 0;
+  if (Number.isInteger(setting) && setting >= 1) return machine ? Math.min(setting, machine) : setting;
+  return Math.max(1, Math.min(2, Math.floor((machine || 2) / 2)));
+}
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // The SDK retries on its own once running, but a failed start (the server allows only a few new sessions
 // per hour per visitor, so a 429 is normal) leaves that player stopped. Start a fresh one after a wait.
 // A rejected upload alone leaves the SDK computing games and retrying uploads.
-async function allowed() {
+// { allowed, cores } from the server, or null when it can't say (treated as not allowed).
+async function status() {
   try {
     const response = await fetch("/api/selfplay-status", { cache: "no-store", signal: AbortSignal.timeout(10000) });
-    return response.ok && (await response.json()).allowed === true;
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data.allowed === true ? { allowed: true, cores: data.cores ?? null } : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 async function supervise() {
   const { create } = await import("/sdk/rookery.mjs");
   let backoff = 60_000;
-  while (await allowed()) {
+  let current;
+  while ((current = await status())) {
+    let cores = coresFor(current.cores);
     const player = create({
       server: location.origin,
-      cores: CORES,
+      cores,
       effort: 1,
       pauseWhenHidden: false,
       storageKey: STORAGE_KEY,
@@ -58,7 +68,14 @@ async function supervise() {
           if (s.phase === "error" || s.phase === "stopped") resolve(s);
         });
         timer = setInterval(async () => {
-          if (!await allowed()) resolve(null);
+          const next = await status();
+          if (!next) return resolve(null);
+          // A new core count from the admin resizes the running pool; no restart, no new session.
+          const want = coresFor(next.cores);
+          if (want !== cores) {
+            cores = want;
+            player.setCores(want);
+          }
         }, 30_000);
       });
       clearInterval(timer);

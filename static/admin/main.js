@@ -195,19 +195,24 @@ function setupUserManagement() {
 
 async function loadUsers() {
     try {
-        const [response, optOuts] = await Promise.all([
+        const [response, selfplay] = await Promise.all([
             fetch('/api/admin-get-users'),
             fetch('/api/admin-selfplay-optouts', { cache: 'no-store' }).then(async response =>
-                response.ok ? (await response.json()).optOuts : null
+                response.ok ? await response.json() : null
             ).catch(() => null),
         ]);
+        const optOuts = selfplay?.optOuts;
         if (!response.ok) throw new Error('Failed to load users');
 
         const data = await response.json();
         allUsers = data.users;
         if (optOuts) {
             const excluded = new Set(optOuts.map(entry => entry.username));
-            for (const user of allUsers) user.selfplay = !excluded.has(user.username);
+            const cores = new Map((selfplay.cores ?? []).map(entry => [entry.username, entry.cores]));
+            for (const user of allUsers) {
+                user.selfplay = !excluded.has(user.username);
+                user.selfplayCores = cores.get(user.username) ?? null;
+            }
         }
         filteredUsers = allUsers;
         renderUsersTable(filteredUsers);
@@ -259,7 +264,8 @@ function renderUsersTable(users) {
                         aria-label="Allow self-play for ${escapeHtml(user.username)}" ${user.selfplay ? 'checked' : ''}
                         ${savingSelfplay.has(user.username) ? 'disabled' : ''}>
                     ${user.selfplay ? 'On' : 'Off'}
-                </label>`}</td>
+                </label>
+                ${renderCoresPicker(user)}`}</td>
             <td class="num">${Number(user.plays || 0).toLocaleString()}</td>
             <td class="num">${user.playtimeMs ? window.WebGFA.formatPlaytime(user.playtimeMs) : '—'}</td>
             <td class="num">${user.lastPlayed ? formatDate(user.lastPlayed) : '—'}</td>
@@ -281,6 +287,40 @@ function renderUsersTable(users) {
 }
 
 const savingSelfplay = new Set();
+const CORE_CHOICES = [1, 2, 3, 4, 6, 8, 12, 16];
+
+// How many CPU cores this account's self-play may use. Auto is bg.js's own choice (1 or 2 by machine).
+function renderCoresPicker(user) {
+    const choices = user.selfplayCores && !CORE_CHOICES.includes(user.selfplayCores)
+        ? [...CORE_CHOICES, user.selfplayCores].sort((a, b) => a - b) : CORE_CHOICES;
+    return `<select class="selfplay-cores" data-username="${escapeHtml(user.username)}"
+        aria-label="Self-play cores for ${escapeHtml(user.username)}" ${savingSelfplay.has(user.username) ? 'disabled' : ''}>
+        <option value="" ${user.selfplayCores ? '' : 'selected'}>Auto cores</option>
+        ${choices.map(n => `<option value="${n}" ${user.selfplayCores === n ? 'selected' : ''}>${n} ${n === 1 ? 'core' : 'cores'}</option>`).join('')}
+    </select>`;
+}
+
+async function saveCores(picker) {
+    const username = picker.dataset.username;
+    savingSelfplay.add(username);
+    picker.disabled = true;
+    try {
+        const response = await fetch('/api/admin-selfplay-cores', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, cores: picker.value ? Number(picker.value) : null }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not update self-play cores.');
+        const user = allUsers.find(user => user.username === username);
+        if (user) user.selfplayCores = data.cores.find(entry => entry.username === username)?.cores ?? null;
+    } catch (error) {
+        showError(error.message);
+    } finally {
+        savingSelfplay.delete(username);
+        renderUsersTable(filteredUsers);
+    }
+}
 
 async function saveSelfplay(toggle) {
     const username = toggle.dataset.username;
@@ -314,6 +354,7 @@ function attachUserTableListeners() {
     // Attach new listeners with event delegation
     newTbody.addEventListener('change', event => {
         if (event.target.matches('.selfplay-toggle')) saveSelfplay(event.target);
+        if (event.target.matches('.selfplay-cores')) saveCores(event.target);
     });
     newTbody.addEventListener('click', (e) => {
         const target = e.target;

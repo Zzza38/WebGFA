@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.141",
+    "date": "2026-12-17",
+    "note": "Admins can set how many CPU cores each account's self-play uses, and open pages pick up the change within 30 seconds."
+  },
+  {
     "version": "2.0.140",
     "date": "2026-12-17",
     "note": "Admins can drop one Krillion game from a player's Best without changing their other stats."
