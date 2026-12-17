@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.140",
+    "date": "2026-12-17",
+    "note": "Admins can drop one Krillion game from a player's Best without changing their other stats."
+  },
+  {
     "version": "2.0.139",
     "date": "2026-12-17",
     "note": "Globle's leaderboard button and save sync now work on every Globle screen, not just the first one."

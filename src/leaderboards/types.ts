@@ -103,6 +103,9 @@ export interface Adapter {
   mergeGuest?(guest: string, account: string): void;
   /** Server adapters: an admin reset. Clears this player's records so the stats start over. */
   reset?(player: string): void;
+  /** Server adapters: an admin drops the player's best game from Best (and its week/month boards) but every other
+   * stat keeps counting it. Returns the dropped game's score, or null when there's nothing left to drop. */
+  excludeBest?(player: string): number | null;
   /** Extra profile data (e.g. Krillion's daily results), drawn by the page by `kind`. */
   profileExtras?(player: string): ProfileExtra[];
   /** Runs once at startup, after the tables exist. */

@@ -153,6 +153,7 @@ export function registerLeaderboards(fastify: FastifyInstance) {
     const custom = [...adapters.values()].map(adapter => ({
       board: adapter.id, slug: findBoard(adapter.id)?.slug ?? adapter.id, title: adapter.title, enabled: !disabled.has(adapter.id), source: adapter.source,
       games: adapter.games.map(entry => entry.name), players: count(adapter.id, "account:%"), guests: count(adapter.id, "guest:%"),
+      excludeBest: Boolean(adapter.excludeBest),
       stats: adapter.stats.filter(stat => !stat.hidden && !stat.ratio).map(stat => ({ id: stat.id, label: stat.label, format: stat.format })),
     }));
     const flags = listFlags().map(flag => ({ ...flag, name: flag.player.slice(8), title: findBoard(flag.board)?.title ?? flag.board, slug: findBoard(flag.board)?.slug ?? null }));
@@ -212,6 +213,13 @@ export function registerLeaderboards(fastify: FastifyInstance) {
           resetStat(board.key, player, stat);
         }
         return reply.send({ ok: true });
+      }
+      case "exclude-best": {
+        if (!name) return reply.code(400).send({ error: "Pick a player." });
+        if (!board.adapter?.excludeBest) return reply.code(400).send({ error: "This board can't drop single games." });
+        const score = board.adapter.excludeBest(player);
+        if (score === null) return reply.code(400).send({ error: "That player has no game left to drop." });
+        return reply.send({ ok: true, score });
       }
       default:
         return reply.code(400).send({ error: "Unknown action." });

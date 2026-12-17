@@ -131,6 +131,8 @@ A value that breaks a bound is still stored but **flagged**, which keeps that pl
 an admin approves it (`/admin/` → Leaderboards). An approval covers values up to the approved one, so a later,
 bigger jump is flagged again. Admins can also remove a whole entry, restore it, or reset a stat (a reset save-based
 stat ignores the save until it changes from the value it had).
+On Krillion an admin can also drop one game from Best ("Drop best game"): the run's id goes on a list
+(`lb_krillion_excluded_runs` in metadata) and every other stat still counts it.
 
 Where the server can see real results (Krillion through its proxy), prefer that over saves: see `games/krillion.ts`
 (`source: "server"`, with `mergeGuest`, `reset` and its own tables).

@@ -224,17 +224,38 @@ function streakEnding(days: Set<number>, last: number) {
   return streak;
 }
 
+// Runs an admin took out of Best: a JSON list of run_ids. They still count for games, average, accuracy,
+// Krillions and streaks; only Best and the per-game series (which feeds week and month Best) skip them.
+const EXCLUDED_KEY = "lb_krillion_excluded_runs";
+
+function excludedRuns(): Set<string> {
+  try {
+    const list = JSON.parse(metadata.get(EXCLUDED_KEY) ?? "[]");
+    return new Set(Array.isArray(list) ? list.filter(id => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function excludeRun(runId: string) {
+  const runs = excludedRuns();
+  runs.add(runId);
+  metadata.set(EXCLUDED_KEY, JSON.stringify([...runs]));
+}
+
 /** Rebuilds a player's Krillion stats and their history from the recorded games. Idempotent. */
 export function rebuild(player: string) {
   const games = countedGames(player);
+  const excluded = excludedRuns();
   const points: SeriesPoint[] = [];
   let total = 0, best = 0, correct = 0, answered = 0, gems = 0, bestStreak = 0, streak = 0;
   const days = new Set<number>();
   for (const [index, game] of games.entries()) {
     const at = game.run.completed_at!;
     const ref = game.run.run_id;
+    const ranked = !excluded.has(game.run.run_id);
     total += game.score;
-    best = Math.max(best, game.score);
+    if (ranked) best = Math.max(best, game.score);
     correct += game.correct;
     answered += PROMPTS;
     gems += game.gems;
@@ -246,7 +267,7 @@ export function rebuild(player: string) {
     }
     const played = index + 1;
     const add = (stat: string, value: number) => points.push({ stat, value, at, ref });
-    add("game", game.score);
+    if (ranked) add("game", game.score);
     add("games", played);
     add("avg", total / played);
     add("best", best);
@@ -437,6 +458,15 @@ const adapter: Adapter = {
   },
   reset(player) {
     db.prepare("DELETE FROM krillion_runs WHERE player = ?").run(player);
+  },
+  excludeBest(player) {
+    const excluded = excludedRuns();
+    const top = countedGames(player).filter(game => !excluded.has(game.run.run_id))
+      .reduce<Game | null>((most, game) => !most || game.score > most.score ? game : most, null);
+    if (!top) return null;
+    excludeRun(top.run.run_id);
+    rebuild(player);
+    return top.score;
   },
   profileExtras,
   init() {

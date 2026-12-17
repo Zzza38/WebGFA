@@ -136,6 +136,8 @@ function entriesSection(data) {
                 el("td", {}, actions(
                     removed ? button("Restore", { action: "restore", board: entries.board, name: player.name })
                         : button("Remove", { action: "remove", board: entries.board, name: player.name }, "danger-btn", `Take ${player.name} off ${entries.title}?`),
+                    board?.excludeBest ? button("Drop best game", { action: "exclude-best", board: entries.board, name: player.name }, "small-btn",
+                        `Drop ${player.name}'s best game from Best on ${entries.title}? Their other stats keep it.`) : null,
                     board?.source === "server" ? null : statPick, reset)));
         })),
     )));
