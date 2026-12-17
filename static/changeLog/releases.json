@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.142",
+    "date": "2026-12-17",
+    "note": "Self-play uses one CPU core unless an admin picks a different number for that account."
+  },
+  {
     "version": "2.0.141",
     "date": "2026-12-17",
     "note": "Admins can set how many CPU cores each account's self-play uses, and open pages pick up the change within 30 seconds."

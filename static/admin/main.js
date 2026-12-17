@@ -289,13 +289,13 @@ function renderUsersTable(users) {
 const savingSelfplay = new Set();
 const CORE_CHOICES = [1, 2, 3, 4, 6, 8, 12, 16];
 
-// How many CPU cores this account's self-play may use. Auto is bg.js's own choice (1 or 2 by machine).
+// How many CPU cores this account's self-play may use. Auto is bg.js's own choice (1 core).
 function renderCoresPicker(user) {
     const choices = user.selfplayCores && !CORE_CHOICES.includes(user.selfplayCores)
         ? [...CORE_CHOICES, user.selfplayCores].sort((a, b) => a - b) : CORE_CHOICES;
     return `<select class="selfplay-cores" data-username="${escapeHtml(user.username)}"
         aria-label="Self-play cores for ${escapeHtml(user.username)}" ${savingSelfplay.has(user.username) ? 'disabled' : ''}>
-        <option value="" ${user.selfplayCores ? '' : 'selected'}>Auto cores</option>
+        <option value="" ${user.selfplayCores ? '' : 'selected'}>Auto (1 core)</option>
         ${choices.map(n => `<option value="${n}" ${user.selfplayCores === n ? 'selected' : ''}>${n} ${n === 1 ? 'core' : 'cores'}</option>`).join('')}
     </select>`;
 }

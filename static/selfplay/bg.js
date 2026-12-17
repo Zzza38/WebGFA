@@ -21,11 +21,11 @@ if (typeof Worker === "function" && navigator.locks?.request) {
 }
 
 // An admin can set an account's core count (1 to 16). It never goes past the machine's cores. Without one (auto),
-// half the machine's cores, but never more than 2 or fewer than 1: 4+ cores run 2 workers, 2 or 3 cores run 1.
+// it runs one worker.
 function coresFor(setting) {
   const machine = navigator.hardwareConcurrency || 0;
   if (Number.isInteger(setting) && setting >= 1) return machine ? Math.min(setting, machine) : setting;
-  return Math.max(1, Math.min(2, Math.floor((machine || 2) / 2)));
+  return 1;
 }
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
