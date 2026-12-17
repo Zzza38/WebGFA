@@ -15,6 +15,25 @@
     try { inSiteFrame = window.frameElement?.id === "webgfa-page"; } catch { inSiteFrame = false; }
     if (inSiteFrame) return;
 
+    // An admin can reload every open WebGFA page at once (Admin > Announcements) to roll out an update. The first
+    // check only remembers the current signal; a later, newer one reloads this page. The about:blank cloak leaves it
+    // to the toolbar or site page inside it, since reloading about:blank would empty the tab.
+    if (location.href !== "about:blank") {
+        let reloadSeen = null;
+        const checkReload = async () => {
+            try {
+                const response = await fetch(new URL("/api/reload-signal", home), { cache: "no-cache" });
+                if (!response.ok) return;
+                const { at } = await response.json();
+                if (typeof at !== "number") return;
+                if (reloadSeen !== null && at > reloadSeen) location.reload();
+                reloadSeen = at;
+            } catch { /* offline: check again later */ }
+        };
+        checkReload();
+        setInterval(checkReload, 60_000);
+    }
+
     const css = `
 .wg-announcements{display:grid;gap:1px;flex:none;position:relative;z-index:5}
 .wg-announcement{display:flex;align-items:center;gap:12px;padding:9px 12px 9px 16px;

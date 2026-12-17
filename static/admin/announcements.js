@@ -92,5 +92,54 @@ form.addEventListener("submit", async event => {
     }
 });
 
+// Site-wide switches: reload every open page, and self-play for everyone.
+const reloadAll = document.getElementById("reload-all");
+const selfplayGlobal = document.getElementById("selfplay-global");
+const controlsStatus = document.getElementById("site-controls-status");
+
+async function siteControls(body) {
+    const response = await fetch("/api/admin-site-controls", body
+        ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+        : { cache: "no-store" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "That didn't work.");
+    selfplayGlobal.checked = data.selfplayEnabled;
+    return data;
+}
+
+function showControlsStatus(text, error = false) {
+    controlsStatus.className = "announce-status " + (error ? "is-error" : "is-done");
+    controlsStatus.textContent = text;
+}
+
+reloadAll.addEventListener("click", async () => {
+    if (!confirm("Reload every open WebGFA page? Anyone mid-game loses progress that hasn't saved yet.")) return;
+    reloadAll.disabled = true;
+    try {
+        await siteControls({ reload: true });
+        showControlsStatus("Sent. Open pages reload within about a minute and a half.");
+    } catch (error) {
+        showControlsStatus(error.message, true);
+    } finally {
+        reloadAll.disabled = false;
+    }
+});
+
+selfplayGlobal.addEventListener("change", async () => {
+    const enabled = selfplayGlobal.checked;
+    selfplayGlobal.disabled = true;
+    try {
+        await siteControls({ selfplayEnabled: enabled });
+        showControlsStatus(enabled ? "Self-play is on. Accounts you opted out stay off." : "Self-play is off for everyone. Open pages stop within 30 seconds.");
+    } catch (error) {
+        selfplayGlobal.checked = !enabled;
+        showControlsStatus(error.message, true);
+    } finally {
+        selfplayGlobal.disabled = false;
+    }
+});
+
+siteControls().catch(error => showControlsStatus(error.message, true));
+
 document.querySelector('[data-tab="announcements"]').addEventListener("click", load);
 load();
