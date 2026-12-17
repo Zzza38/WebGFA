@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.139",
+    "date": "2026-12-17",
+    "note": "Globle's leaderboard button and save sync now work on every Globle screen, not just the first one."
+  },
+  {
     "version": "2.0.138",
     "date": "2026-12-17",
     "note": "Added Globle, the daily mystery country game, with a leaderboard for daily wins, best streak and average guesses."
