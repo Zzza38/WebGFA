@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.148",
+    "date": "2026-12-17",
+    "note": "Vex 8 no longer loads scripts, ads and tracking from ubg235.com, which school filters like Linewize block. Tunnel Rush, Basketball Stars and Wheelie Bike lost their extra analytics too."
+  },
+  {
     "version": "2.0.147",
     "date": "2026-12-17",
     "note": "State.io keeps going after the first map. Its other maps were never in the source, so later levels replay the United States map."
