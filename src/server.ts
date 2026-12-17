@@ -870,6 +870,9 @@ function serveHtmlFile(
       html = html.replace("<body>", "<body>" + filteredTags.join(""));
     }
     if (!imported) html = versionAssets(html, normalizedPath, staticDir);
+    // Lets the debug menu's CPU profiler use the JS Self-Profiling API on this page (it only samples while
+    // someone has it running). Browsers without the API ignore the header.
+    reply.header("Document-Policy", "js-profiling");
 
     if (offline) {
       return reply.header("Cache-Control", "no-store").header("X-WebGFA-Offline", "page")

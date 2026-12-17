@@ -34,7 +34,7 @@ async function open(t, { fail, wait, nested } = {}) {
         if (pathname === fail) return route.abort();
         if (pathname === navigation && wait) await wait;
         if (pathname === navigation && fail === 'runtime') {
-            return route.fulfill({ contentType: 'text/javascript', body: 'throw Error("private-message")' });
+            return route.fulfill({ contentType: 'text/javascript', body: 'throw Error("private-message token=hunter2 for someone@example.com")' });
         }
         if (pathname === '/assets/css/about-blank.css') {
             return route.fulfill({ contentType: 'text/css', body: await asset(pathname) });
@@ -79,7 +79,9 @@ for (const [fail, reason] of [
         await page.waitForFunction(() => document.querySelector('#webgfa-debug-overlay textarea')?.value.includes('Toolbar:'));
         const report = await page.locator('#webgfa-debug-overlay textarea').inputValue();
         assert.ok(report.includes(reason));
-        assert.ok(!report.includes('private-message'));
+        // Error text is kept so reports are useful, but secrets in it are redacted.
+        if (fail === 'runtime') assert.ok(report.includes('private-message token=[redacted]'));
+        assert.ok(!/hunter2|someone@example\.com/.test(report));
     });
 }
 

@@ -1,5 +1,6 @@
-// The hotkey and toolbar share this collector. Only collect structured diagnostics so the same text
-// can safely go to the clipboard, a download and the debug reports API.
+// The debug menu (Ctrl+Alt+Shift+D, or "Debug info" in the toolbar): debug info, a live log view, a CPU
+// profiler, and a report that can be downloaded or sent to WebGFA. Everything that goes into a report is
+// structured or redacted first, so the same data can safely leave the browser.
 
 const MAX_DEPTH = 8;
 const MAX_FRAMES = 50;
@@ -19,7 +20,7 @@ function shortUrl(href) {
         if (url.protocol === "about:") return "about:blank";
         if (url.protocol === "data:" || url.protocol === "blob:") return url.protocol + "[hidden]";
         if (url.origin !== origin) return "[external URL hidden]";
-        if (isProxied(url)) return "[proxied URL hidden]";
+        if (isProxied(url)) return proxiedPlace(url);
         const path = url.pathname.split("/").map(segment => {
             const decoded = decodeURIComponent(segment);
             return /^[\w.~-]{0,100}$/.test(decoded) ? decoded : "[hidden]";
@@ -36,6 +37,19 @@ function shortUrl(href) {
 function isProxied(url) {
     return /^(?:\/scramjet\/go\/|\/games\/krillion\/play(?:\/|$))/.test(url.pathname);
 }
+
+// A proxied page's own origin and path (no query, no fragment), decoded from /scramjet/go/.
+function proxiedPlace(url) {
+    try {
+        if (!url.pathname.startsWith("/scramjet/go/")) return "[proxied page]";
+        const inner = new URL(decodeURIComponent(url.pathname.slice("/scramjet/go/".length)));
+        return "proxied " + scrub(inner.origin + inner.pathname, 300);
+    } catch {
+        return "[proxied page]";
+    }
+}
+
+const scrub = (text, limit) => window.WebGFA?.debug?.scrub?.(text, limit) ?? String(text ?? "").slice(0, limit ?? 500);
 
 function label(element) {
     const tag = element.localName;
@@ -85,8 +99,12 @@ function describeWindow(win, depth, lines, hostElement, frames) {
         return;
     }
     const url = new URL(href);
-    if (isProxied(url) || (url.origin !== origin && url.protocol !== "about:" && url.protocol !== "blob:")) {
-        lines.push(`${pad}[proxied or external document; contents hidden]`);
+    if (isProxied(url)) {
+        lines.push(`${pad}PAGE ${proxiedPlace(url)} (proxied; its contents, cookies and storage aren't read)`);
+        return;
+    }
+    if (url.origin !== origin && url.protocol !== "about:" && url.protocol !== "blob:") {
+        lines.push(`${pad}[external document; contents hidden]`);
         return;
     }
     if (!doc?.documentElement) {
@@ -312,10 +330,11 @@ function frameDiagnostics(frames) {
             lines.push("  " + trace);
         }
         for (const event of (win.WebGFA?.debug?.events ?? []).slice(-25)) {
-            const source = event.source ? ` ${shortUrl(event.source)}` : "";
+            const source = event.source ? ` ${scrub(event.source, 300)}` : "";
             const coordinates = event.line ? `:${event.line}:${event.column || 0}` : "";
             const types = event.types?.length ? ` (${event.types.join(", ")})` : "";
-            lines.push(`  ${time(event.time)} ${event.kind}${event.tag ? " <" + event.tag + ">" : ""}${source}${coordinates}${types}`);
+            const message = event.message ? ": " + scrub(event.message) : "";
+            lines.push(`  ${time(event.time)} ${event.kind}${event.tag ? " <" + event.tag + ">" : ""}${source}${coordinates}${types}${message}`);
         }
         for (const entry of (win.__webgfaFrameLog ?? []).slice(-25)) lines.push(`  frame: ${entry}`);
     }
@@ -357,8 +376,12 @@ async function transportInfo(frames) {
     const tools = frames.flatMap(({ win }) => win.WebGFA?.scramjetDebugStatus?.() ?? []);
     if (tools.length) lines.push("Scramjet");
     for (const tool of tools) {
-        lines.push(`stage: ${tool.stage}; transport: ${tool.transport}; worker: ${workerText(tool.worker)}`);
-        for (const error of tool.errors) lines.push(`  ${time(error.time)} ${error.message}`);
+        const since = Number.isFinite(tool.stageSince) ? `, for ${Math.round((Date.now() - tool.stageSince) / 1000)} s` : "";
+        lines.push(`${tool.name ?? "app"} stage: ${tool.stage}${since}; transport: ${tool.transport}; worker: ${workerText(tool.worker)}`);
+        if (tool.page) lines.push(`current page: ${tool.page}`);
+        for (const error of tool.errors) lines.push(`  ${time(error.time)} ${scrub(error.message)}`);
+        if (tool.navigations?.length) lines.push("recent proxied navigations:", ...tool.navigations.map(nav => `  ${time(nav.time)} ${nav.page}`));
+        if (tool.pageErrors?.length) lines.push("errors from the proxied page:", ...tool.pageErrors.map(error => `  ${time(error.time)} ${error.kind}: ${error.message}`));
         const status = await askWorker(tool.worker, "webgfa-scramjet-debug");
         if (status) {
             lines.push(`worker transport: ${status.state}; last checked: ${time(status.lastCheckedAt)}`);
@@ -409,7 +432,7 @@ export async function collectDebug() {
         account.then(username => attempt(() => syncInfo(frames, username), 1800)),
         attempt(() => frameDiagnostics(frames)),
     ]);
-    lines.push(`version: ${versionInfo?.version ?? "unavailable"}`, `commit: ${versionInfo?.commit ?? "unavailable"}`, `account: ${username}`);
+    lines.push(`version: ${versionInfo?.version ?? "unavailable"}`, `commit: ${versionInfo?.commit ?? "unavailable"}`, `signed in: ${username === "guest" ? "no" : "yes"}`);
     for (const [name, section] of [
         ["Browser", browser], ["Frames", tree], ["Storage", storage], ["Workers", workers],
         ["Transport", transport], ["Sync", sync], ["Logs", logs],
@@ -464,99 +487,311 @@ export function outline() {
     return marked.some(Boolean) ? "outlined every frame (color changes with depth). run again to clear." : "cleared outlines.";
 }
 
-function download(doc, text) {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-    const link = Object.assign(doc.createElement("a"), { href: url, download: "webgfa-debug.txt" });
+// ---------- Logs ----------
+
+// Every readable window's captured events (panic-key.js keeps them from page load), oldest first.
+function readableWindows() {
+    const found = [];
+    const walk = (win, depth) => {
+        let doc;
+        try { doc = win.document; void doc.body; } catch { return; }
+        found.push(win);
+        if (depth >= MAX_DEPTH || found.length >= MAX_FRAMES) return;
+        for (const frame of doc.querySelectorAll("iframe, frame")) if (frame.contentWindow) walk(frame.contentWindow, depth + 1);
+    };
+    walk(topReadableWindow(), 0);
+    return found;
+}
+
+function frameLabel(win) {
+    try {
+        const url = new URL(documentUrl.call(win.document));
+        if (url.protocol === "about:") return "about:blank";
+        return isProxied(url) ? proxiedPlace(url) : url.origin === origin ? url.pathname : "[external]";
+    } catch {
+        return "[frame]";
+    }
+}
+
+export function collectLogs() {
+    const logs = [];
+    for (const win of readableWindows()) {
+        const frame = frameLabel(win);
+        for (const event of win.WebGFA?.debug?.events ?? []) {
+            logs.push({
+                time: event.time, frame, kind: event.kind,
+                message: event.message ? scrub(event.message) : event.types?.length ? `(${event.types.join(", ")})` : "",
+                source: event.source ? scrub(event.source, 300) + (event.line ? `:${event.line}:${event.column || 0}` : "") : event.tag ? `<${event.tag}>` : "",
+            });
+        }
+        for (const tool of win.WebGFA?.scramjetDebugStatus?.() ? [win.WebGFA.scramjetDebugStatus()] : []) {
+            for (const error of tool.pageErrors ?? []) logs.push({ time: error.time, frame: tool.page ?? "proxied page", kind: "proxied " + error.kind, message: scrub(error.message), source: "" });
+            for (const error of tool.errors ?? []) logs.push({ time: error.time, frame, kind: "app startup", message: scrub(error.message), source: "" });
+        }
+    }
+    return logs.sort((a, b) => a.time - b.time).slice(-600);
+}
+
+// ---------- CPU profiler ----------
+
+// JS Self-Profiling where the page allows it (WebGFA sends Document-Policy: js-profiling on its HTML),
+// otherwise long tasks, frame times and event-loop lag. One session at a time, across every readable frame.
+let profiling = null;
+
+export function startProfiler() {
+    if (profiling) return profiling.kind;
+    const started = performance.now();
+    const session = { kind: "sampler", startedAt: Date.now(), profilers: [], cleanups: [], longTasks: [], frames: [], lags: [] };
+    for (const win of readableWindows()) {
+        if (typeof win.Profiler !== "function") continue;
+        try {
+            session.profilers.push({ win, frame: frameLabel(win), profiler: new win.Profiler({ sampleInterval: 10, maxBufferSize: 60_000 }) });
+        } catch { /* this document didn't opt in to js-profiling */ }
+    }
+    if (session.profilers.length) session.kind = "js-self-profiling";
+    // The sampler runs either way: lag and frame times show stalls the stack samples can't. Same-origin frames
+    // share this event loop, so one long-task observer here sees theirs too (attributed to the frame's element).
+    try {
+        const observer = new PerformanceObserver(list => {
+            for (const entry of list.getEntries()) {
+                const container = entry.attribution?.[0];
+                const where = container?.containerSrc ? shortUrl(container.containerSrc) : container?.containerType === "window" ? "this page" : container?.containerName || "this tab";
+                session.longTasks.push({ frame: where, at: Math.round(entry.startTime - started), ms: Math.round(entry.duration) });
+            }
+        });
+        observer.observe({ type: "longtask" });
+        session.cleanups.push(() => observer.disconnect());
+    } catch { /* long tasks unsupported */ }
+    let last = performance.now();
+    let raf;
+    const tick = now => {
+        session.frames.push(Math.round((now - last) * 10) / 10);
+        last = now;
+        if (session.frames.length < 50_000) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    session.cleanups.push(() => cancelAnimationFrame(raf));
+    let expected = performance.now() + 50;
+    const lag = setInterval(() => {
+        const now = performance.now();
+        session.lags.push({ at: Math.round(now - started), ms: Math.max(0, Math.round(now - expected)) });
+        expected = now + 50;
+    }, 50);
+    session.cleanups.push(() => clearInterval(lag));
+    profiling = session;
+    return session.kind;
+}
+
+function percentile(values, p) {
+    if (!values.length) return 0;
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+}
+
+function summarizeTrace(trace, frame) {
+    const counts = new Map();
+    for (const sample of trace.samples ?? []) {
+        let key = "(idle)";
+        if (sample.stackId !== undefined) {
+            const leaf = trace.frames[trace.stacks[sample.stackId]?.frameId];
+            if (leaf) {
+                const resource = leaf.resourceId !== undefined ? shortUrl(trace.resources[leaf.resourceId]) : "";
+                key = `${leaf.name || "(anonymous)"}${resource ? " " + resource + (leaf.line ? ":" + leaf.line : "") : ""}`;
+            }
+        }
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const total = trace.samples?.length ?? 0;
+    const top = [...counts].filter(([key]) => key !== "(idle)").sort((a, b) => b[1] - a[1]).slice(0, 15)
+        .map(([name, samples]) => ({ name: scrub(name, 300), samples, percent: total ? Math.round(samples / total * 1000) / 10 : 0 }));
+    return { frame, samples: total, idlePercent: total ? Math.round((counts.get("(idle)") ?? 0) / total * 1000) / 10 : 0, top };
+}
+
+// Keeps the trace's structure but only paths for its script URLs.
+function cleanTrace(trace) {
+    return {
+        resources: (trace.resources ?? []).map(url => shortUrl(url)),
+        frames: (trace.frames ?? []).map(({ name, resourceId, line, column }) => ({ name: scrub(name ?? "", 200), resourceId, line, column })),
+        stacks: trace.stacks ?? [],
+        samples: (trace.samples ?? []).map(({ timestamp, stackId }) => ({ timestamp: Math.round(timestamp * 10) / 10, stackId })),
+    };
+}
+
+export async function stopProfiler() {
+    const session = profiling;
+    if (!session) return null;
+    profiling = null;
+    for (const cleanup of session.cleanups) cleanup();
+    const durationMs = Date.now() - session.startedAt;
+    const traces = [];
+    for (const { frame, profiler } of session.profilers) {
+        try { traces.push({ frame, trace: await profiler.stop() }); } catch { /* frame went away */ }
+    }
+    const lagValues = session.lags.map(lag => lag.ms);
+    // One point per second: the worst event-loop lag in it.
+    const timeline = [];
+    for (const lag of session.lags) {
+        const second = Math.floor(lag.at / 1000);
+        timeline[second] = Math.max(timeline[second] ?? 0, lag.ms);
+    }
+    const summary = {
+        kind: session.kind, durationMs,
+        frameTimes: { count: session.frames.length, p50: percentile(session.frames, 0.5), p95: percentile(session.frames, 0.95), max: Math.max(0, ...session.frames) },
+        eventLoopLag: { p95: percentile(lagValues, 0.95), max: Math.max(0, ...lagValues), worstPerSecond: Array.from(timeline, value => value ?? 0) },
+        longTasks: { count: session.longTasks.length, totalMs: session.longTasks.reduce((sum, task) => sum + task.ms, 0), longest: session.longTasks.sort((a, b) => b.ms - a.ms).slice(0, 10) },
+        functions: traces.map(({ frame, trace }) => summarizeTrace(trace, frame)),
+    };
+    return { summary, raw: { traces: traces.map(({ frame, trace }) => ({ frame, trace: cleanTrace(trace) })), lags: session.lags, frameTimes: session.frames.slice(-5000) } };
+}
+
+function profileText(profile) {
+    if (!profile) return ["No CPU profile recorded."];
+    const { summary } = profile;
+    const lines = [`CPU profile (${summary.kind}, ${Math.round(summary.durationMs / 100) / 10} s)`,
+        `frame times: ${summary.frameTimes.count} frames, p50 ${summary.frameTimes.p50} ms, p95 ${summary.frameTimes.p95} ms, max ${summary.frameTimes.max} ms`,
+        `event-loop lag: p95 ${summary.eventLoopLag.p95} ms, max ${summary.eventLoopLag.max} ms; worst per second: ${summary.eventLoopLag.worstPerSecond.join(" ")}`,
+        `long tasks: ${summary.longTasks.count}, ${summary.longTasks.totalMs} ms in total`];
+    for (const task of summary.longTasks.longest) lines.push(`  ${task.ms} ms at ${task.at} ms in ${task.frame}`);
+    for (const frame of summary.functions) {
+        lines.push(`top functions in ${frame.frame} (${frame.samples} samples, ${frame.idlePercent}% idle):`);
+        for (const fn of frame.top) lines.push(`  ${fn.percent}% ${fn.name}`);
+    }
+    return lines;
+}
+
+// ---------- Report ----------
+
+const REPORT_LIMIT = 1_800_000; // under the server's 2 MB body limit, with room for its own redaction
+
+function logText(log) {
+    return `${time(log.time)} [${log.frame}] ${log.kind}${log.source ? " " + log.source : ""}${log.message ? ": " + log.message : ""}`;
+}
+
+// Human-readable sections first (that's what the admin panel shows), then the same data as JSON.
+function reportText(report) {
+    const build = data => [
+        data.info, "",
+        "Note from the player", data.note || "(none)", "",
+        `Logs (${data.logs.length}${data.logsTrimmed ? `, ${data.logsTrimmed} older entries left out to fit` : ""})`,
+        ...data.logs.map(logText), "",
+        ...profileText(data.profile), "",
+        "JSON", JSON.stringify({ schema: "webgfa-debug/2", createdAt: data.createdAt, note: data.note, logs: data.logs, profile: data.profile }),
+    ].join("\n");
+    let data = { ...report, logsTrimmed: 0 };
+    let text = build(data);
+    // Too big: drop the raw profile first, then the oldest logs.
+    if (text.length > REPORT_LIMIT && data.profile?.raw) {
+        data = { ...data, profile: { ...data.profile, raw: { trimmed: "raw profile left out to fit the size limit" } } };
+        text = build(data);
+    }
+    while (text.length > REPORT_LIMIT && data.logs.length) {
+        const drop = Math.max(1, Math.ceil(data.logs.length / 4));
+        data = { ...data, logs: data.logs.slice(drop), logsTrimmed: data.logsTrimmed + drop };
+        text = build(data);
+    }
+    return redact(text);
+}
+
+async function buildReport(note, profile) {
+    const info = await collectDebug();
+    return {
+        createdAt: new Date().toISOString(),
+        info,
+        note: scrub(note ?? "", 500),
+        logs: collectLogs(),
+        profile,
+    };
+}
+
+function saveFile(doc, name, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const link = Object.assign(doc.createElement("a"), { href: url, download: name });
+    (doc.body ?? doc.documentElement).append(link);
     link.click();
+    link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 async function upload(text, status) {
-    status.textContent = "Uploading to WebGFA…";
+    status.textContent = "Sending to WebGFA…";
     try {
         const response = await fetch(origin + "/api/debug-reports", {
             method: "POST",
             credentials: "same-origin",
             referrerPolicy: "no-referrer",
             headers: { "Content-Type": "text/plain;charset=UTF-8" },
-            signal: AbortSignal.timeout(8000),
+            signal: AbortSignal.timeout(15000),
             body: text,
         });
         if (!response.ok) throw Object.assign(new Error(), { status: response.status });
         const { id } = await response.json();
         if (!/^[a-f0-9]{10}$/.test(id)) throw new Error();
-        status.textContent = `Uploaded to WebGFA. Report ID: ${id}`;
+        status.textContent = `Sent to WebGFA. Report ID: ${id}`;
+        status.dataset.reportId = id;
+        return id;
     } catch (error) {
         const detail = error.status ? "HTTP " + error.status :
-            error.name === "TimeoutError" ? "timed out after 8 seconds" : "no valid receipt";
-        status.textContent = "Upload failed: " + detail + (error.status === 429 ? ". Try again in a few minutes. " : ". ");
+            error.name === "TimeoutError" ? "timed out after 15 seconds" : "no valid receipt";
+        status.textContent = "Upload failed: " + detail + (error.status === 429 ? ". Try again in a few minutes. " : error.status === 413 ? ". The report is too large. " : ". ");
         const retry = status.ownerDocument.createElement("button");
-        retry.className = "wg-btn wg-btn--ghost wg-btn--sm";
+        retry.className = "wg-btn wg-btn--sm";
+        retry.type = "button";
         retry.textContent = "Retry upload";
         retry.addEventListener("click", () => upload(text, status), { once: true });
         status.append(retry);
+        return null;
     }
 }
 
-// The shell also runs in games and about:blank documents without the shared stylesheet.
+// ---------- Menu ----------
+
+// The menu also runs in games and about:blank documents without the shared stylesheet.
 const dialogStyle = `
     #webgfa-debug-overlay {
-        box-sizing: border-box;
-        width: min(100%, 76rem);
-        height: min(100%, 58rem);
-        max-width: calc(100% - 20px);
-        max-height: calc(100% - 20px);
-        margin: auto;
-        padding: 16px;
-        border: 1px solid var(--line, #343b46);
-        border-radius: var(--radius-lg, 10px);
-        background: var(--bg-2, #0b0d11);
-        color: var(--ink, #f1f4f8);
-        font: 400 15px/1.55 var(--font-display, system-ui);
+        box-sizing: border-box; width: min(100%, 76rem); height: min(100%, 58rem);
+        max-width: calc(100% - 20px); max-height: calc(100% - 20px); margin: auto; padding: 16px;
+        border: 1px solid var(--line, #343b46); border-radius: var(--radius-lg, 10px);
+        background: var(--bg-2, #0b0d11); color: var(--ink, #f1f4f8);
+        font: 400 15px/1.55 var(--font-display, "Bricolage Grotesque", system-ui, sans-serif);
     }
     #webgfa-debug-overlay[open] { display: flex; flex-direction: column; gap: 10px; }
     #webgfa-debug-overlay::backdrop { background: var(--backdrop, rgb(0 0 0 / .62)); }
-    #webgfa-debug-overlay h2 { margin: 0; font: 750 22px/1.1 var(--font-display, system-ui); }
-    #webgfa-debug-overlay header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-    #webgfa-debug-overlay .debug-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    #webgfa-debug-overlay * { box-sizing: border-box; }
+    #webgfa-debug-overlay h2 { margin: 0; font: 750 22px/1.1 var(--font-display, "Bricolage Grotesque", system-ui, sans-serif); }
+    #webgfa-debug-overlay header, #webgfa-debug-overlay footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+    #webgfa-debug-overlay .debug-actions, #webgfa-debug-overlay [role=tablist] { display: flex; flex-wrap: wrap; gap: 8px; }
     #webgfa-debug-overlay .wg-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 32px;
-        padding: 6px 11px;
-        border: 1px solid var(--line-2, #343b46);
-        border-radius: var(--radius, 6px);
-        background: transparent;
-        color: inherit;
-        font: 650 13px/1.1 var(--font-display, system-ui);
-        cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 6px 11px;
+        border: 1px solid var(--line-2, #343b46); border-radius: var(--radius, 6px); background: transparent; color: inherit;
+        font: 650 13px/1.1 var(--font-display, "Bricolage Grotesque", system-ui, sans-serif); cursor: pointer;
     }
     #webgfa-debug-overlay .wg-btn:hover { border-color: var(--ink-3, #69707a); background: var(--bg-3, #14171d); }
+    #webgfa-debug-overlay .wg-btn--primary { background: var(--accent, #007bff); border-color: var(--accent, #007bff); color: var(--on-accent, #fff); }
     #webgfa-debug-overlay .wg-btn:disabled { opacity: .45; cursor: not-allowed; }
+    #webgfa-debug-overlay [role=tab][aria-selected=true] { border-color: var(--accent, #007bff); background: var(--accent-soft, rgb(0 123 255 / .16)); }
     #webgfa-debug-overlay p { margin: 0; }
-    #webgfa-debug-overlay .wg-field { min-height: 0; flex: 1; display: flex; }
-    #webgfa-debug-overlay textarea {
-        box-sizing: border-box;
-        flex: 1;
-        min-height: 0;
-        width: 100%;
-        padding: 10px 13px;
-        border: 1px solid var(--line-2, #343b46);
-        border-radius: var(--radius, 6px);
-        background: var(--bg, #000);
-        color: inherit;
-        font: 12px/1.45 var(--font-mono, ui-monospace, monospace);
-        resize: none;
-        white-space: pre;
+    #webgfa-debug-overlay .debug-muted { color: var(--ink-2, #aeb6c2); font-size: 13px; }
+    #webgfa-debug-overlay [role=tabpanel] { min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+    #webgfa-debug-overlay [role=tabpanel][hidden] { display: none; }
+    #webgfa-debug-overlay textarea, #webgfa-debug-overlay .debug-pre {
+        flex: 1; min-height: 0; width: 100%; margin: 0; padding: 10px 13px; overflow: auto;
+        border: 1px solid var(--line-2, #343b46); border-radius: var(--radius, 6px); background: var(--bg, #000); color: inherit;
+        font: 12px/1.45 var(--font-mono, "Martian Mono", ui-monospace, monospace); resize: none; white-space: pre;
     }
+    #webgfa-debug-overlay .debug-log-error { color: #ff8a8a; }
+    #webgfa-debug-overlay .debug-log-warn { color: #ffd27a; }
+    #webgfa-debug-overlay input[type=text] {
+        flex: 1 1 18rem; min-height: 32px; padding: 6px 10px; border: 1px solid var(--line-2, #343b46);
+        border-radius: var(--radius, 6px); background: var(--bg, #000); color: inherit; font: inherit; font-size: 14px;
+    }
+    #webgfa-debug-overlay .debug-note { display: flex; flex: 1 1 22rem; gap: 8px; align-items: center; }
 `;
 
 export async function showDebug() {
     const doc = topReadableWindow().document;
     const existing = doc.getElementById("webgfa-debug-overlay");
     if (existing?.open) {
-        existing.querySelector('button[data-debug-close]')?.focus();
+        existing.querySelector("button[data-debug-close]")?.focus();
         return;
     }
     const overlay = doc.createElement("dialog");
@@ -564,56 +799,135 @@ export async function showDebug() {
     overlay.setAttribute("aria-labelledby", "webgfa-debug-title");
     overlay.innerHTML = `<style>${dialogStyle}</style>
         <header>
-            <h2 id="webgfa-debug-title">Debug report</h2>
-            <div class="debug-actions">
-                <button type="button" class="wg-btn wg-btn--ghost wg-btn--sm" disabled>Copy</button>
-                <button type="button" class="wg-btn wg-btn--ghost wg-btn--sm" disabled>Download</button>
-                <button type="button" class="wg-btn wg-btn--ghost wg-btn--sm" data-debug-close autofocus>Close</button>
+            <h2 id="webgfa-debug-title">Debug menu</h2>
+            <div role="tablist" aria-label="Debug sections">
+                <button type="button" class="wg-btn" role="tab" aria-selected="true" data-tab="info">Debug info</button>
+                <button type="button" class="wg-btn" role="tab" aria-selected="false" data-tab="logs">Logs</button>
+                <button type="button" class="wg-btn" role="tab" aria-selected="false" data-tab="profile">CPU profiler</button>
             </div>
+            <button type="button" class="wg-btn" data-debug-close>Close</button>
         </header>
-        <p role="status">Collecting…</p><p role="status" hidden></p>
-        <div class="wg-field"><textarea aria-label="Debug report text" readonly></textarea></div>`;
-    const [copy, save, close] = overlay.querySelectorAll("button");
-    const [note, uploadNote] = overlay.querySelectorAll('p[role="status"]');
-    const area = overlay.querySelector("textarea");
-    close.addEventListener("click", () => overlay.close());
-    overlay.addEventListener("close", () => overlay.remove(), { once: true });
+        <section role="tabpanel" data-panel="info">
+            <p class="debug-muted" data-info-status role="status">Collecting…</p>
+            <textarea aria-label="Debug info" readonly></textarea>
+        </section>
+        <section role="tabpanel" data-panel="logs" hidden>
+            <p class="debug-muted">Errors, warnings, failed requests and failed loads from every WebGFA frame on this tab, since it opened. Messages are redacted.</p>
+            <div class="debug-pre" data-logs aria-live="off"></div>
+        </section>
+        <section role="tabpanel" data-panel="profile" hidden>
+            <div class="debug-actions"><button type="button" class="wg-btn wg-btn--primary" data-profile-toggle>Start profiling</button>
+            <p class="debug-muted" data-profile-status role="status">Records which functions use the CPU, plus frame times and lag. Start it, reproduce the problem, then stop.</p></div>
+            <div class="debug-pre" data-profile-summary></div>
+        </section>
+        <footer>
+            <label class="debug-note"><span class="debug-muted">Note</span><input type="text" maxlength="500" placeholder="Optional: what went wrong?" aria-label="Optional note for the report"></label>
+            <div class="debug-actions">
+                <button type="button" class="wg-btn" data-download>Download report</button>
+                <button type="button" class="wg-btn wg-btn--primary" data-send>Send to WebGFA</button>
+            </div>
+            <p class="debug-muted" data-send-status role="status"></p>
+        </footer>`;
+    const $ = selector => overlay.querySelector(selector);
+    const close = $("[data-debug-close]");
+    const infoArea = $("textarea");
+    const infoStatus = $("[data-info-status]");
+    const logsView = $("[data-logs]");
+    const profileToggle = $("[data-profile-toggle]");
+    const profileStatus = $("[data-profile-status]");
+    const profileView = $("[data-profile-summary]");
+    const note = $("input[type=text]");
+    const sendStatus = $("[data-send-status]");
+    let profile = null;
+    let refresh;
 
-    // Capture the frame tree before adding our own dialog. A promised clipboard item reserves
-    // the keypress's activation while the slower storage and service worker checks finish.
-    const report = collectDebug();
+    const renderLogs = () => {
+        const logs = collectLogs();
+        if (!logs.length) {
+            logsView.textContent = "Nothing logged yet.";
+            return;
+        }
+        const atBottom = logsView.scrollTop + logsView.clientHeight >= logsView.scrollHeight - 8;
+        logsView.replaceChildren(...logs.map(log => {
+            const line = doc.createElement("div");
+            line.textContent = logText(log);
+            if (/error|failed|rejection/.test(log.kind)) line.className = "debug-log-error";
+            else if (/warn/.test(log.kind)) line.className = "debug-log-warn";
+            return line;
+        }));
+        if (atBottom) logsView.scrollTop = logsView.scrollHeight;
+    };
+    for (const tab of overlay.querySelectorAll("[role=tab]")) {
+        tab.addEventListener("click", () => {
+            for (const other of overlay.querySelectorAll("[role=tab]")) other.setAttribute("aria-selected", String(other === tab));
+            for (const panel of overlay.querySelectorAll("[role=tabpanel]")) panel.hidden = panel.dataset.panel !== tab.dataset.tab;
+            clearInterval(refresh);
+            if (tab.dataset.tab === "logs") {
+                renderLogs();
+                refresh = setInterval(renderLogs, 1000);
+            }
+        });
+    }
+    profileToggle.addEventListener("click", async () => {
+        if (profileToggle.dataset.running) {
+            profileToggle.disabled = true;
+            profile = await stopProfiler();
+            delete profileToggle.dataset.running;
+            profileToggle.disabled = false;
+            profileToggle.textContent = "Start profiling";
+            profileStatus.textContent = "Stopped. The summary below and the raw data go into the report.";
+            profileView.textContent = profileText(profile).join("\n");
+        } else {
+            const kind = startProfiler();
+            profileToggle.dataset.running = "1";
+            profileToggle.textContent = "Stop profiling";
+            profileStatus.textContent = kind === "js-self-profiling" ? "Recording JS stack samples, frame times and lag…" : "This page can't sample JS stacks, so recording long tasks, frame times and lag…";
+        }
+    });
+
+    close.addEventListener("click", () => overlay.close());
+    overlay.addEventListener("close", () => {
+        clearInterval(refresh);
+        overlay.remove();
+    }, { once: true });
+
+    // Capture the frame tree before adding our own dialog.
+    const info = collectDebug();
     (doc.body ?? doc.documentElement).append(overlay);
     overlay.showModal();
     close.focus({ preventScroll: true });
-    const clipboard = doc.defaultView.navigator.clipboard;
-    const Item = doc.defaultView.ClipboardItem;
-    let automaticCopy;
-    if (clipboard?.write && Item) {
-        try {
-            const item = new Item({ "text/plain": report.then(text => new Blob([text], { type: "text/plain" })) });
-            automaticCopy = clipboard.write([item]).then(() => true, () => false);
-        } catch { /* Older ClipboardItem implementations only accept a Blob. */ }
+    try {
+        infoArea.value = await info;
+        infoStatus.textContent = "Paths only: no query strings, cookies, storage values or sign-in data.";
+    } catch {
+        infoStatus.textContent = "Couldn't collect debug info.";
     }
 
-    let text;
-    try {
-        text = await report;
-    } catch {
-        note.textContent = "Couldn't collect debug info.";
-        return;
-    }
-    area.value = text;
-    copy.disabled = save.disabled = false;
-    const updateCopy = async copied => {
-        note.textContent = await copied ? "Copied to clipboard." : "Couldn't copy. You can select the report text.";
+    const report = async () => {
+        if (profileToggle.dataset.running) profileToggle.click();
+        const data = await buildReport(note.value, profile);
+        return data;
     };
-    copy.addEventListener("click", () => updateCopy(copyText(doc, text, area)));
-    save.addEventListener("click", () => download(doc, text));
-    download(doc, text);
-    uploadNote.hidden = false;
-    uploadNote.textContent = "Uploading to WebGFA…";
-    await Promise.all([
-        updateCopy(attempt(() => automaticCopy, 1200).then(copied => copied || copyText(doc, text, area))),
-        upload(text, uploadNote),
-    ]);
+    $("[data-download]").addEventListener("click", async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+            const data = await report();
+            const text = reportText(data);
+            const json = { schema: "webgfa-debug/2", ...data, text };
+            saveFile(doc, `webgfa-debug-${data.createdAt.replace(/[:.]/g, "-")}.json`, redact(JSON.stringify(json, null, 2)), "application/json");
+            sendStatus.textContent = "Downloaded the report.";
+        } finally {
+            button.disabled = false;
+        }
+    });
+    $("[data-send]").addEventListener("click", async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+            await upload(reportText(await report()), sendStatus);
+        } finally {
+            button.disabled = false;
+        }
+    });
 }

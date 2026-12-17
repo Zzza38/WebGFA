@@ -131,15 +131,56 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
     let starting = null;
     let registration;
     let stage = "waiting for sign-in";
+    let stageSince = Date.now();
+    const setStage = next => {
+        if (next !== stage) stageSince = Date.now();
+        stage = next;
+    };
     const errors = [];
     function debugError(message) {
         errors.push({ time: Date.now(), message });
         if (errors.length > 8) errors.shift();
     }
+    // For the debug menu: where the proxied app is (origin and path only), where it went, and what it logged.
+    // Never its cookies, storage or form contents.
+    const scrub = text => window.WebGFA?.debug?.scrub?.(text) ?? String(text).slice(0, 200);
+    const proxiedPlace = url => scrub(url.origin + url.pathname);
+    const navigations = [];
+    const pageErrors = [];
+    let appFrame;
+    function pageError(kind, message) {
+        pageErrors.push({ time: Date.now(), kind, message: scrub(message) });
+        if (pageErrors.length > 30) pageErrors.shift();
+    }
+    const hooked = new WeakSet();
+    function hookPageErrors(win) {
+        try {
+            if (!win || hooked.has(win)) return;
+            hooked.add(win);
+            const text = value => {
+                try { return value instanceof win.Error || value?.message ? `${value.name}: ${value.message}` : typeof value === "string" ? value : JSON.stringify(value)?.slice(0, 300) ?? String(value); }
+                catch { return "[unprintable]"; }
+            };
+            const original = win.console.error;
+            win.console.error = function (...args) {
+                try { pageError("console.error", args.slice(0, 6).map(text).join(" ")); } catch { /* keep the app's logging working */ }
+                return Reflect.apply(original, this, args);
+            };
+            EventTarget.prototype.addEventListener.call(win, "error", event => pageError("error", event.error ? text(event.error) : event.message));
+            EventTarget.prototype.addEventListener.call(win, "unhandledrejection", event => pageError("unhandled rejection", text(event.reason)));
+        } catch { /* a frame on another origin can't be hooked */ }
+    }
+    function currentPage() {
+        try {
+            const path = appFrame?.contentWindow?.location.pathname ?? "";
+            if (!path.startsWith(PREFIX)) return null;
+            return proxiedPlace(new URL(decodeURIComponent(path.slice(PREFIX.length))));
+        } catch { return null; }
+    }
     (window.WebGFA ??= {}).scramjetDebugStatus = () => ({
-        stage, transport: "bare-mux / libcurl / Wisp",
+        name, stage, stageSince, transport: "bare-mux / libcurl / Wisp",
         worker: registration?.active ?? registration?.waiting ?? registration?.installing,
-        errors: errors.slice(),
+        errors: errors.slice(), page: currentPage(), navigations: navigations.slice(), pageErrors: pageErrors.slice(),
     });
 
     // A slow launch is still allowed to complete. Never reload a running stream or a
@@ -150,7 +191,7 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         onStartupWait?.(null);
     }
     async function start() {
-        stage = "initializing";
+        setStage("initializing");
         if (onStartupWait) startupTimer = setTimeout(() => {
             debugError("Still waiting after 20 seconds: " + stage);
             onStartupWait(stage);
@@ -170,21 +211,21 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         const onLauncher = site !== location.origin;
         // On the launcher, the bucket's own sw.js loads Scramjet's worker from the site (see s3/sw.js).
         const script = onLauncher ? "/sw.js?" + new URLSearchParams({ scramjet: "1", site }) : "/scramjet/sw.js";
-        stage = "starting service worker";
+        setStage("starting service worker");
         registration = await navigator.serviceWorker.register(script, { scope: "/scramjet/" });
         await waitForActive(registration);
         // Before the first proxied page, so it already sends this account's cookies.
         await sync?.restore(registration).catch(error => console.warn(`[${frameId}] Couldn't load the synced sign-in`, error));
 
         const wisp = site.replace(/^http/, "ws") + "/wisp/";
-        stage = "setting transport";
+        setStage("setting transport");
         const connection = new BareMux.BareMuxConnection(LIB + "/baremux/worker.js");
         await connection.setTransport(LIB + "/libcurl/index.mjs", [{ websocket: wisp }]);
 
         // One real request before showing the website. libcurl's wasm takes a moment to load and its first request
         // can fail while it does; this also catches a refused relay (signed out, too many tabs) with a clear error.
         status(`Connecting to ${name}…`);
-        stage = "checking relay";
+        setStage("checking relay");
         const client = new BareMux.BareClient();
         for (let attempt = 1; ; attempt++) {
             try {
@@ -200,6 +241,9 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         status(`Opening ${name}…`);
         const frame = scramjet.createFrame();
         frame.frame.id = frameId;
+        appFrame = frame.frame;
+        frame.addEventListener("contextInit", event => hookPageErrors(event.window));
+        frame.frame.addEventListener("load", () => hookPageErrors(frame.frame.contentWindow));
         frame.frame.title = name;
         frame.frame.allow = frameAllow;
         frame.frame.allowFullscreen = true;
@@ -222,6 +266,8 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         frame.addEventListener("urlchange", event => {
             let url;
             try { url = new URL(event.url); } catch { return; }
+            navigations.push({ time: Date.now(), page: proxiedPlace(url) });
+            if (navigations.length > 10) navigations.shift();
             if (isOwn(url)) history.replaceState(null, "", "?to=" + encodeURIComponent(encodeURIComponent(url.href)));
             for (const note of signInNotes) $(note.id).hidden = !note.when(url);
         });
@@ -248,9 +294,9 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         document.body.classList.add("scramjet-open");
         // Appending the blank iframe can fire an initial load before navigation.
         if (onStartupWait) {
-            stage = "loading the " + name + " page";
+            setStage("loading the " + name + " page");
             frame.frame.addEventListener("load", () => {
-                stage = "frame loaded";
+                setStage("frame loaded");
                 clearStartupWait();
             }, { once: true });
         }
@@ -260,7 +306,7 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
             document.body.classList.remove("scramjet-open");
             throw error;
         }
-        if (!onStartupWait) stage = "open";
+        if (!onStartupWait) setStage("open");
         sync?.startPushing();
     }
 
@@ -268,7 +314,7 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         starting ??= syncReady.then(start).catch(error => {
             clearStartupWait();
             debugError(stage + " failed");
-            stage = "failed";
+            setStage("failed");
             starting = null;
             console.error(`[${frameId}]`, error);
             status(`${name} didn't start: ` + (error?.message || error), "error");
@@ -285,7 +331,7 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
             user = me.user;
             if (typeof me.site === "string" && /^https?:\/\/[^/]+$/.test(me.site)) site = me.site;
         } catch (error) {
-            stage = "WebGFA account check failed";
+            setStage("WebGFA account check failed");
             const reason = error.name === "TimeoutError" ? "timed out" :
                 /^HTTP \d+$/.test(error.message) ? error.message : "no valid response";
             debugError(stage + " (" + reason + ")");
@@ -303,20 +349,20 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         }
 
         $("start").hidden = false;
-        stage = "ready";
+        setStage("ready");
         $("open").addEventListener("click", open);
         $("new-tab").addEventListener("click", () => {
             // about:blank has no origin of its own in location, but its base URL is still this site.
             window.open(new URL(path + location.search, document.baseURI).href, "_blank", "noopener");
         });
         if (!canRunHere()) {
-            stage = "service workers unavailable here";
+            setStage("service workers unavailable here");
             $("open").hidden = true;
             $("new-tab").hidden = false;
             status(`${name} can't run in this tab. Open it in a new tab instead.`);
             return;
         }
-        stage = "preparing app sign-in sync";
+        setStage("preparing app sign-in sync");
         syncReady = prepareSync(user);
         await syncReady;
         open();

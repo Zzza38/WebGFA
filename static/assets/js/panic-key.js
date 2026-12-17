@@ -7,41 +7,104 @@
 
     const script = document.currentScript;
     const debugModule = new URL(script?.dataset.debug || "/assets/js/frame-debug.js", script?.src || location.href).href;
+    // Ring buffer of what went wrong on this page, kept from page load so a debug report opened later has it.
+    // Messages keep their text (redacted, capped), which is what makes a report useful.
     const events = [];
+    const MAX_EVENTS = 300;
     const errorTypes = new Set(["Error", "TypeError", "SyntaxError", "ReferenceError", "RangeError", "URIError",
         "AbortError", "NotAllowedError", "SecurityError", "NetworkError", "QuotaExceededError", "InvalidStateError"]);
     const errorType = error => {
         try { return errorTypes.has(error?.name) ? error.name : typeof error; }
         catch { return "unknown"; }
     };
+    // Same rules as the server's redact() in src/debug-reports.ts, plus emails. Applied when an event is
+    // recorded, so a secret never sits in the buffer.
+    function scrub(value, limit = 500) {
+        let text = String(value ?? "");
+        if (text.length > limit * 4) text = text.slice(0, limit * 4);
+        text = text
+            .replace(/^\s*(?:set-cookie|cookie|authorization|proxy-authorization)\s*[:=].*$/gim, "[redacted header]")
+            .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[email]")
+            .replace(/([?&][^?&=\s#]+)=([^&#\s]*)/g, "$1=[redacted]")
+            .replace(/(\b["']?(?:password|passwd|pass|token|access[_-]?token|refresh[_-]?token|csrf(?:[_-]?token)?|session(?:[_-]?id)?|sid|uid|auth|code|reset[_-]?id|creation[_-]?id|cookie|(?:api[_-]?)?key|secret)["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;&]+)/gi, "$1[redacted]")
+            .replace(/\bBearer\s+[\w.+/=-]+/gi, "Bearer [redacted]")
+            .replace(/\bGUEST-ACCOUNT-[\w-]+\b|\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/gi, "[redacted ID]")
+            .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]*|[a-f\d]{24,}|[\w+-]{32,}={0,2}|[\w+/]{48,}={0,2}/gi, "[redacted token]");
+        return text.length > limit ? text.slice(0, limit) + "…" : text;
+    }
+    // Origin and path only: query strings and fragments can carry tokens.
+    function place(href) {
+        try {
+            const url = new URL(href, location.href);
+            if (url.protocol === "data:" || url.protocol === "blob:") return url.protocol;
+            return scrub(url.origin + url.pathname, 300);
+        } catch {
+            return "";
+        }
+    }
+    function printable(value) {
+        try {
+            if (value instanceof Error || (value && typeof value.message === "string" && typeof value.name === "string")) {
+                return `${value.name}: ${value.message}`;
+            }
+            if (typeof value === "string") return value;
+            if (value === undefined || value === null || typeof value !== "object") return String(value);
+            if (value instanceof Event) return `${value.type} event` + (value.target?.localName ? ` on <${value.target.localName}>` : "");
+            return JSON.stringify(value)?.slice(0, 300) ?? String(value);
+        } catch {
+            return "[unprintable " + typeof value + "]";
+        }
+    }
     function record(kind, fields = {}) {
         events.push({ time: Date.now(), kind, ...fields });
-        if (events.length > 60) events.shift();
+        if (events.length > MAX_EVENTS) events.splice(0, events.length - MAX_EVENTS);
     }
     WebGFA.debug = {
         events,
+        scrub,
+        place,
+        record,
         load: () => import(debugModule),
         show: () => import(debugModule).then(debug => debug.showDebug()),
         handleHotkey: onDebugKeyDown,
     };
-    // Console arguments and exception messages can contain credentials or player data.
-    // Keep the event, error type and source coordinates without recording those strings.
     for (const method of ["error", "warn"]) {
         const original = console[method];
         console[method] = function (...args) {
-            record("console." + method, { types: args.slice(0, 5).map(errorType) });
+            try {
+                // Console format strings ("%s", "%o") are kept as written, then the arguments follow.
+                record("console." + method, { types: args.slice(0, 5).map(errorType), message: scrub(args.slice(0, 6).map(printable).join(" ")) });
+            } catch { /* never break the page's own logging */ }
             return Reflect.apply(original, this, args);
         };
     }
     window.addEventListener("error", event => {
         if (event.target === window) {
-            record("error", { source: event.filename, line: event.lineno, column: event.colno, types: [errorType(event.error)] });
+            record("error", { source: place(event.filename), line: event.lineno, column: event.colno, types: [errorType(event.error)],
+                message: scrub(event.error ? printable(event.error) : event.message) });
         } else {
             const target = event.target;
-            record("resource failed", { tag: target?.localName, source: target?.currentSrc || target?.src || target?.href });
+            record("resource failed", { tag: target?.localName, source: place(target?.currentSrc || target?.src || target?.href) });
         }
     }, true);
-    window.addEventListener("unhandledrejection", event => record("unhandled rejection", { types: [errorType(event.reason)] }));
+    window.addEventListener("unhandledrejection", event => record("unhandled rejection", { types: [errorType(event.reason)], message: scrub(printable(event.reason)) }));
+    // Failed fetches: HTTP errors and network failures, by origin and path. The response itself is untouched.
+    if (typeof window.fetch === "function") {
+        const originalFetch = window.fetch;
+        window.fetch = function (input, init) {
+            const promise = Reflect.apply(originalFetch, this, arguments);
+            try {
+                const target = place(input instanceof Request ? input.url : input);
+                const method = String(init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase().slice(0, 10);
+                promise.then(response => {
+                    if (response.status >= 400) record("fetch failed", { source: target, message: `${method} HTTP ${response.status}` });
+                }, error => {
+                    if (error?.name !== "AbortError") record("fetch failed", { source: target, message: scrub(`${method} ${printable(error)}`) });
+                });
+            } catch { /* odd input: the real fetch already has it */ }
+            return promise;
+        };
+    }
 
     // Every game loads this script. The bucket already has a root worker, and
     // the popup's about:blank document inherits the worker from its opener.
@@ -131,7 +194,15 @@
                 event.__webgfaDebug = true;
                 event.preventDefault();
                 event.stopImmediatePropagation();
-                WebGFA.debug.show().catch(() => alert("Couldn't load debug info."));
+                // The same shortcut closes the menu again, from whichever frame has focus.
+                for (let win = window; ; win = win.parent) {
+                    try {
+                        const dialog = win.document.getElementById("webgfa-debug-overlay");
+                        if (dialog?.open) return dialog.close(), true;
+                        if (win === win.parent) break;
+                    } catch { break; }
+                }
+                WebGFA.debug.show().catch(() => alert("Couldn't load the debug menu."));
             }
             return true;
         }

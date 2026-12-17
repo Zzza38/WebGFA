@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.146",
+    "date": "2026-12-17",
+    "note": "Ctrl+Alt+Shift+D opens a debug menu with debug info, live logs and a CPU profiler, and you choose whether to download the report or send it to WebGFA."
+  },
+  {
     "version": "2.0.145",
     "date": "2026-12-17",
     "note": "Admins can reload every open WebGFA page at once to roll out an update, and switch self-play on or off for everyone."
