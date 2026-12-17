@@ -239,6 +239,8 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         return reply.code(403).send({ error: "Admin access required" });
       return handleInsights(service, request.query, reply);
     }
+    // Handlers in postHandler that also answer GET: the reload signal pages poll, and the admin site controls read.
+    const readableByGet = new Set(["reload-signal", "admin-site-controls"]);
     const postHandler = {
       logout: async () => {
         // Clear session cookie
@@ -1476,6 +1478,10 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       return reply;
     } else if (request.method === "GET" && getHandler) {
       await getHandler();
+      return reply;
+    } else if (request.method === "GET" && postHandler && readableByGet.has(service)) {
+      // These live with the POST handlers but are read with GET too.
+      await postHandler();
       return reply;
     } else {
       console.error(`Invalid service: ${service}`);
