@@ -553,7 +553,7 @@ export function profileData(board: Board, name: string): Cached | null {
   return entry.data === null ? null : entry;
 }
 
-/** The /leaderboards/ list: custom boards first, then every game with ranked players, most players first. */
+/** The /leaderboards/ list: every game board, the ones with the most ranked players first. */
 export function boardIndex(): Cached {
   return cached("index", () => {
     indexBoards();
@@ -571,7 +571,8 @@ export function boardIndex(): Cached {
         top: rows.slice(0, 3).map(row => ({ name: nameOf(row.player), value: row.value })),
       };
     };
-    const featured = [...byKey.values()].filter(board => board.adapter && !disabled.has(board.key)).map(entry);
+    const featured = [...byKey.values()].filter(board => board.adapter && !disabled.has(board.key)).map(entry)
+      .sort((a, b) => b.players - a.players || a.title.localeCompare(b.title));
     // Every board has an adapter now (scores only), so there's no separate list of plain game boards.
     return { featured, games: [], generatedAt: Date.now() };
   });
