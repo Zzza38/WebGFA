@@ -886,6 +886,14 @@ export async function showDebug() {
     });
 
     close.addEventListener("click", () => overlay.close());
+    // The menu can live in a document without panic-key.js (the about:blank cloak), so it handles its own shortcut.
+    overlay.addEventListener("keydown", event => {
+        if (event.code === "KeyD" && event.ctrlKey && event.altKey && event.shiftKey && !event.metaKey && !event.repeat) {
+            event.preventDefault();
+            event.stopPropagation();
+            overlay.close();
+        }
+    });
     overlay.addEventListener("close", () => {
         clearInterval(refresh);
         overlay.remove();
