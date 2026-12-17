@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.134",
+    "date": "2026-12-17",
+    "note": "Fixed Gobble and Bendy and the Ink Machine getting stuck while loading, and Ice Dodo levels missing their maps and textures."
+  },
+  {
     "version": "2.0.133",
     "date": "2026-12-17",
     "note": "Fixed Monster Tracks getting stuck on its loading bar."
