@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setImmediate as settle } from 'node:timers/promises';
 import test from 'node:test';
 
-test('only new load failures notify T3, reliably and without player data', async t => {
+test('only new reports notify T3, reliably and without player data', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'load-failure-'));
   process.env.WEBGFA_DB = join(dir, 'test.db');
   const { db } = await import('../src/database.ts');
@@ -32,6 +32,8 @@ test('only new load failures notify T3, reliably and without player data', async
   const warnings = t.mock.method(console, 'warn', () => {});
   add('historical');
   add('during-install');
+  // Queued before the switch to every reason: an older report with another reason stays out.
+  add('old-other', { reason: 'No sound' });
   const start = () => {
     process.env.WEBGFA_REPORT_WEBHOOK_URL = endpoint;
     process.env.WEBGFA_REPORT_WEBHOOK_AFTER = '1';
@@ -56,7 +58,6 @@ test('only new load failures notify T3, reliably and without player data', async
   assert.deepEqual(sends[2], sends[0]);
   assert.equal(await deliverNextLoadFailure(endpoint), false);
   add('during-install');
-  add('student', { reason: 'No sound' });
   assert.equal(reports().length, 1);
   assert.deepEqual(cli('pending').eventIds, [first]);
   assert.equal(cli('claim', randomUUID()).state, 'unknown');
@@ -94,6 +95,15 @@ test('only new load failures notify T3, reliably and without player data', async
   assert.equal(finish(cli('claim', third.event_id), 'blocked').state, 'completed');
   assert.equal(db.prepare('SELECT resolved_at FROM game_reports WHERE id=?').pluck().get(third.report_id), null);
   assert.equal(await deliverNextLoadFailure(endpoint), false);
+  // Every reason is queued now, not only "Won't load", and the claim says which one it was.
+  add('listener', { reason: 'Crashes or freezes' });
+  const crash = reports().at(-1);
+  assert.equal(db.prepare('SELECT reason FROM game_reports WHERE id=?').pluck().get(crash.report_id), 'Crashes or freezes');
+  assert.equal(await deliverNextLoadFailure(endpoint), true);
+  const crashJob = cli('claim', crash.event_id);
+  assert.equal(crashJob.report.reason, 'Crashes or freezes');
+  assert.equal(finish(crashJob, 'duplicate').state, 'completed');
+  assert.equal(db.prepare("SELECT count(*) FROM load_failures f JOIN game_reports r ON r.id=f.report_id WHERE r.reporter='old-other'").pluck().get(), 0);
   db.exec("CREATE TRIGGER reject_load_failure BEFORE INSERT ON load_failures BEGIN SELECT RAISE(ABORT, 'full'); END;");
   assert.throws(() => add('rollback'), /full/);
   assert.equal(db.prepare("SELECT count(*) FROM game_reports WHERE reporter='rollback'").pluck().get(), 0);

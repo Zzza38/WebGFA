@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.145",
+    "date": "2026-12-17",
+    "note": "Admins can reload every open WebGFA page at once to roll out an update, and switch self-play on or off for everyone."
+  },
+  {
+    "version": "2.0.144",
+    "date": "2026-12-17",
+    "note": "Every kind of game report now goes to automatic review, not just \"Won't load\"."
+  },
+  {
     "version": "2.0.143",
     "date": "2026-12-17",
     "note": "Self-play can be switched off for everyone at once."

@@ -17,7 +17,6 @@ if (!valid) {
 
 const db = new Database(process.env.WEBGFA_DB || fileURLToPath(new URL('../data/webgfa.db', import.meta.url)),
   { fileMustExist: true, readonly: action === 'pending' });
-const reason = "Won't load";
 function clean(value) {
   if (/password|passcode|passphrase|token|secret|cookie|session|bearer|authorization|username|phone number|e-?mail|\bpin\b|api[_ -]?key|verification code|private key|@|(?:\d[() .-]*){7,}/i.test(value)) return '[redacted]';
   return value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/(?:https?:\/\/|www\.)\S+|\S+[?#]\S+|[a-z0-9_-]{24,}|\d{5,}/gi, '[redacted]').slice(0, 240);
@@ -26,12 +25,12 @@ function run() {
   const now = Date.now();
   if (action === 'pending') {
     const eventIds = db.prepare(`SELECT f.event_id FROM load_failures f JOIN game_reports r ON r.id=f.report_id
-      WHERE r.reason=? AND r.resolved_at IS NULL AND f.finished_at IS NULL
-        AND (f.lease_until IS NULL OR f.lease_until<=?) ORDER BY f.report_id`).pluck().all(reason, now);
+      WHERE r.resolved_at IS NULL AND f.finished_at IS NULL
+        AND (f.lease_until IS NULL OR f.lease_until<=?) ORDER BY f.report_id`).pluck().all(now);
     return { state: 'pending', eventIds };
   }
-  const row = db.prepare(`SELECT f.*,r.page_url,r.page_title,r.note,r.created_at,r.resolved_at FROM load_failures f
-    JOIN game_reports r ON r.id=f.report_id WHERE f.event_id=? AND r.reason=?`).get(eventId, reason);
+  const row = db.prepare(`SELECT f.*,r.reason,r.page_url,r.page_title,r.note,r.created_at,r.resolved_at FROM load_failures f
+    JOIN game_reports r ON r.id=f.report_id WHERE f.event_id=?`).get(eventId);
   if (!row) return { state: 'unknown' };
   if (row.finished_at !== null) return { state: 'completed', outcome: row.outcome };
   if (row.resolved_at !== null) return { state: 'resolved' };
@@ -41,7 +40,7 @@ function run() {
     const until = now + 60 * 60_000;
     db.prepare('UPDATE load_failures SET lease=?,lease_until=? WHERE event_id=?').run(token, until, eventId);
     return { state: 'claimed', eventId, lease: token, leaseUntil: until, revision: row.revision,
-      report: { path: clean(row.page_url.split(/[?#]/)[0]), title: clean(row.page_title),
+      report: { reason: clean(row.reason), path: clean(row.page_url.split(/[?#]/)[0]), title: clean(row.page_title),
         note: clean(row.note), createdAt: row.created_at } };
   }
   if (lease !== row.lease || row.lease_until <= now || Number(revision) !== row.revision) return { state: 'stale' };

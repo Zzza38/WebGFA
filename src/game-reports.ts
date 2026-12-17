@@ -52,7 +52,7 @@ const insert = db.prepare(`
 `);
 const saveReport = db.transaction((report: Omit<GameReport, "id" | "resolved_at">) => {
   const { lastInsertRowid } = insert.run(report);
-  if (report.reason === loadReason) enqueueLoadFailure(lastInsertRowid);
+  enqueueLoadFailure(lastInsertRowid);
 });
 const recentByReporter = db.prepare("SELECT COUNT(*) AS count FROM game_reports WHERE reporter = ? AND created_at > ?");
 const duplicate = db.prepare(`
