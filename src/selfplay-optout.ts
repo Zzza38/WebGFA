@@ -1,4 +1,4 @@
-import { db, users } from "./database.js";
+import { db, metadata, users } from "./database.js";
 
 // Opted-out accounts skip the script on new pages. The proxy blocks requests immediately,
 // and open tabs check the setting periodically to stop their workers.
@@ -13,12 +13,19 @@ const add = db.prepare("INSERT INTO selfplay_optouts (username, at, by) VALUES (
 const remove = db.prepare("DELETE FROM selfplay_optouts WHERE username = ?");
 const list = db.prepare("SELECT username, at, by FROM selfplay_optouts ORDER BY username COLLATE NOCASE");
 
+/** Set metadata "selfplay_disabled" to "1" to turn self-play off for everyone, guests included. */
+export function selfplayDisabled(): boolean {
+  return metadata.get("selfplay_disabled") === "1";
+}
+
 export function selfplayOptedOut(username: string | undefined | null): boolean {
+  if (selfplayDisabled()) return true;
   return !!username && username !== "guest" && !!isOut.get(username);
 }
 
 /** The opted-out account behind a session cookie, if any. */
 export function selfplayOptedOutSession(session: string | undefined): boolean {
+  if (selfplayDisabled()) return true;
   if (!session || session.startsWith("GUEST-ACCOUNT-")) return false;
   return selfplayOptedOut(users.getBySessionId(session)?.username);
 }

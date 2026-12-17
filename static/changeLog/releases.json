@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.143",
+    "date": "2026-12-17",
+    "note": "Self-play can be switched off for everyone at once."
+  },
+  {
     "version": "2.0.142",
     "date": "2026-12-17",
     "note": "Self-play uses one CPU core unless an admin picks a different number for that account."

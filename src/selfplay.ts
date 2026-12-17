@@ -1,4 +1,4 @@
-import { selfplayOptedOutSession } from './selfplay-optout.js';
+import { selfplayDisabled, selfplayOptedOutSession } from './selfplay-optout.js';
 import { request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isTestAccount, users } from './database.js';
@@ -54,7 +54,7 @@ export function registerSelfplay(app: FastifyInstance) {
     if (!PATHS.has(path)) return;
     // An admin took this account out of self-play (src/selfplay-optout.ts). Block uploads even before the next status check.
     const uid = /(?:^|;\s*)uid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
-    if (uid && selfplayOptedOutSession(decodeURIComponent(uid))) return reply.code(403).header('cache-control', 'no-store').send('Self-play is off for this account.');
+    if (selfplayDisabled() || (uid && selfplayOptedOutSession(decodeURIComponent(uid)))) return reply.code(403).header('cache-control', 'no-store').send('Self-play is off for this account.');
 
     const headers: OutgoingHttpHeaders = {};
     for (const [name, value] of Object.entries(req.headers)) {
