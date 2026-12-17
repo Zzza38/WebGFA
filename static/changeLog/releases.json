@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.147",
+    "date": "2026-12-17",
+    "note": "State.io keeps going after the first map. Its other maps were never in the source, so later levels replay the United States map."
+  },
+  {
     "version": "2.0.146",
     "date": "2026-12-17",
     "note": "Ctrl+Alt+Shift+D opens a debug menu with debug info, live logs and a CPU profiler, and you choose whether to download the report or send it to WebGFA."

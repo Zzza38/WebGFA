@@ -20,6 +20,15 @@ const pinnedFork = {
   'cc9b333e82f1d047ce0c/js/loader.js': ['genizy/ice-dodo@HEAD', 'cc9b333e82f1d047ce0c'],
   'cc9b333e82f1d047ce0c/libs/babylon.js': ['genizy/ice-dodo@HEAD', 'cc9b333e82f1d047ce0c'],
 };
+// Loader fixes the bundle's own files need, applied once (the "to" text never contains "from" again).
+const loaderPatches = {
+  // State.io cycles through 13 continent maps, but bubbls/youtube-playables (and every mirror of it) only has
+  // United-States.svg, so map 2 failed to load and play stopped. A missing map now loads that one instead.
+  '05cfa1a7c25bbe3a2f44/state io/main.js': [[
+    'fetch("".concat(o,"assets/maps/").concat(t))',
+    'fetch("".concat(o,"assets/maps/").concat(t)).then(function(r){return r.ok?r:fetch("".concat(o,"assets/maps/United-States.svg"))})',
+  ]],
+};
 let changed = 0;
 
 function scan(directory) {
@@ -31,8 +40,13 @@ function scan(directory) {
     }
     if (!/\.(?:js|mjs|html|css|json|xml)$/i.test(entry.name) || fs.statSync(file).size > 32 * 1024 * 1024) continue;
     const text = fs.readFileSync(file, 'utf8');
-    const [upstream, fork] = pinnedFork[path.relative(root, file).split(path.sep).join('/')] ?? [];
-    const local = text.replace(source, (url, a, b, c, d, e, f) => {
+    const relative = path.relative(root, file).split(path.sep).join('/');
+    const [upstream, fork] = pinnedFork[relative] ?? [];
+    let patched = text;
+    for (const [from, to] of loaderPatches[relative] ?? []) {
+      if (!patched.includes(to)) patched = patched.replace(from, to);
+    }
+    const local = patched.replace(source, (url, a, b, c, d, e, f) => {
       const key = (a ?? d) + '/' + (b ?? e) + '@' + (c ?? f ?? 'HEAD');
       if (key === upstream) return '/games/bundle-files/' + fork + '/';
       const id = createHash('sha256').update(key).digest('hex').slice(0, 20);
