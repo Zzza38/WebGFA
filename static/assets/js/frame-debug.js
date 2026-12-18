@@ -684,7 +684,8 @@ export async function stopProfiler() {
     const summary = {
         kind: session.kind, durationMs,
         stackSampling: samplingUnavailable(session) ? "unavailable: " + samplingUnavailable(session) : "on",
-        mainThreadBusyPerSecond: Array.from({ length: session.seconds.length }, (_, index) => busyPercent(session.seconds[index])),
+        // Whole seconds only: a cut-off last second would look like a sudden drop.
+        mainThreadBusyPerSecond: Array.from({ length: Math.floor((performance.now() - session.started) / 1000) }, (_, index) => busyPercent(session.seconds[index])),
         frameTimes: { count: session.frames.length, p50: percentile(session.frames, 0.5), p95: percentile(session.frames, 0.95), max: Math.max(0, ...session.frames) },
         eventLoopLag: { p95: percentile(lagValues, 0.95), max: Math.max(0, ...lagValues), worstPerSecond: Array.from(timeline, value => value ?? 0) },
         longTasks: { count: session.longTasks.length, totalMs: session.longTasks.reduce((sum, task) => sum + task.ms, 0), longest: session.longTasks.sort((a, b) => b.ms - a.ms).slice(0, 10) },
@@ -838,6 +839,7 @@ const dialogStyle = `
     #webgfa-debug-overlay .debug-note { display: flex; flex: 1 1 22rem; gap: 8px; align-items: center; }
     #webgfa-debug-overlay [data-panel=profile] { overflow: auto; }
     #webgfa-debug-overlay [data-panel=profile] .debug-pre { flex: none; min-height: 7rem; max-height: 16rem; }
+    #webgfa-debug-overlay [data-panel=profile] .debug-pre[hidden] { display: none; }
     #webgfa-debug-overlay .debug-wrap { flex: 1 1 16rem; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
     #webgfa-debug-overlay .debug-cpu { display: flex; flex-wrap: wrap; gap: 10px; }
     #webgfa-debug-overlay .debug-card {
@@ -1134,7 +1136,7 @@ export async function showDebug() {
                 <div class="debug-card debug-flame-scroll"><canvas data-flame-canvas aria-label="Flame graph of JS stack samples"></canvas><div class="debug-flame-tip" hidden></div></div>
             </div>
             <p class="debug-muted debug-wrap" data-flame-reason hidden></p>
-            <div class="debug-pre" data-profile-summary></div>
+            <div class="debug-pre" data-profile-summary hidden></div>
         </section>
         <footer>
             <label class="debug-note"><span class="debug-muted">Note</span><input type="text" maxlength="500" placeholder="Optional: what went wrong?" aria-label="Optional note for the report"></label>
@@ -1220,6 +1222,7 @@ export async function showDebug() {
             flameReason.hidden = shown;
             flameReason.textContent = shown ? "" : "No flame graph: " + (reason ? reason + "." : "no JS ran in any frame while recording.") + " The timing summary below still applies.";
             profileView.textContent = profileText(profile).join("\n");
+            profileView.hidden = false;
         } else {
             const kind = startProfiler();
             profileToggle.dataset.running = "1";
@@ -1231,6 +1234,7 @@ export async function showDebug() {
                 ? "Recording JS stack samples, frame times and lag. Reproduce the problem, then stop."
                 : `Can't sample JS stacks: ${reason}. Recording long tasks, frame times and lag instead.`;
             profileView.textContent = "";
+            profileView.hidden = true;
             renderLive();
             liveTimer = setInterval(renderLive, 1000);
         }
