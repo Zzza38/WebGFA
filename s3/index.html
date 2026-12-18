@@ -62,7 +62,7 @@
 
     // Runs in the popup after the launcher redirects away.
     function monitorStartup() {
-      const frame = document.getElementById("site-frame");
+      const frame = document.getElementById("site-frame-host")?.shadowRoot.getElementById("site-frame");
       const progress = document.getElementById("launch-progress");
       let timer, started, watchedPage;
       function startupTrace(target) {
@@ -199,7 +199,7 @@
         if (existing?.open) return;
         if (useToolbar && !document.body.dataset.diagnostics) {
           try {
-            const debug = document.getElementById("site-frame")?.contentWindow?.WebGFA?.debug;
+            const debug = document.getElementById("site-frame-host")?.shadowRoot.getElementById("site-frame")?.contentWindow?.WebGFA?.debug;
             if (debug) {
               debug.show().catch(() => show());
               return;
@@ -316,11 +316,11 @@
       const origin = ${JSON.stringify(new URL(destination).origin)};
       (${installDebug.toString()})(origin, () => [
         ...(document.body.dataset.diagnostics ? [document.body.dataset.diagnostics] : []),
-        "popup: open", "startup: " + document.body.dataset.startup, "toolbar frame: " + (document.getElementById("site-frame") ? "created" : "waiting"),
+        "popup: open", "startup: " + document.body.dataset.startup, "toolbar frame: " + (document.getElementById("site-frame-host")?.shadowRoot.getElementById("site-frame") ? "created" : "waiting"),
       ], true);
       addEventListener("launcher-start", ${monitorStartup.toString()}, { once: true });
       addEventListener("message", event => {
-        const frame = document.getElementById("site-frame");
+        const frame = document.getElementById("site-frame-host")?.shadowRoot.getElementById("site-frame");
         const data = event.data;
         if (event.origin !== origin || event.source !== frame?.contentWindow || data?.type !== "webgfa-tab") return;
         if (typeof data.title === "string") document.title = data.title.slice(0, 200);
@@ -381,7 +381,12 @@
         frame.allowFullscreen = true;
         frame.src = destination;
         doc.body.dataset.startup = "loading toolbar";
-        doc.body.append(frame);
+        // A shadow root keeps styles added to this tab (a browser extension's, say) from hiding or resizing the frame.
+        const host = doc.createElement("div");
+        host.id = "site-frame-host";
+        host.style.setProperty("display", "contents", "important");
+        host.attachShadow({ mode: "open" }).append(frame);
+        doc.body.append(host);
         tab.dispatchEvent(new tab.Event("launcher-start"));
         launchState = "opened";
         status.textContent = "The site opened in a new tab.";

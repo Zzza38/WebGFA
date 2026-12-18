@@ -126,7 +126,10 @@ test('WebGFA browser entry paths', async t => {
 
   async function startLauncher(context) {
     const popup = await openPopup(context, launcher + '/index.html');
+    // Styles added to the tab must not reach the frame, which sits in a shadow root.
+    await popup.addStyleTag({ content: 'iframe { display: none !important; }' });
     await popup.locator('body[data-startup="page ready"]').waitFor();
+    await popup.locator('#site-frame').waitFor({ state: 'visible' });
     const toolbar = popup.frameLocator('#site-frame');
     await popup.waitForFunction(() => document.title === 'Education');
     assert.equal(await toolbar.locator('body').evaluate(() => navigator.serviceWorker.controller?.state), 'activated');
