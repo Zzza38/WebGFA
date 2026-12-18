@@ -2,7 +2,7 @@ import { generateUID, SESSION_COOKIE } from "./session-cookie.js";
 import { intervalReport, validTimeZone } from "./player-analytics.js";
 import { selfplayReport } from "./selfplay-stats.js";
 import { p2pDisabled } from "./p2p-switch.js";
-import { MAX_SELFPLAY_CORES, selfplayCoreLimits, selfplayDisabled, selfplayCores, selfplayOptedOut, selfplayOptOuts, setSelfplayCores, setSelfplayOptOut } from "./selfplay-optout.js";
+import { MAX_SELFPLAY_CORES, selfplayCoreLimits, selfplayAccounts, selfplayDefaultOn, selfplayDisabled, selfplayCores, selfplayOptedOut, setSelfplayCores, setSelfplayOptOut } from "./selfplay-optout.js";
 import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { coinHistory, db, markEmailVerified, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
@@ -603,16 +603,21 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       "admin-site-controls": async () => {
         if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
         if (request.method === "POST") {
-          const body = (request.body ?? {}) as { reload?: unknown; selfplayEnabled?: unknown; p2pEnabled?: unknown };
-          if (body.reload !== true && typeof body.selfplayEnabled !== "boolean" && typeof body.p2pEnabled !== "boolean") {
-            return reply.code(400).send({ error: "Send reload: true, or selfplayEnabled or p2pEnabled as true or false." });
+          const body = (request.body ?? {}) as { reload?: unknown; selfplayEnabled?: unknown; selfplayDefaultOn?: unknown; p2pEnabled?: unknown };
+          if (body.reload !== true && typeof body.selfplayEnabled !== "boolean" && typeof body.selfplayDefaultOn !== "boolean"
+            && typeof body.p2pEnabled !== "boolean") {
+            return reply.code(400).send({ error: "Send reload: true, or selfplayEnabled, selfplayDefaultOn or p2pEnabled as true or false." });
           }
           if (body.reload === true) metadata.set("reload_at", String(Date.now()));
           if (typeof body.selfplayEnabled === "boolean") metadata.set("selfplay_disabled", body.selfplayEnabled ? "0" : "1");
+          if (typeof body.selfplayDefaultOn === "boolean") metadata.set("selfplay_default", body.selfplayDefaultOn ? "on" : "off");
           if (typeof body.p2pEnabled === "boolean") metadata.set("p2p_disabled", body.p2pEnabled ? "0" : "1");
         }
         return reply.header("Cache-Control", "private, no-store")
-          .send({ reloadAt: Number(metadata.get("reload_at")) || 0, selfplayEnabled: !selfplayDisabled(), p2pEnabled: !p2pDisabled() });
+          .send({
+            reloadAt: Number(metadata.get("reload_at")) || 0, selfplayEnabled: !selfplayDisabled(),
+            selfplayDefaultOn: selfplayDefaultOn(), p2pEnabled: !p2pDisabled(),
+          });
       },
       // Open pages poll this (static/assets/js/announcements.js) and reload once when it moves forward.
       "reload-signal": async () => {
@@ -973,7 +978,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           return reply.code(400).send({ error: "Send a username and optedOut true or false." });
         }
         if (!setSelfplayOptOut(target.trim(), optedOut, user)) return reply.code(404).send({ error: "No account with that username." });
-        return reply.header("Cache-Control", "private, no-store").send({ optOuts: selfplayOptOuts() });
+        return reply.header("Cache-Control", "private, no-store").send(selfplayAccounts());
       },
       "admin-selfplay-cores": async () => {
         if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
@@ -1373,7 +1378,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       },
       "admin-selfplay-optouts": async () => {
         if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
-        return reply.header("Cache-Control", "private, no-store").send({ optOuts: selfplayOptOuts(), cores: selfplayCoreLimits() });
+        return reply.header("Cache-Control", "private, no-store").send({ ...selfplayAccounts(), cores: selfplayCoreLimits() });
       },
       "admin-selfplay-stats": async () => {
         if (user === "guest" || !getCurrentUser()?.permissions?.split(",").some(role => role.trim() === "admin"))

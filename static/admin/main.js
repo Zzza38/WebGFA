@@ -193,6 +193,13 @@ function setupUserManagement() {
     });
 }
 
+// With the default off (data.defaultOn false), an account self-plays only if an admin switched it on.
+function selfplayOn(data, username) {
+    return data.defaultOn === false
+        ? (data.optIns ?? []).some(entry => entry.username === username)
+        : !data.optOuts.some(entry => entry.username === username);
+}
+
 async function loadUsers() {
     try {
         const [response, selfplay] = await Promise.all([
@@ -207,10 +214,9 @@ async function loadUsers() {
         const data = await response.json();
         allUsers = data.users;
         if (optOuts) {
-            const excluded = new Set(optOuts.map(entry => entry.username));
             const cores = new Map((selfplay.cores ?? []).map(entry => [entry.username, entry.cores]));
             for (const user of allUsers) {
-                user.selfplay = !excluded.has(user.username);
+                user.selfplay = selfplayOn(selfplay, user.username);
                 user.selfplayCores = cores.get(user.username) ?? null;
             }
         }
@@ -335,7 +341,7 @@ async function saveSelfplay(toggle) {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Could not update self-play.');
         const user = allUsers.find(user => user.username === username);
-        if (user) user.selfplay = !data.optOuts.some(entry => entry.username === username);
+        if (user) user.selfplay = selfplayOn(data, username);
     } catch (error) {
         showError(error.message);
     } finally {

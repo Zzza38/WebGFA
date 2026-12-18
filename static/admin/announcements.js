@@ -92,9 +92,10 @@ form.addEventListener("submit", async event => {
     }
 });
 
-// Site-wide switches: reload every open page, self-play for everyone, and file sharing between players.
+// Site-wide switches: reload every open page, self-play (the system, and who gets it by default), and file sharing between players.
 const reloadAll = document.getElementById("reload-all");
 const selfplayGlobal = document.getElementById("selfplay-global");
+const selfplayDefault = document.getElementById("selfplay-default");
 const p2pGlobal = document.getElementById("p2p-global");
 const controlsStatus = document.getElementById("site-controls-status");
 
@@ -105,6 +106,7 @@ async function siteControls(body) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "That didn't work.");
     selfplayGlobal.checked = data.selfplayEnabled;
+    selfplayDefault.checked = data.selfplayDefaultOn;
     p2pGlobal.checked = data.p2pEnabled;
     return data;
 }
@@ -132,12 +134,30 @@ selfplayGlobal.addEventListener("change", async () => {
     selfplayGlobal.disabled = true;
     try {
         await siteControls({ selfplayEnabled: enabled });
-        showControlsStatus(enabled ? "Self-play is on. Accounts you opted out stay off." : "Self-play is off for everyone. Open pages stop within 30 seconds.");
+        showControlsStatus(enabled
+            ? (selfplayDefault.checked ? "Self-play is on. Accounts you turned off stay off." : "Self-play is on, only for the accounts you turned on in Users.")
+            : "Self-play is off for everyone. Open pages stop within 30 seconds.");
     } catch (error) {
         selfplayGlobal.checked = !enabled;
         showControlsStatus(error.message, true);
     } finally {
         selfplayGlobal.disabled = false;
+    }
+});
+
+selfplayDefault.addEventListener("change", async () => {
+    const on = selfplayDefault.checked;
+    selfplayDefault.disabled = true;
+    try {
+        await siteControls({ selfplayDefaultOn: on });
+        showControlsStatus(on
+            ? "Every account and guest self-plays unless you turned it off in Users."
+            : "Only accounts you turn on in Users self-play. Guests never do. Open pages stop within 30 seconds.");
+    } catch (error) {
+        selfplayDefault.checked = !on;
+        showControlsStatus(error.message, true);
+    } finally {
+        selfplayDefault.disabled = false;
     }
 });
 
