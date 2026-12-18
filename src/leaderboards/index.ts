@@ -28,10 +28,11 @@ import polyTrack from "./games/poly-track.js";
 import spaceWaves from "./games/space-waves.js";
 import brotato from "./games/brotato.js";
 import globle from "./games/globle.js";
+import driftBoss from "./games/drift-boss.js";
 import unkrillion, { finishStaleRuns as finishStaleUnkrillion, refreshStreaks as refreshUnkrillionStreaks, unkrillionDay } from "./games/unkrillion.js";
 
 // ---- Register adapters here (one import above, one entry below). ----
-const registered: Adapter[] = [krillion, game2048, tunnelRush, btd2, btd3, btd4, btd5, bloonsPlayerPack, slope, slope2, run1, run2, run3, cubefield, coreBall, suika, cookieClicker, clickerHeroesRemake, clickerHeroesUpdated, bitlife, retroBowl, gunspin, ballBlast, stickmanHook, stickmanHookStandalone, polyTrack, spaceWaves, brotato, globle, unkrillion];
+const registered: Adapter[] = [krillion, game2048, tunnelRush, btd2, btd3, btd4, btd5, bloonsPlayerPack, slope, slope2, run1, run2, run3, cubefield, coreBall, suika, cookieClicker, clickerHeroesRemake, clickerHeroesUpdated, bitlife, retroBowl, gunspin, ballBlast, stickmanHook, stickmanHookStandalone, polyTrack, spaceWaves, brotato, globle, unkrillion, driftBoss];
 
 /** Boards with their own stats, by id. Only games with an adapter have a board: the owner wants scores, not playtime. */
 export const adapters = new Map<string, Adapter>();
