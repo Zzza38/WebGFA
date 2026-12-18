@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.163",
+    "date": "2026-12-18",
+    "note": "Retro Bowl loads through the school launcher again instead of staying on a black screen."
+  },
+  {
     "version": "2.0.162",
     "date": "2026-12-18",
     "note": "The about:blank cloak no longer flashes white when it opens: the new tab and the toolbar start out in the site's background color."
