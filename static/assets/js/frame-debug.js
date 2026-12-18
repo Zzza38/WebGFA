@@ -7,6 +7,11 @@ const MAX_FRAMES = 50;
 const origin = new URL(import.meta.url).origin;
 const documentUrl = Object.getOwnPropertyDescriptor(Document.prototype, "URL").get;
 const MEDIA = "iframe, frame, canvas, embed, object, video, ruffle-player, ruffle-object, ruffle-embed";
+
+function queryFrameTree(doc, selector) {
+    const cloak = doc.getElementById("site-frame-host")?.shadowRoot;
+    return [...doc.querySelectorAll(selector), ...(cloak?.querySelectorAll(selector) ?? [])];
+}
 const LAYOUT_PROPS = ["display", "position", "width", "height", "min-height", "max-height", "flex",
     "inset", "margin", "padding", "box-sizing", "overflow", "zoom", "transform", "visibility"];
 
@@ -142,7 +147,7 @@ function describeWindow(win, depth, lines, hostElement, frames) {
     if (doc.fullscreenElement) lines.push(`${pad}  fullscreen element: ${label(doc.fullscreenElement)}`);
 
     // The biggest media elements on this page, then recurse into its frames.
-    const media = [...doc.querySelectorAll(MEDIA)]
+    const media = queryFrameTree(doc, MEDIA)
         .map(element => ({ element, rect: element.getBoundingClientRect() }))
         .sort((a, b) => b.rect.width * b.rect.height - a.rect.width * a.rect.height)
         .slice(0, 5);
@@ -157,7 +162,7 @@ function describeWindow(win, depth, lines, hostElement, frames) {
         if (element.tagName === "CANVAS") lines.push(`${pad}    canvas buffer ${element.width}x${element.height}`);
     }
     if (depth < MAX_DEPTH) {
-        for (const frame of doc.querySelectorAll("iframe, frame")) {
+        for (const frame of queryFrameTree(doc, "iframe, frame")) {
             if (frames.length >= MAX_FRAMES || lines.length >= 900) {
                 lines.push(`${pad}  [additional frames omitted]`);
                 break;
@@ -469,7 +474,7 @@ export function outline() {
     const walk = (win, depth) => {
         let doc;
         try { doc = win.document; void doc.body; } catch { return; }
-        for (const element of doc.querySelectorAll(MEDIA)) {
+        for (const element of queryFrameTree(doc, MEDIA)) {
             if (element.dataset.webgfaDebugOutline) {
                 element.style.outline = element.dataset.webgfaDebugOutline === "-" ? "" : element.dataset.webgfaDebugOutline;
                 delete element.dataset.webgfaDebugOutline;
@@ -497,7 +502,7 @@ function readableWindows() {
         try { doc = win.document; void doc.body; } catch { return; }
         found.push(win);
         if (depth >= MAX_DEPTH || found.length >= MAX_FRAMES) return;
-        for (const frame of doc.querySelectorAll("iframe, frame")) if (frame.contentWindow) walk(frame.contentWindow, depth + 1);
+        for (const frame of queryFrameTree(doc, "iframe, frame")) if (frame.contentWindow) walk(frame.contentWindow, depth + 1);
     };
     walk(topReadableWindow(), 0);
     return found;

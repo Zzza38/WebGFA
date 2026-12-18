@@ -117,6 +117,8 @@ test('WebGFA browser entry paths', async t => {
 
   await visit('site popup preserves the requested URL inside the toolbar', async context => {
     const popup = await openPopup(context, upstream + '/?entry=cloak');
+    await popup.addStyleTag({ content: 'iframe { display: none !important; }' });
+    await popup.locator('#site-frame').waitFor({ state: 'visible' });
     const toolbar = popup.frameLocator('#site-frame');
     await checkHome(toolbar, upstream);
     assert.equal(await toolbar.frameLocator('#webgfa-page').locator('body').evaluate(() => location.search), '?entry=cloak');

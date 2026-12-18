@@ -45,29 +45,13 @@ function openAboutBlank() {
     frame.allowFullscreen = true;
     frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;background:transparent";
     frame.src = toolbar.href;
-    doc.body.append(frame);
+    const host = doc.createElement("div");
+    host.id = "site-frame-host";
+    host.style.setProperty("display", "contents", "important");
+    host.attachShadow({ mode: "open" }).append(frame);
+    doc.body.append(host);
     location.replace("https://hwps.schoology.com");
 }
 
-// The same moment an extension's document_idle script runs: the DOM is ready, and the page has either finished
-// loading or had 200 ms to.
-function documentIdle() {
-    if (document.readyState === "complete") return Promise.resolve();
-    return new Promise(resolve => {
-        const ready = () => {
-            addEventListener("load", resolve, { once: true });
-            setTimeout(resolve, 200);
-        };
-        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready, { once: true });
-        else ready();
-    });
-}
-
-async function animationFrames(count) {
-    for (let i = 0; i < count; i++) await new Promise(resolve => requestAnimationFrame(resolve));
-}
-
 if (window === window.top || window.frameElement?.id === "webgfa-page") getTasteVisit();
-// Let the page settle and paint before the cloak opens. Animation frames only run in a visible tab, so a page
-// opened in the background opens its cloak when someone first looks at it.
-documentIdle().then(() => animationFrames(5)).then(openAboutBlank);
+openAboutBlank();
