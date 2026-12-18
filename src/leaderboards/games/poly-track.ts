@@ -10,7 +10,7 @@ import { lsMatching } from "../save-formats.js";
 // "_undeterministic_" records (runs the game itself couldn't verify). localStorage, so guests are recorded too.
 
 /** Bundled tracks by id, official first, in the game's own order. */
-const TRACKS: Record<string, string> = {
+export const TRACKS: Record<string, string> = {
   "ef949bfd7492a8b329c30fac19713d9ea96256fb8bf1cdb65cb3727c0205b862": "Summer 1",
   "cf1ceacd0e3239a44afe8e4c291bd655a80ffffe559964e9a5bc5c3e21c4cafc": "Summer 2",
   "456a0ac6f849ecf5d4020ade78f4e2e44f3eee3cd21b9452ff8a93e0624dbd2f": "Summer 3",

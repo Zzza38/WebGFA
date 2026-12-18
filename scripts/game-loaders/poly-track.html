@@ -55,53 +55,77 @@
             window.Worker.prototype = NativeWorker.prototype;
 
             // Profiles, leaderboards and record uploads live on Kodub's server (vps.kodub.com), which only answers
-            // the official game site. Requests from here come back 403 (the game itself says "Unofficial versions
-            // of the game cannot access the leaderboard"). Fail them right away without touching the network, so
-            // the player's profile token never leaves the browser and the game falls back to its offline messages.
-            // Single player, the editor and local records keep working.
+            // the official game site. Here the game's requests never reach it:
+            //   GET leaderboard, GET recordings   go to WebGFA's Poly Track board (/api/polytrack/*, from save sync)
+            //   POST leaderboard (record upload)  answered here: save sync already sends personal bests to WebGFA
+            //   GET/POST user, verifyRecordings   answered here: no online profile, not a verifier
+            // The player's profile token never leaves the browser (only the leaderboard's token hash does, which
+            // the game uses to mark "You"). Anything else fails as if offline. Single player and the editor work as before.
             const ONLINE_API = /^https?:\/\/(?:vps\.kodub\.com|vpskodub\.tmena1565\.workers\.dev)(?:[/:?#]|$)/i;
-            const isOnlineApi = url => {
+            const online = url => {
                 try {
-                    return ONLINE_API.test(new URL(String(url), location.href).href);
+                    const parsed = new URL(String(url), location.href);
+                    return ONLINE_API.test(parsed.href) ? parsed : null;
                 } catch {
-                    return false;
+                    return null;
                 }
             };
-            let announced = false;
-            const announce = () => {
-                if (announced) return;
-                announced = true;
-                console.info("PolyTrack: online profiles and leaderboards are only available on kodub.com. Playing offline.");
-            };
+            const webgfaApi = new URL("/api/polytrack/", location.href);
+            // What to do with one request to Kodub: a WebGFA URL to send it to, or a local answer.
+            function route(method, url) {
+                const endpoint = url.pathname.replace(/^\/+|\/+$/g, "");
+                const get = method.toUpperCase() === "GET";
+                if (get && endpoint === "leaderboard") {
+                    const query = new URLSearchParams();
+                    for (const name of ["trackId", "skip", "amount", "onlyVerified", "userTokenHash"]) {
+                        if (url.searchParams.has(name)) query.set(name, url.searchParams.get(name));
+                    }
+                    return { url: new URL("leaderboard?" + query, webgfaApi).href };
+                }
+                if (get && endpoint === "recordings") {
+                    return { url: new URL("recordings?" + new URLSearchParams({ recordingIds: url.searchParams.get("recordingIds") ?? "" }), webgfaApi).href };
+                }
+                if (!get && endpoint === "leaderboard") return { status: 200, body: "0" };
+                if (get && endpoint === "user") return { status: 200, body: "null" };
+                if (!get && endpoint === "user") return { status: 200, body: "" };
+                if (!get && endpoint === "verifyRecordings") return { status: 403, body: "" };
+                return { status: 0, body: "" };
+            }
 
             const nativeFetch = window.fetch;
             window.fetch = function fetch(input, init) {
-                const url = input instanceof Request ? input.url : input;
-                if (isOnlineApi(url)) {
-                    announce();
+                if (online(input instanceof Request ? input.url : input)) {
                     return Promise.reject(new TypeError("PolyTrack online services are unavailable on this site"));
                 }
                 return nativeFetch.call(this, input, init);
             };
 
-            const offline = new WeakSet();
+            const answered = new WeakMap();
             const nativeOpen = XMLHttpRequest.prototype.open;
             const nativeSend = XMLHttpRequest.prototype.send;
+            const nativeHeader = XMLHttpRequest.prototype.setRequestHeader;
             XMLHttpRequest.prototype.open = function open(method, url, ...rest) {
-                if (isOnlineApi(url)) offline.add(this);
-                else offline.delete(this);
-                return nativeOpen.call(this, method, url, ...rest);
+                answered.delete(this);
+                const target = online(url);
+                if (!target) return nativeOpen.call(this, method, url, ...rest);
+                const result = route(String(method), target);
+                if (result.url) return nativeOpen.call(this, method, result.url, ...rest);
+                answered.set(this, result);
+                return nativeOpen.call(this, method, "data:text/plain,", ...rest);
+            };
+            XMLHttpRequest.prototype.setRequestHeader = function setRequestHeader(...args) {
+                if (!answered.has(this)) return nativeHeader.apply(this, args);
             };
             XMLHttpRequest.prototype.send = function send(body) {
-                if (!offline.has(this)) return nativeSend.call(this, body);
-                announce();
-                // Finish like a request the network refused: DONE with status 0 and an "error" event.
-                const fields = { readyState: XMLHttpRequest.DONE, status: 0, statusText: "", responseText: "", response: "", responseURL: "" };
+                const result = answered.get(this);
+                if (!result) return nativeSend.call(this, body);
+                // Finish like the server answered (status 0 is a refused connection), without any network request.
+                const fields = { readyState: XMLHttpRequest.DONE, status: result.status, statusText: "", responseText: result.body, response: result.body, responseURL: "" };
                 for (const [name, value] of Object.entries(fields)) {
                     Object.defineProperty(this, name, { value, configurable: true });
                 }
                 setTimeout(() => {
-                    for (const type of ["readystatechange", "error", "loadend"]) {
+                    for (const type of ["readystatechange", result.status ? "load" : "error", "loadend"]) {
                         this.dispatchEvent(new (type === "readystatechange" ? Event : ProgressEvent)(type));
                     }
                 }, 0);

@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.150",
+    "date": "2026-12-17",
+    "note": "Poly Track's in-game leaderboard now lists WebGFA players and their times for each track, with your own position, instead of an error. Their runs can be watched as ghosts."
+  },
+  {
     "version": "2.0.149",
     "date": "2026-12-17",
     "note": "Slope 2 has its own leaderboard again. Its distances are on a different scale and shared by both racers, so the Slope board ranks only Slope, v1.2 and v1.3 together."

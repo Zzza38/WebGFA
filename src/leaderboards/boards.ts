@@ -553,6 +553,17 @@ export function profileData(board: Board, name: string): Cached | null {
   return entry.data === null ? null : entry;
 }
 
+/**
+ * One stat's all-time public ranking for a category selection, the same rows the board page shows: test accounts,
+ * flagged and removed entries are left out. Empty when the board is switched off or doesn't exist.
+ */
+export function publicRanking(boardKey: string, statId: string, selection: string[]): { player: string; name: string; value: number }[] {
+  const board = findBoard(boardKey);
+  const stat = board && findStat(board.key, statId);
+  if (!board || !stat || !boardVisible(board)) return [];
+  return rankedRows(board, stat, selection, "all").map(row => ({ player: row.player, name: nameOf(row.player), value: row.value }));
+}
+
 /** The /leaderboards/ list: every game board, the ones with the most ranked players first. */
 export function boardIndex(): Cached {
   return cached("index", () => {

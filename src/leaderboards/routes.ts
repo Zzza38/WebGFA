@@ -7,6 +7,7 @@
 //   GET  /api/leaderboards/me[?board=]                                the viewer's own stats, guests included (private)
 //   POST /api/leaderboards/guest-report                               a guest's save-based stats from the game page
 //   GET  /api/leaderboards/admin, POST /api/leaderboards/admin        moderation (admins only)
+//   GET  /api/polytrack/leaderboard, /api/polytrack/recordings          Poly Track's in-game leaderboard (polytrack-api.ts)
 // Pages: /leaderboards/ (list) and /leaderboards/<slug>/ (one board, served from static/leaderboards/board.html).
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { db, hasRole, users, type DbUser } from "../database.js";
@@ -15,6 +16,7 @@ import { playerKey } from "../game-activity.js";
 import { adapterForGame, adapters, findStat, guestKeyMatcher, guestReport, startLeaderboards } from "./index.js";
 import { PERIODS, boardData, boardIndex, boardVisible, findBoard, guestSummary, ownStats, profileData, type Period } from "./boards.js";
 import { catValues, clearPlayer, disabledBoards, listFlags, removeEntry, resetStat, restoreEntry, setBoardEnabled } from "./store.js";
+import { registerPolyTrackApi } from "./polytrack-api.js";
 
 const PUBLIC_CACHE = "public, max-age=30, stale-while-revalidate=300";
 
@@ -66,6 +68,7 @@ export function leaderboardGameTag(game: string, signedIn: boolean, stampedSrc: 
 const movedBoards: Record<string, string> = { btd: "btd5" };
 
 export function registerLeaderboards(fastify: FastifyInstance) {
+  registerPolyTrackApi(fastify);
   startLeaderboards();
 
   // Registered before the static page hook in server.ts, so it answers first.
