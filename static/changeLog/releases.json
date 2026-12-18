@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.154",
+    "date": "2026-12-18",
+    "note": "Closing the debug menu no longer stops anything: a CPU profile keeps recording in the background for up to 10 minutes, with a small marker in the corner, and reopening the menu brings back the same session, tab and note."
+  },
+  {
     "version": "2.0.153",
     "date": "2026-12-18",
     "note": "Admins can switch file sharing between players (P2P) off and on from the Announcements tab. It is off for now, so every game file comes from WebGFA or the game CDN."

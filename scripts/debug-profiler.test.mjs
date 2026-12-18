@@ -107,3 +107,112 @@ for (const allowed of [true, false]) {
     assert.match(summary, /main thread busy per second \(%\): \d+/);
   });
 }
+
+// A recording outlives the menu: close it, keep playing (even across a game page change), reopen, stop.
+test('profiler keeps recording with the menu closed, shows a marker, and stops itself at the limit', async t => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+  const policy = { 'Document-Policy': 'js-profiling' };
+  const busy = name => `function ${name}(ms) { const end = performance.now() + ms; let x = 0; while (performance.now() < end) x += Math.sqrt(x + 1); return x; }\nfor (let i = 0; i < 6; i++) setTimeout(() => ${name}(150), i * 250);`;
+  await context.route('https://cloak.test/**', async route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html', headers: policy, body: '<p>opener</p>' });
+    // Like the toolbar: a WebGFA page whose frame holds the game.
+    if (pathname === '/host.html') return route.fulfill({ contentType: 'text/html', headers: policy, body: '<script src="/assets/js/panic-key.js"></script><iframe id="webgfa-page" src="/game.html" style="width:600px;height:400px"></iframe>' });
+    if (/^\/game\d?\.html$/.test(pathname)) return route.fulfill({ contentType: 'text/html', headers: policy, body: '<script src="/assets/js/panic-key.js"></script><button>Play</button>' });
+    if (pathname === '/first.js') return route.fulfill({ contentType: 'text/javascript', body: busy('firstGameLoop') });
+    if (pathname === '/second.js') return route.fulfill({ contentType: 'text/javascript', body: busy('secondGameLoop') });
+    if (pathname.startsWith('/assets/js/')) return route.fulfill({ contentType: 'text/javascript', body: await asset(pathname) });
+    if (pathname === '/api/version') return route.fulfill({ json: { version: '9.9.9', commit: 'c'.repeat(40) } });
+    return route.fulfill({ status: 404, body: '' });
+  });
+  const opener = await context.newPage();
+  await opener.goto('https://cloak.test/');
+  const [cloak] = await Promise.all([
+    context.waitForEvent('page'),
+    opener.evaluate(() => {
+      const tab = window.open('about:blank', '_blank');
+      const frame = tab.document.createElement('iframe');
+      frame.src = location.origin + '/host.html';
+      frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0';
+      tab.document.body.append(frame);
+    }),
+  ]);
+  const frameAt = async path => {
+    for (let i = 0; i < 60; i++) {
+      const frame = cloak.frames().find(f => f.url().endsWith(path));
+      if (frame && await frame.evaluate(() => Boolean(window.WebGFA?.debug)).catch(() => false)) return frame;
+      await cloak.waitForTimeout(100);
+    }
+    throw new Error(path + ' never loaded');
+  };
+  const host = await frameAt('/host.html');
+  let game = await frameAt('/game.html');
+  const menu = cloak.locator('#webgfa-debug-overlay');
+  const marker = host.locator('#webgfa-debug-recording');
+  const run = (frame, script) => frame.evaluate(src => { const s = document.createElement('script'); s.src = src; document.body.append(s); }, script);
+
+  await game.locator('button').click();
+  await cloak.keyboard.press('Control+Alt+Shift+D');
+  await menu.waitFor();
+  await menu.locator('[data-tab=profile]').click();
+  await menu.locator('input[type=text]').fill('lag after the second level');
+  await menu.locator('[data-profile-toggle]').click();
+  assert.equal(await marker.count(), 0, 'no marker while the menu is open');
+  await menu.locator('[data-debug-close]').click();
+  await menu.waitFor({ state: 'detached' });
+
+  // Closed: the marker shows, without taking focus, and recording goes on across a game page change.
+  await marker.waitFor();
+  assert.match(await marker.innerText(), /Profiling \d+:\d\d/);
+  assert.notEqual(await host.evaluate(() => document.activeElement?.id), 'webgfa-debug-recording');
+  await run(game, '/first.js');
+  // Past the first 5-second chunk: what a frame handed in before it went away is kept.
+  await cloak.waitForTimeout(6200);
+  await host.evaluate(() => { document.getElementById('webgfa-page').src = '/game2.html'; });
+  game = await frameAt('/game2.html');
+  await cloak.waitForTimeout(1200); // the recording picks up the new frame within a second
+  await run(game, '/second.js');
+  await cloak.waitForTimeout(2200);
+
+  // Reopen from the marker: same session, same tab and note, the whole history.
+  await marker.click();
+  await menu.waitFor();
+  assert.equal(await marker.count(), 0, 'the marker goes away while the menu is open');
+  assert.equal(await menu.locator('[data-tab=profile]').getAttribute('aria-selected'), 'true');
+  assert.equal(await menu.locator('input[type=text]').inputValue(), 'lag after the second level');
+  assert.equal(await menu.locator('[data-profile-toggle]').innerText(), 'Stop profiling');
+  const elapsed = Number((await menu.locator('[data-stat=elapsed]').innerText()).replace(' s', ''));
+  assert.ok(elapsed >= 9, `elapsed ${elapsed} covers the time the menu was closed`);
+  await menu.locator('[data-profile-toggle]').click();
+  await cloak.waitForFunction(() => document.querySelector('#webgfa-debug-overlay [data-profile-summary]')?.textContent.includes('CPU profile'));
+  const summary = await menu.locator('[data-profile-summary]').innerText();
+  assert.match(summary, /firstGameLoop/, 'samples from the game page that went away are kept');
+  assert.match(summary, /secondGameLoop/, 'the new game page was sampled too');
+  const busySeconds = summary.match(/main thread busy per second \(%\): ([\d ]+)/)[1].trim().split(' ').length;
+  assert.ok(busySeconds >= 9, `busy graph covers ${busySeconds} seconds`);
+  assert.equal(await menu.locator('[data-flame]').isVisible(), true);
+  await menu.locator('[data-debug-close]').click();
+  assert.equal(await marker.count(), 0, 'no marker once stopped');
+
+  // The finished result survives closing and reopening until a new recording starts.
+  await game.locator('button').click();
+  await cloak.keyboard.press('Control+Alt+Shift+D');
+  await menu.waitFor();
+  assert.match(await menu.locator('[data-profile-summary]').innerText(), /secondGameLoop/);
+
+  // At the limit the recording stops by itself and keeps its result for the next time the menu opens.
+  await host.evaluate(() => { window.__webgfaProfilerLimitMs = 3000; });
+  await menu.locator('[data-profile-toggle]').click();
+  await menu.locator('[data-debug-close]').click();
+  await marker.waitFor();
+  await cloak.waitForTimeout(4500);
+  assert.equal(await marker.count(), 0, 'the marker goes away when the recording stops itself');
+  await game.locator('button').click();
+  await cloak.keyboard.press('Control+Alt+Shift+D');
+  await menu.waitFor();
+  assert.match(await menu.locator('[data-profile-status]').innerText(), /^Stopped by itself at the 3-second limit\. Stopped\./);
+  assert.equal(await menu.locator('[data-profile-toggle]').innerText(), 'Start profiling');
+  assert.match(await menu.locator('[data-profile-summary]').innerText(), /CPU profile \(js-self-profiling, 3(\.0)? s\)/);
+});

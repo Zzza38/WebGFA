@@ -536,29 +536,105 @@ export function collectLogs() {
 
 // JS Self-Profiling where the page allows it (WebGFA sends Document-Policy: js-profiling on its HTML),
 // otherwise long tasks, frame times and event-loop lag. One session at a time, across every readable frame.
+// A recording keeps going with the menu closed (a small marker shows it), and it lives in the outermost WebGFA
+// page of the tab (see hostWindow), so a game frame navigating away doesn't end it.
+//
+// Limits: 10 minutes per recording. Stack samples are collected in 5-second chunks per frame: a frame that goes
+// away keeps everything up to its last chunk and loses at most the 5 seconds since (a page that has unloaded can't
+// hand in its samples), and frames that appear later are picked up within a second.
+// At the limit the recording stops by itself and the result waits for the next time the menu opens.
+export const MAX_RECORDING_MS = 10 * 60_000;
+const CHUNK_MS = 5_000;
+const MAX_CHUNKS = 1_000;
+const SAMPLE_INTERVAL = 10;
 let profiling = null;
+let finished = null;
+const stopListeners = new Set();
+// Tests set a short limit here to see the automatic stop without waiting ten minutes.
+const limitMs = () => Number(window.__webgfaProfilerLimitMs) > 0 ? Number(window.__webgfaProfilerLimitMs) : MAX_RECORDING_MS;
+const limitText = ms => ms >= 60_000 ? `${Math.round(ms / 60_000)}-minute` : `${Math.round(ms / 1000)}-second`;
+
+/** The finished recording that hasn't been replaced by a new one yet. */
+export const lastProfile = () => finished;
+export const isProfiling = () => Boolean(profiling);
+
+function startFrameProfiler(session, win) {
+    const doc = win.document;
+    const frame = frameLabel(win);
+    if (typeof win.Profiler !== "function") {
+        if (!session.unavailable.some(entry => entry.frame === frame)) session.unavailable.push({ frame, reason: "unsupported" });
+        return null;
+    }
+    try {
+        const entry = { win, doc, frame, profiler: new win.Profiler({ sampleInterval: SAMPLE_INTERVAL, maxBufferSize: 60_000 }) };
+        session.sampled = true;
+        // A frame that navigates away takes its profiler with it; try to hand in what it has first.
+        win.addEventListener("pagehide", () => collectChunk(session, entry, false), { once: true });
+        return entry;
+    } catch (error) {
+        if (!session.unavailable.some(entry => entry.frame === frame)) {
+            session.unavailable.push({ frame, reason: error?.name === "NotAllowedError" ? "not allowed" : "failed", error: String(error?.name ?? "Error") });
+        }
+        return null;
+    }
+}
+
+/** Stops one frame's profiler and keeps its samples; with `restart`, a fresh profiler takes over. */
+function collectChunk(session, entry, restart) {
+    const profiler = entry.profiler;
+    if (!profiler) return;
+    entry.profiler = null;
+    if (restart && entry.win.document === entry.doc) {
+        try { entry.profiler = new entry.win.Profiler({ sampleInterval: SAMPLE_INTERVAL, maxBufferSize: 60_000 }); } catch { /* the page went away */ }
+    }
+    // A frame that went away may never answer; give it a few seconds, then count its chunk as lost.
+    let timer;
+    const stopped = Promise.race([
+        Promise.resolve().then(() => profiler.stop()),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), 3000); }),
+    ]).finally(() => clearTimeout(timer));
+    const done = stopped.then(trace => {
+        if (session.chunks.length < MAX_CHUNKS) session.chunks.push({ frame: entry.frame, trace });
+        else session.droppedChunks++;
+    }, () => { session.lostChunks++; }).finally(() => session.pending.delete(done));
+    session.pending.add(done);
+}
+
+/** Keeps every readable frame profiled: new frames start, navigated ones restart, removed ones hand in what they have. */
+function followFrames(session) {
+    const seen = new Set();
+    for (const win of readableWindows()) {
+        seen.add(win);
+        const entry = session.profilers.get(win);
+        let doc;
+        try { doc = win.document; } catch { continue; }
+        if (entry && entry.doc === doc && entry.profiler) continue;
+        if (entry) collectChunk(session, entry, false);
+        const fresh = startFrameProfiler(session, win);
+        if (fresh) session.profilers.set(win, fresh);
+        else session.profilers.delete(win);
+    }
+    for (const [win, entry] of session.profilers) {
+        if (seen.has(win)) continue;
+        collectChunk(session, entry, false);
+        session.profilers.delete(win);
+    }
+}
 
 export function startProfiler() {
     if (profiling) return profiling.kind;
+    finished = null;
     const started = performance.now();
-    const session = { kind: "sampler", startedAt: Date.now(), started, profilers: [], cleanups: [], longTasks: [], frames: [], lags: [], seconds: [], unavailable: [] };
+    const session = {
+        kind: "sampler", startedAt: Date.now(), started, profilers: new Map(), chunks: [], pending: new Set(), sampled: false,
+        lostChunks: 0, droppedChunks: 0, cleanups: [], longTasks: [], frames: [], lags: [], seconds: [], unavailable: [],
+    };
     // Per second of recording: how long the main thread was blocked, and how many frames were drawn.
     const second = at => (session.seconds[Math.floor(at / 1000)] ??= { blocked: 0, long: 0, frames: 0 });
     // Every readable frame gets its own profiler; one that can't (the about:blank cloak itself, a page served
     // without Document-Policy: js-profiling) doesn't stop the others.
-    for (const win of readableWindows()) {
-        const frame = frameLabel(win);
-        if (typeof win.Profiler !== "function") {
-            session.unavailable.push({ frame, reason: "unsupported" });
-            continue;
-        }
-        try {
-            session.profilers.push({ win, frame, profiler: new win.Profiler({ sampleInterval: 10, maxBufferSize: 60_000 }) });
-        } catch (error) {
-            session.unavailable.push({ frame, reason: error?.name === "NotAllowedError" ? "not allowed" : "failed", error: String(error?.name ?? "Error") });
-        }
-    }
-    if (session.profilers.length) session.kind = "js-self-profiling";
+    followFrames(session);
+    if (session.sampled) session.kind = "js-self-profiling";
     // The sampler runs either way: lag and frame times show stalls the stack samples can't. Same-origin frames
     // share this event loop, so one long-task observer here sees theirs too (attributed to the frame's element).
     try {
@@ -567,7 +643,7 @@ export function startProfiler() {
                 const container = entry.attribution?.[0];
                 const where = container?.containerSrc ? shortUrl(container.containerSrc) : container?.containerType === "window" ? "this page" : container?.containerName || "this tab";
                 const at = Math.round(entry.startTime - started);
-                session.longTasks.push({ frame: where, at, ms: Math.round(entry.duration) });
+                if (session.longTasks.length < 20_000) session.longTasks.push({ frame: where, at, ms: Math.round(entry.duration) });
                 second(Math.max(0, at)).long += entry.duration;
             }
         });
@@ -577,10 +653,10 @@ export function startProfiler() {
     let last = performance.now();
     let raf;
     const tick = now => {
-        session.frames.push(Math.round((now - last) * 10) / 10);
+        if (session.frames.length < 150_000) session.frames.push(Math.round((now - last) * 10) / 10);
         second(now - started).frames++;
         last = now;
-        if (session.frames.length < 50_000) raf = requestAnimationFrame(tick);
+        raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     session.cleanups.push(() => cancelAnimationFrame(raf));
@@ -594,7 +670,29 @@ export function startProfiler() {
         expected = now + 50;
     }, 50);
     session.cleanups.push(() => clearInterval(lag));
+    // Once a second: follow frames, hand in a chunk every 5 seconds, update the marker, enforce the limit.
+    let nextChunk = started + CHUNK_MS;
+    const watch = setInterval(() => {
+        const now = performance.now();
+        if (now - started >= limitMs()) {
+            void finishProfiler("time");
+            return;
+        }
+        if (session.chunks.length + session.pending.size >= MAX_CHUNKS) {
+            void finishProfiler("samples");
+            return;
+        }
+        followFrames(session);
+        if (session.sampled) session.kind = "js-self-profiling";
+        if (now >= nextChunk) {
+            nextChunk = now + CHUNK_MS;
+            for (const entry of session.profilers.values()) collectChunk(session, entry, true);
+        }
+        updateMarker();
+    }, 1000);
+    session.cleanups.push(() => clearInterval(watch));
     profiling = session;
+    updateMarker();
     return session.kind;
 }
 
@@ -604,7 +702,7 @@ const busyPercent = entry => entry ? Math.min(100, Math.round(Math.max(entry.blo
 
 /** Why no frame could sample JS stacks, in plain words. Null when at least one could. */
 export function samplingUnavailable(session) {
-    if (!session || session.kind === "js-self-profiling") return null;
+    if (!session || session.sampled || session.kind === "js-self-profiling") return null;
     const reasons = new Set(session.unavailable.map(entry => entry.reason));
     if (!reasons.size || (reasons.size === 1 && reasons.has("unsupported"))) return "this browser doesn't support JS stack sampling";
     if (reasons.has("not allowed")) return "the page wasn't served with permission for it (Document-Policy: js-profiling)";
@@ -626,6 +724,7 @@ export function profilerLive() {
         busy,
         worstLag: session.lags.reduce((most, lag) => Math.max(most, lag.ms), 0),
         longTasks: session.longTasks.length,
+        frames: session.profilers.size,
     };
 }
 
@@ -635,20 +734,24 @@ function percentile(values, p) {
     return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
 }
 
-function summarizeTrace(trace, frame) {
+/** Top functions for one frame, across all of its chunks. */
+function summarizeTraces(traces, frame) {
     const counts = new Map();
-    for (const sample of trace.samples ?? []) {
-        let key = "(idle)";
-        if (sample.stackId !== undefined) {
-            const leaf = trace.frames[trace.stacks[sample.stackId]?.frameId];
-            if (leaf) {
-                const resource = leaf.resourceId !== undefined ? shortUrl(trace.resources[leaf.resourceId]) : "";
-                key = `${leaf.name || "(anonymous)"}${resource ? " " + resource + (leaf.line ? ":" + leaf.line : "") : ""}`;
+    let total = 0;
+    for (const trace of traces) {
+        for (const sample of trace.samples ?? []) {
+            total++;
+            let key = "(idle)";
+            if (sample.stackId !== undefined && sample.stackId !== null) {
+                const leaf = trace.frames[trace.stacks[sample.stackId]?.frameId];
+                if (leaf) {
+                    const resource = leaf.resourceId !== undefined ? shortUrl(trace.resources[leaf.resourceId]) : "";
+                    key = `${leaf.name || "(anonymous)"}${resource ? " " + resource + (leaf.line ? ":" + leaf.line : "") : ""}`;
+                }
             }
+            counts.set(key, (counts.get(key) ?? 0) + 1);
         }
-        counts.set(key, (counts.get(key) ?? 0) + 1);
     }
-    const total = trace.samples?.length ?? 0;
     const top = [...counts].filter(([key]) => key !== "(idle)").sort((a, b) => b[1] - a[1]).slice(0, 15)
         .map(([name, samples]) => ({ name: scrub(name, 300), samples, percent: total ? Math.round(samples / total * 1000) / 10 : 0 }));
     return { frame, samples: total, idlePercent: total ? Math.round((counts.get("(idle)") ?? 0) / total * 1000) / 10 : 0, top };
@@ -664,16 +767,19 @@ function cleanTrace(trace) {
     };
 }
 
-export async function stopProfiler() {
+const stopReason = reason => reason === "time" ? `Stopped by itself at the ${limitText(limitMs())} limit.`
+    : reason === "samples" ? "Stopped by itself: it collected as many stack samples as it keeps." : null;
+
+/** Ends the recording (also used for the automatic stop) and keeps the result for the menu. */
+async function finishProfiler(reason = null) {
     const session = profiling;
-    if (!session) return null;
+    if (!session) return finished;
     profiling = null;
+    const elapsed = Math.min(performance.now() - session.started, limitMs());
     for (const cleanup of session.cleanups) cleanup();
-    const durationMs = Date.now() - session.startedAt;
-    const traces = [];
-    for (const { frame, profiler } of session.profilers) {
-        try { traces.push({ frame, trace: await profiler.stop() }); } catch { /* frame went away */ }
-    }
+    for (const entry of session.profilers.values()) collectChunk(session, entry, false);
+    await Promise.allSettled([...session.pending]);
+    const durationMs = Math.round(elapsed);
     const lagValues = session.lags.map(lag => lag.ms);
     // One point per second: the worst event-loop lag in it.
     const timeline = [];
@@ -681,17 +787,59 @@ export async function stopProfiler() {
         const second = Math.floor(lag.at / 1000);
         timeline[second] = Math.max(timeline[second] ?? 0, lag.ms);
     }
+    const byFrame = new Map();
+    for (const { frame, trace } of session.chunks) (byFrame.get(frame) ?? byFrame.set(frame, []).get(frame)).push(trace);
     const summary = {
-        kind: session.kind, durationMs,
+        kind: session.kind, durationMs, limitMs: limitMs(),
+        stoppedBy: stopReason(reason),
         stackSampling: samplingUnavailable(session) ? "unavailable: " + samplingUnavailable(session) : "on",
+        lostChunks: session.lostChunks, droppedChunks: session.droppedChunks,
         // Whole seconds only: a cut-off last second would look like a sudden drop.
-        mainThreadBusyPerSecond: Array.from({ length: Math.floor((performance.now() - session.started) / 1000) }, (_, index) => busyPercent(session.seconds[index])),
-        frameTimes: { count: session.frames.length, p50: percentile(session.frames, 0.5), p95: percentile(session.frames, 0.95), max: Math.max(0, ...session.frames) },
-        eventLoopLag: { p95: percentile(lagValues, 0.95), max: Math.max(0, ...lagValues), worstPerSecond: Array.from(timeline, value => value ?? 0) },
-        longTasks: { count: session.longTasks.length, totalMs: session.longTasks.reduce((sum, task) => sum + task.ms, 0), longest: session.longTasks.sort((a, b) => b.ms - a.ms).slice(0, 10) },
-        functions: traces.map(({ frame, trace }) => summarizeTrace(trace, frame)),
+        mainThreadBusyPerSecond: Array.from({ length: Math.floor(elapsed / 1000) }, (_, index) => busyPercent(session.seconds[index])),
+        frameTimes: { count: session.frames.length, p50: percentile(session.frames, 0.5), p95: percentile(session.frames, 0.95), max: session.frames.reduce((most, value) => Math.max(most, value), 0) },
+        eventLoopLag: { p95: percentile(lagValues, 0.95), max: lagValues.reduce((most, value) => Math.max(most, value), 0), worstPerSecond: Array.from(timeline, value => value ?? 0) },
+        longTasks: { count: session.longTasks.length, totalMs: session.longTasks.reduce((sum, task) => sum + task.ms, 0), longest: [...session.longTasks].sort((a, b) => b.ms - a.ms).slice(0, 10) },
+        functions: [...byFrame].map(([frame, traces]) => summarizeTraces(traces, frame)),
     };
-    return { summary, raw: { traces: traces.map(({ frame, trace }) => ({ frame, trace: cleanTrace(trace) })), lags: session.lags, frameTimes: session.frames.slice(-5000) } };
+    finished = { summary, raw: { traces: session.chunks.map(({ frame, trace }) => ({ frame, trace: cleanTrace(trace) })), lags: session.lags, frameTimes: session.frames.slice(-5000) } };
+    updateMarker();
+    for (const listener of stopListeners) {
+        try { listener(finished); } catch { /* a closed menu */ }
+    }
+    return finished;
+}
+
+export const stopProfiler = () => finishProfiler(null);
+
+// ---------- Recording marker ----------
+// While a recording runs with the menu closed, a small pill in the corner of this page says so. It never takes
+// focus and only covers its own few pixels; clicking it reopens the menu.
+
+function menuOpen() {
+    try { return Boolean(topReadableWindow().document.getElementById("webgfa-debug-overlay")?.open); } catch { return false; }
+}
+
+function updateMarker() {
+    const existing = document.getElementById("webgfa-debug-recording");
+    if (!profiling || menuOpen()) {
+        existing?.remove();
+        return;
+    }
+    const marker = existing ?? Object.assign(document.createElement("button"), { id: "webgfa-debug-recording", type: "button", tabIndex: -1 });
+    if (!existing) {
+        marker.setAttribute("aria-label", "CPU profile recording. Open the debug menu");
+        marker.title = "CPU profile recording. Click to open the debug menu.";
+        marker.style.cssText = "position:fixed;left:10px;bottom:10px;z-index:2147483646;display:inline-flex;align-items:center;gap:6px;" +
+            "padding:4px 9px;border:1px solid rgb(255 255 255 / .18);border-radius:999px;background:rgb(11 13 17 / .78);color:#f1f4f8;" +
+            "font:600 12px/1.2 system-ui,sans-serif;cursor:pointer;opacity:.85;box-shadow:0 2px 8px rgb(0 0 0 / .35)";
+        marker.addEventListener("mousedown", event => event.preventDefault()); // keep keyboard focus in the game
+        marker.addEventListener("click", () => { void showDebug(); });
+        (document.body ?? document.documentElement).append(marker);
+    }
+    const seconds = Math.floor((performance.now() - profiling.started) / 1000);
+    const dot = Object.assign(document.createElement("span"), { textContent: "●" });
+    dot.style.color = "#ff5a5a";
+    marker.replaceChildren(dot, `Profiling ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
 }
 
 function profileText(profile) {
@@ -699,6 +847,8 @@ function profileText(profile) {
     const { summary } = profile;
     const lines = [`CPU profile (${summary.kind}, ${Math.round(summary.durationMs / 100) / 10} s)`,
         `JS stack sampling: ${summary.stackSampling ?? (summary.kind === "js-self-profiling" ? "on" : "unavailable")}`,
+        ...(summary.stoppedBy ? [summary.stoppedBy] : []),
+        ...(summary.lostChunks || summary.droppedChunks ? [`stack samples lost: ${summary.lostChunks ?? 0} chunk(s) from frames that went away, ${summary.droppedChunks ?? 0} over the limit`] : []),
         ...(summary.mainThreadBusyPerSecond ? [`main thread busy per second (%): ${summary.mainThreadBusyPerSecond.join(" ")}`] : []),
         `frame times: ${summary.frameTimes.count} frames, p50 ${summary.frameTimes.p50} ms, p95 ${summary.frameTimes.p95} ms, max ${summary.frameTimes.max} ms`,
         `event-loop lag: p95 ${summary.eventLoopLag.p95} ms, max ${summary.eventLoopLag.max} ms; worst per second: ${summary.eventLoopLag.worstPerSecond.join(" ")}`,
@@ -1059,7 +1209,7 @@ function accentOf(element) {
     return element.ownerDocument.defaultView.getComputedStyle(element).getPropertyValue("--accent").trim() || "#4aa3ff";
 }
 
-/** Task Manager style: the last 60 seconds, newest on the right, 0 to 100%. */
+/** Task Manager style, newest on the right, 0 to 100%: the last 60 seconds, or the whole recording when it's longer. */
 export function drawBusyGraph(canvas, values) {
     const { context, width, height } = sizeCanvas(canvas, 120);
     context.clearRect(0, 0, width, height);
@@ -1073,9 +1223,10 @@ export function drawBusyGraph(canvas, values) {
         const x = Math.round(width * i / 6) + 0.5;
         context.beginPath(); context.moveTo(x, 0); context.lineTo(x, height); context.stroke();
     }
-    const shown = values.slice(-60);
+    // The last minute at Task Manager's scale; a longer recording is squeezed to show all of it since Start.
+    const shown = values.slice(-Math.max(60, values.length));
     if (!shown.length) return;
-    const step = width / 59;
+    const step = width / Math.max(59, shown.length - 1);
     const x = index => width - (shown.length - 1 - index) * step;
     const y = value => height - Math.max(0, Math.min(100, value)) / 100 * (height - 2) - 1;
     const accent = accentOf(canvas);
@@ -1117,17 +1268,34 @@ export function flameTree(trace) {
         root.count++;
         let node = root;
         for (const frameId of pathOf(sample.stackId)) {
-            let child = node.children.get(frameId);
+            const frame = trace.frames?.[frameId] ?? {};
+            const name = frame.name || "(anonymous)";
+            const file = frame.resourceId !== undefined ? trace.resources?.[frame.resourceId] ?? "" : "";
+            const key = `${name}\n${file}\n${frame.line ?? 0}`;
+            let child = node.children.get(key);
             if (!child) {
-                const frame = trace.frames?.[frameId] ?? {};
-                child = { name: frame.name || "(anonymous)", file: frame.resourceId !== undefined ? trace.resources?.[frame.resourceId] ?? "" : "", line: frame.line ?? 0, count: 0, children: new Map(), parent: node };
-                node.children.set(frameId, child);
+                child = { name, file, line: frame.line ?? 0, count: 0, children: new Map(), parent: node };
+                node.children.set(key, child);
             }
             child.count++;
             node = child;
         }
     }
     return root;
+}
+
+/** Adds one call tree into another (chunks of the same frame), matching functions by name, file and line. */
+export function mergeTree(target, source) {
+    target.count += source.count;
+    for (const [key, child] of source.children) {
+        let mine = target.children.get(key);
+        if (!mine) {
+            mine = { name: child.name, file: child.file, line: child.line, count: 0, children: new Map(), parent: target };
+            target.children.set(key, mine);
+        }
+        mergeTree(mine, child);
+    }
+    return target;
 }
 
 function depthOf(node) {
@@ -1233,7 +1401,14 @@ function createFlameView(overlay) {
     return {
         /** Draws the busiest frame's flame graph. False when no frame has any JS samples. */
         show(traces) {
-            trees = traces.map(({ frame, trace }) => ({ frame, root: flameTree(trace) })).filter(entry => entry.root.count > 0);
+            // A long recording comes in chunks; one tree per frame for the whole run.
+            const byFrame = new Map();
+            for (const { frame, trace } of traces) {
+                const tree = flameTree(trace);
+                if (byFrame.has(frame)) mergeTree(byFrame.get(frame), tree);
+                else byFrame.set(frame, tree);
+            }
+            trees = [...byFrame].map(([frame, root]) => ({ frame, root })).filter(entry => entry.root.count > 0);
             if (!trees.length) { box.hidden = true; return false; }
             const busiest = trees.reduce((best, entry, index) => entry.root.count > trees[best].root.count ? index : best, 0);
             select.replaceChildren(...trees.map((entry, index) => Object.assign(overlay.ownerDocument.createElement("option"), {
@@ -1253,7 +1428,26 @@ function createFlameView(overlay) {
     };
 }
 
+// What the menu remembers between closing and reopening on this page.
+const ui = { tab: "info", note: "", netFilter: "", netSearch: "" };
+
+/**
+ * The outermost frame of this tab that runs WebGFA's scripts (the toolbar in the cloak or launcher, otherwise the
+ * page). The menu and any recording live there, so they outlast the game frame navigating or closing.
+ */
+function hostWindow() {
+    let host = window;
+    for (let win = window, i = 0; i < 10; i++) {
+        try { if (win.WebGFA?.debug?.show) host = win; } catch { break; }
+        if (win === win.parent) break;
+        win = win.parent;
+    }
+    return host;
+}
+
 export async function showDebug() {
+    const host = hostWindow();
+    if (host !== window) return host.WebGFA.debug.show();
     const doc = topReadableWindow().document;
     const existing = doc.getElementById("webgfa-debug-overlay");
     if (existing?.open) {
@@ -1294,16 +1488,17 @@ export async function showDebug() {
         </section>
         <section role="tabpanel" data-panel="profile" hidden>
             <div class="debug-actions"><button type="button" class="wg-btn wg-btn--primary" data-profile-toggle>Start profiling</button>
-            <p class="debug-muted debug-wrap" data-profile-status role="status">Records which functions use the CPU, plus frame times and lag. Start it, reproduce the problem, then stop.</p></div>
+            <p class="debug-muted debug-wrap" data-profile-status role="status">Records which functions use the CPU, plus frame times and lag. Start it, close this menu and play until the problem happens, then come back and stop. It keeps recording while the menu is closed, for up to ${MAX_RECORDING_MS / 60_000} minutes.</p></div>
             <div class="debug-cpu">
                 <div class="debug-card debug-cpu-graph">
                     <div class="debug-cpu-title"><span>Main thread busy</span><b data-busy-now>–</b></div>
-                    <canvas data-cpu aria-label="Main thread busy over the last 60 seconds"></canvas>
+                    <canvas data-cpu aria-label="Main thread busy since the recording started"></canvas>
                     <p class="debug-muted">Share of each second the page's main thread was blocked, from timer delays and long tasks. It isn't system CPU.</p>
                 </div>
                 <dl class="debug-card debug-stats" data-live-stats>
                     <dt>Mode</dt><dd data-stat="mode">not recording</dd>
                     <dt>Elapsed</dt><dd data-stat="elapsed">–</dd>
+                    <dt>Limit</dt><dd data-stat="limit">${MAX_RECORDING_MS / 60_000} min</dd>
                     <dt>Frame rate</dt><dd data-stat="fps">–</dd>
                     <dt>Worst lag</dt><dd data-stat="lag">–</dd>
                     <dt>Long tasks</dt><dd data-stat="long">–</dd>
@@ -1339,8 +1534,9 @@ export async function showDebug() {
     const profileView = $("[data-profile-summary]");
     const note = $("input[type=text]");
     const sendStatus = $("[data-send-status]");
-    let profile = null;
     let refresh;
+    note.value = ui.note;
+    note.addEventListener("input", () => { ui.note = note.value; });
 
     const renderLogs = () => {
         const logs = collectLogs();
@@ -1399,10 +1595,13 @@ export async function showDebug() {
         netP2p.textContent = p2pText();
         drawNetworkList();
     };
-    netFilter.addEventListener("change", drawNetworkList);
-    netSearch.addEventListener("input", drawNetworkList);
+    netFilter.value = ui.netFilter;
+    netSearch.value = ui.netSearch;
+    netFilter.addEventListener("change", () => { ui.netFilter = netFilter.value; drawNetworkList(); });
+    netSearch.addEventListener("input", () => { ui.netSearch = netSearch.value; drawNetworkList(); });
     for (const tab of overlay.querySelectorAll("[role=tab]")) {
         tab.addEventListener("click", () => {
+            ui.tab = tab.dataset.tab;
             for (const other of overlay.querySelectorAll("[role=tab]")) other.setAttribute("aria-selected", String(other === tab));
             for (const panel of overlay.querySelectorAll("[role=tabpanel]")) panel.hidden = panel.dataset.panel !== tab.dataset.tab;
             clearInterval(refresh);
@@ -1434,39 +1633,56 @@ export async function showDebug() {
         drawBusyGraph(cpuCanvas, live.busy);
     };
     const stopLive = () => { clearInterval(liveTimer); liveTimer = undefined; };
-    overlay.addEventListener("close", stopLive);
+    const showRecording = () => {
+        profileToggle.dataset.running = "1";
+        profileToggle.textContent = "Stop profiling";
+        flame.hide();
+        flameReason.hidden = true;
+        const reason = samplingUnavailable(profiling);
+        profileStatus.textContent = (profilerLive()?.kind === "js-self-profiling"
+            ? "Recording JS stack samples, frame times and lag."
+            : `Can't sample JS stacks: ${reason}. Recording long tasks, frame times and lag instead.`) +
+            ` It keeps going with this menu closed and stops by itself after ${MAX_RECORDING_MS / 60_000} minutes.`;
+        profileView.textContent = "";
+        profileView.hidden = true;
+        renderLive();
+        stopLive();
+        liveTimer = setInterval(renderLive, 1000);
+    };
+    const showFinished = result => {
+        stopLive();
+        delete profileToggle.dataset.running;
+        profileToggle.disabled = false;
+        profileToggle.textContent = "Start profiling";
+        if (!result) return;
+        const { summary } = result;
+        const reason = summary.stackSampling?.startsWith("unavailable: ") ? summary.stackSampling.slice(13) : null;
+        profileStatus.textContent = (summary.stoppedBy ? summary.stoppedBy + " " : "") +
+            "Stopped. The graphs and summary below, and the raw data, go into the report. Starting again replaces them.";
+        stat("mode").textContent = "stopped";
+        stat("elapsed").textContent = (Math.round(summary.durationMs / 100) / 10).toFixed(1) + " s";
+        stat("lag").textContent = summary.eventLoopLag.max + " ms";
+        stat("long").textContent = String(summary.longTasks.count);
+        const busy = summary.mainThreadBusyPerSecond ?? [];
+        busyNow.textContent = busy.length ? busy.at(-1) + "%" : "–";
+        drawBusyGraph(cpuCanvas, busy);
+        const shown = flame.show(result.raw?.traces ?? []);
+        flameReason.hidden = shown;
+        flameReason.textContent = shown ? "" : "No flame graph: " + (reason ? reason + "." : "no JS ran in any frame while recording.") + " The timing summary below still applies.";
+        profileView.textContent = profileText(result).join("\n");
+        profileView.hidden = false;
+    };
+    // An automatic stop while the menu is open shows up right away.
+    const onStop = result => { if (overlay.isConnected) showFinished(result); };
+    stopListeners.add(onStop);
     profileToggle.addEventListener("click", async () => {
         if (profileToggle.dataset.running) {
             profileToggle.disabled = true;
             renderLive();
-            stopLive();
-            profile = await stopProfiler();
-            delete profileToggle.dataset.running;
-            profileToggle.disabled = false;
-            profileToggle.textContent = "Start profiling";
-            const reason = profile.summary.stackSampling?.startsWith("unavailable: ") ? profile.summary.stackSampling.slice(13) : null;
-            profileStatus.textContent = "Stopped. The graphs and summary below, and the raw data, go into the report.";
-            stat("mode").textContent = "stopped";
-            drawBusyGraph(cpuCanvas, profile.summary.mainThreadBusyPerSecond ?? []);
-            const shown = flame.show(profile.raw?.traces ?? []);
-            flameReason.hidden = shown;
-            flameReason.textContent = shown ? "" : "No flame graph: " + (reason ? reason + "." : "no JS ran in any frame while recording.") + " The timing summary below still applies.";
-            profileView.textContent = profileText(profile).join("\n");
-            profileView.hidden = false;
+            showFinished(await stopProfiler());
         } else {
-            const kind = startProfiler();
-            profileToggle.dataset.running = "1";
-            profileToggle.textContent = "Stop profiling";
-            flame.hide();
-            flameReason.hidden = true;
-            const reason = samplingUnavailable(profiling);
-            profileStatus.textContent = kind === "js-self-profiling"
-                ? "Recording JS stack samples, frame times and lag. Reproduce the problem, then stop."
-                : `Can't sample JS stacks: ${reason}. Recording long tasks, frame times and lag instead.`;
-            profileView.textContent = "";
-            profileView.hidden = true;
-            renderLive();
-            liveTimer = setInterval(renderLive, 1000);
+            startProfiler();
+            showRecording();
         }
     });
 
@@ -1481,14 +1697,23 @@ export async function showDebug() {
     });
     overlay.addEventListener("close", () => {
         clearInterval(refresh);
+        stopLive();
+        stopListeners.delete(onStop);
         overlay.remove();
+        // Closing never stops a recording: it carries on, and a small marker says so.
+        updateMarker();
     }, { once: true });
 
     // Capture the frame tree before adding our own dialog.
     const info = collectDebug();
     (doc.body ?? doc.documentElement).append(overlay);
     overlay.showModal();
+    updateMarker();
     close.focus({ preventScroll: true });
+    // Back where it was left: the same tab, and a recording still running or its finished result.
+    if (isProfiling()) showRecording();
+    else showFinished(lastProfile());
+    if (ui.tab !== "info") overlay.querySelector(`[role=tab][data-tab="${ui.tab}"]`)?.click();
     try {
         infoArea.value = await info;
         infoStatus.textContent = "Paths only: no query strings, cookies, storage values or sign-in data.";
@@ -1497,9 +1722,8 @@ export async function showDebug() {
     }
 
     const report = async () => {
-        if (profileToggle.dataset.running) profileToggle.click();
-        const data = await buildReport(note.value, profile);
-        return data;
+        if (isProfiling()) showFinished(await stopProfiler());
+        return buildReport(note.value, lastProfile());
     };
     $("[data-download]").addEventListener("click", async event => {
         const button = event.currentTarget;
