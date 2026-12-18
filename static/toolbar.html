@@ -6,8 +6,10 @@
   <title>WebGFA</title>
   <link rel="icon" href="/favicon.ico">
   <style>
-    /* Keep the page usable even if the toolbar stylesheet fails to load. */
-    body { display: flex; flex-direction: column; margin: 0; height: 100vh; height: 100dvh; }
+    /* Keep the page usable even if the toolbar stylesheet fails to load. The background is here, not only in
+       about-blank.css, so the first paint is the site's color instead of white (site.js applies custom colors). */
+    html { color-scheme: dark; background: var(--bg, #000000); }
+    body { display: flex; flex-direction: column; margin: 0; height: 100vh; height: 100dvh; background: var(--bg, #000000); }
     #webgfa-page { flex: 1; min-height: 0; width: 100%; border: 0; }
     :where(.toolbar) { display: none; }
     /* The fallback must also work when about-blank.css itself is unavailable. */

@@ -32,12 +32,18 @@ function openAboutBlank() {
     favicon.href = localStorage.getItem("icoAB") ?? (launcher ? "data:," : new URL("/favicon.ico", location.href).href);
 
     doc.head.append(viewport, favicon);
+    // The blank tab paints before the toolbar does. Give it the site's background (custom colors included), so the
+    // tab never shows white while the toolbar starts. A dark color scheme also lets the frame stay see-through.
+    const themed = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+    const background = themed && CSS.supports("color", themed) ? themed : "#000000";
+    doc.documentElement.style.cssText = `background:${background};color-scheme:dark`;
+    doc.body.style.cssText = `margin:0;background:${background}`;
     // Start loading before the opener leaves, even when the new tab is in the background.
     const frame = doc.createElement("iframe");
     frame.id = "site-frame";
     frame.title = "Game library and navigation";
     frame.allowFullscreen = true;
-    frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+    frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;background:transparent";
     frame.src = toolbar.href;
     doc.body.append(frame);
     location.replace("https://hwps.schoology.com");

@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.162",
+    "date": "2026-12-18",
+    "note": "The about:blank cloak no longer flashes white when it opens: the new tab and the toolbar start out in the site's background color."
+  },
+  {
     "version": "2.0.161",
     "date": "2026-12-18",
     "note": "Drift Boss has a leaderboard: best distance, plus cars owned. Scores from saves you already synced show up on it."
