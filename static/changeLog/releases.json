@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.152",
+    "date": "2026-12-18",
+    "note": "The debug menu has a Network tab: every file the page loaded, and whether it came from another player, this device, the browser cache, WebGFA, the game CDN, the proxy or the school launcher, with totals and P2P status."
+  },
+  {
     "version": "2.0.151",
     "date": "2026-12-18",
     "note": "The debug menu's CPU profiler now samples JS stacks through the school launcher too, shows a live \"main thread busy\" graph and numbers while recording, and draws a flame graph of what took the time when you stop."

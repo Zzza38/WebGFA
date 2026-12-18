@@ -59,7 +59,9 @@
         return proxy(event.request, new URL(KRILLION + url.pathname + url.search, location.origin));
       }
       if (canCache) return offline.respond(event);
-      return sameOrigin ? proxy(event.request) : fetch(event.request);
+      const response = await (sameOrigin ? proxy(event.request) : fetch(event.request));
+      if (sameOrigin) self.webgfaDeliveries?.record(event.request.url, "network", response);
+      return response;
     })());
   });
 
@@ -106,6 +108,8 @@
 
   function passThrough(request, response, publicBundle = false) {
     const out = new Headers(response.headers);
+    // Where this worker got it, for the debug menu's Network tab (the built response has no URL of its own).
+    try { out.set("X-WebGFA-Delivery", BUNDLE_HOSTS.has(new URL(response.url).hostname) ? "cdn" : "server"); } catch { /* no URL */ }
     // fetch() already decoded the body, so the encoded length would be wrong.
     if (out.has("content-encoding")) out.delete("content-length");
     out.delete("content-encoding");

@@ -11,6 +11,9 @@
     // Messages keep their text (redacted, capped), which is what makes a report useful.
     const events = [];
     const MAX_EVENTS = 300;
+    // The debug menu's Network tab lists this page's requests from Resource Timing, which keeps only 250 by default.
+    // A long game session loads more; 1500 still keeps memory small.
+    try { performance.setResourceTimingBufferSize?.(1500); } catch { /* not supported */ }
     const errorTypes = new Set(["Error", "TypeError", "SyntaxError", "ReferenceError", "RangeError", "URIError",
         "AbortError", "NotAllowedError", "SecurityError", "NetworkError", "QuotaExceededError", "InvalidStateError"]);
     const errorType = error => {

@@ -711,6 +711,152 @@ function profileText(profile) {
     return lines;
 }
 
+// ---------- Network ----------
+// Every request the page and its readable frames made, and how it was delivered. Resource Timing gives sizes,
+// times, protocol, status and browser-cache hits; the service worker's log (static/assets/sw/offline.js, also run
+// by the school launcher's worker) tells peer, this device's offline copy and the network apart.
+
+export const DELIVERY = {
+    peer: "From another player's browser",
+    device: "Saved on this device",
+    "browser-cache": "Browser cache",
+    server: "WebGFA's server",
+    cdn: "Game file CDN",
+    proxy: "Through the proxy",
+    launcher: "Through the school launcher",
+    other: "Another site",
+    failed: "Failed or blocked",
+};
+const NET_BUNDLE_HOSTS = new Set(["cdn.ziona.dev", "fastly.jsdelivr.net", "gcore.jsdelivr.net", "cdn.jsdelivr.net", "rawcdn.githack.com"]);
+
+/** Paths only: the menu's usual scrubbing, but public game files on the CDN keep their host and path. */
+export function networkFile(href) {
+    try {
+        const url = new URL(href, origin);
+        if (/^\/(?:scramjet\/go|wisp)(?:\/|$)/.test(url.pathname)) return url.pathname.startsWith("/scramjet/go/") ? proxiedPlace(url) : "proxy connection";
+        if (url.origin !== origin && NET_BUNDLE_HOSTS.has(url.hostname)) {
+            const path = url.pathname.split("/").map(segment => {
+                try { return /^[\w.~ -]{0,120}$/.test(decodeURIComponent(segment)) ? decodeURIComponent(segment) : "[hidden]"; } catch { return "[hidden]"; }
+            }).join("/");
+            return scrub(url.hostname + path, 300);
+        }
+        return shortUrl(url.href).replace(/ \[query hidden\]$/, "");
+    } catch {
+        return "[URL unavailable]";
+    }
+}
+
+/**
+ * How one request was delivered. `entry` is a Resource Timing entry reduced to plain numbers, `log` the service
+ * worker's deliveries, `pageOrigin` the origin the page runs on (the launcher's bucket or the site).
+ */
+export function classifyDelivery(entry, log, pageOrigin) {
+    let url;
+    try { url = new URL(entry.href); } catch { return { type: "other" }; }
+    const launcherPage = /\.s3\./.test(new URL(pageOrigin).hostname);
+    if (/^\/(?:scramjet\/go|wisp)(?:\/|$)/.test(url.pathname)) return { type: "proxy", launcher: launcherPage };
+    let match = null;
+    for (const item of log ?? []) {
+        if (item.href !== entry.href || item.at < entry.startAbs - 250 || item.at > entry.endAbs + 3000) continue;
+        if (!match || Math.abs(item.at - entry.endAbs) < Math.abs(match.at - entry.endAbs)) match = item;
+    }
+    if (match) {
+        if (match.source === "failed") return { type: "failed", status: match.status, detail: match.detail, launcher: match.launcher };
+        if (match.source === "peer" || match.source === "device") return { type: match.source, launcher: match.launcher, detail: match.detail };
+        if (match.launcher) return { type: "launcher", via: match.source === "cdn" ? "cdn" : "server" };
+        return { type: match.source === "cdn" ? "cdn" : "server" };
+    }
+    if (entry.status >= 400) return { type: "failed", status: entry.status };
+    const sameOrigin = url.origin === pageOrigin;
+    if (entry.deliveryType === "cache" || (entry.transfer === 0 && entry.decoded > 0 && (sameOrigin || entry.encoded > 0))) return { type: "browser-cache" };
+    if (sameOrigin) return launcherPage ? { type: "launcher" } : { type: "server" };
+    if (NET_BUNDLE_HOSTS.has(url.hostname)) return { type: "cdn" };
+    if (url.origin === origin) return { type: "server" };
+    return { type: "other" };
+}
+
+function deliveryText(row) {
+    let text = DELIVERY[row.type] ?? row.type;
+    if (row.type === "launcher" && row.via) text += row.via === "cdn" ? ", from the game file CDN" : ", from WebGFA's server";
+    else if (row.launcher && (row.type === "peer" || row.type === "device")) text += " (school launcher)";
+    if (row.type === "failed" && row.status) text += ` (HTTP ${row.status})`;
+    return text;
+}
+
+async function deliveryLog() {
+    const worker = navigator.serviceWorker?.controller;
+    const answer = await askWorker(worker, "webgfa-network-log");
+    return Array.isArray(answer?.deliveries) ? answer.deliveries : [];
+}
+
+export async function collectNetwork() {
+    const log = await deliveryLog().catch(() => []);
+    const rows = [];
+    for (const win of readableWindows()) {
+        let entries;
+        try {
+            entries = [...win.performance.getEntriesByType("navigation"), ...win.performance.getEntriesByType("resource")];
+        } catch { continue; }
+        const frame = frameLabel(win);
+        const pageOrigin = win.location.origin === "null" ? origin : win.location.origin;
+        const base = win.performance.timeOrigin;
+        for (const timing of entries) {
+            if (!/^https?:/.test(timing.name)) continue;
+            const entry = {
+                href: timing.name, startAbs: base + timing.startTime, endAbs: base + (timing.responseEnd || timing.startTime + timing.duration),
+                transfer: timing.transferSize ?? 0, encoded: timing.encodedBodySize ?? 0, decoded: timing.decodedBodySize ?? 0,
+                status: timing.responseStatus || 0, deliveryType: timing.deliveryType ?? "",
+            };
+            const delivery = classifyDelivery(entry, log, pageOrigin);
+            rows.push({
+                time: Math.round(entry.startAbs), frame, file: networkFile(timing.name), kind: timing.initiatorType || timing.entryType,
+                ...delivery,
+                size: entry.decoded || entry.encoded || entry.transfer || null, transfer: entry.transfer || 0,
+                ms: Math.round(timing.duration), status: entry.status || delivery.status || null, protocol: timing.nextHopProtocol || "",
+            });
+        }
+    }
+    return rows.sort((a, b) => b.time - a.time);
+}
+
+export function networkTotals(rows) {
+    const totals = {};
+    let bytes = 0;
+    for (const row of rows) {
+        const entry = totals[row.type] ??= { count: 0, bytes: 0 };
+        entry.count++;
+        entry.bytes += row.size ?? 0;
+        bytes += row.size ?? 0;
+    }
+    return {
+        requests: rows.length, bytes,
+        byType: Object.fromEntries(Object.entries(totals).sort((a, b) => b[1].bytes - a[1].bytes || b[1].count - a[1].count)
+            .map(([type, entry]) => [type, { ...entry, share: bytes ? Math.round(entry.bytes / bytes * 1000) / 10 : 0 }])),
+    };
+}
+
+const bytesText = value => value == null ? "?" : value < 1024 ? value + " B" : value < 1024 * 1024 ? (value / 1024).toFixed(1) + " KB" : (value / 1024 / 1024).toFixed(1) + " MB";
+
+function networkLine(row) {
+    return `${time(row.time)} [${row.frame}] ${deliveryText(row)}: ${row.file} ${bytesText(row.size)}, ${row.ms} ms${row.status ? ", HTTP " + row.status : ""}${row.protocol ? ", " + row.protocol : ""}`;
+}
+
+function networkText(network) {
+    if (!network) return ["Network: not collected."];
+    const lines = [`Network (${network.totals.requests} requests, ${bytesText(network.totals.bytes)}; the newest ${network.rows.length} listed)`];
+    for (const [type, entry] of Object.entries(network.totals.byType)) lines.push(`  ${DELIVERY[type] ?? type}: ${entry.count} requests, ${bytesText(entry.bytes)} (${entry.share}%)`);
+    return [...lines, ...network.rows.map(networkLine)];
+}
+
+function p2pText() {
+    const peers = readableWindows().flatMap(win => { try { return win.WebGFA?.p2pDebugStatus?.() ?? []; } catch { return []; } });
+    const p2p = peers.find(peer => peer.connected) ?? peers.find(peer => peer.errors?.length) ?? peers[0];
+    if (!p2p) return "P2P: no P2P client on these pages.";
+    const errors = (p2p.errors ?? []).slice(-3).map(error => `${time(error.time)} ${scrub(error.message, 200)}`);
+    return `P2P: ${p2p.connected ? "connected" : "not connected"}, ${p2p.peers} peers, sent ${bytesText(p2p.sentBytes)}, received ${bytesText(p2p.receivedBytes)}` +
+        (errors.length ? `. Recent errors: ${errors.join("; ")}` : ".");
+}
+
 // ---------- Report ----------
 
 const REPORT_LIMIT = 1_800_000; // under the server's 2 MB body limit, with room for its own redaction
@@ -727,7 +873,8 @@ function reportText(report) {
         `Logs (${data.logs.length}${data.logsTrimmed ? `, ${data.logsTrimmed} older entries left out to fit` : ""})`,
         ...data.logs.map(logText), "",
         ...profileText(data.profile), "",
-        "JSON", JSON.stringify({ schema: "webgfa-debug/2", createdAt: data.createdAt, note: data.note, logs: data.logs, profile: data.profile }),
+        ...networkText(data.network), "",
+        "JSON", JSON.stringify({ schema: "webgfa-debug/2", createdAt: data.createdAt, note: data.note, logs: data.logs, profile: data.profile, network: data.network }),
     ].join("\n");
     let data = { ...report, logsTrimmed: 0 };
     let text = build(data);
@@ -752,6 +899,7 @@ async function buildReport(note, profile) {
         note: scrub(note ?? "", 500),
         logs: collectLogs(),
         profile,
+        network: await collectNetwork().then(rows => ({ totals: networkTotals(rows), rows: rows.slice(0, 300) })).catch(() => null),
     };
 }
 
@@ -837,7 +985,31 @@ const dialogStyle = `
         border-radius: var(--radius, 6px); background: var(--bg, #000); color: inherit; font: inherit; font-size: 14px;
     }
     #webgfa-debug-overlay .debug-note { display: flex; flex: 1 1 22rem; gap: 8px; align-items: center; }
-    #webgfa-debug-overlay [data-panel=profile] { overflow: auto; }
+    #webgfa-debug-overlay [data-panel=profile], #webgfa-debug-overlay [data-panel=network] { overflow: auto; }
+    #webgfa-debug-overlay .debug-net-totals { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 6px 14px; font-size: 13px; }
+    #webgfa-debug-overlay .debug-net-totals strong { grid-column: 1 / -1; }
+    #webgfa-debug-overlay .debug-net-total { display: flex; flex-direction: column; gap: 3px; }
+    #webgfa-debug-overlay .debug-net-total i { display: block; height: 4px; border-radius: 2px; background: var(--net-color, var(--accent, #4aa3ff)); }
+    #webgfa-debug-overlay [data-type=peer] { --net-color: #b48cff; }
+    #webgfa-debug-overlay [data-type=device] { --net-color: #5ad08a; }
+    #webgfa-debug-overlay [data-type=browser-cache] { --net-color: #8fd3c8; }
+    #webgfa-debug-overlay [data-type=cdn] { --net-color: #ffb454; }
+    #webgfa-debug-overlay [data-type=proxy], #webgfa-debug-overlay [data-type=launcher] { --net-color: #6fb6ff; }
+    #webgfa-debug-overlay [data-type=other] { --net-color: #9aa3ad; }
+    #webgfa-debug-overlay [data-type=failed] { --net-color: #ff7a7a; }
+    #webgfa-debug-overlay .debug-select, #webgfa-debug-overlay .debug-search {
+        min-height: 32px; padding: 4px 8px; border: 1px solid var(--line-2, #343b46); border-radius: var(--radius, 6px);
+        background: var(--bg, #000); color: inherit; font: inherit; font-size: 13px; max-width: 100%;
+    }
+    #webgfa-debug-overlay .debug-search { flex: 1 1 12rem; }
+    #webgfa-debug-overlay .debug-net-list { flex: none; min-height: 12rem; max-height: 30rem; white-space: normal; }
+    #webgfa-debug-overlay .debug-net-row { display: grid; grid-template-columns: minmax(9rem, 15rem) minmax(0, 1fr) auto; gap: 10px; padding: 2px 0; border-bottom: 1px solid rgb(255 255 255 / .05); }
+    #webgfa-debug-overlay .debug-net-type { color: var(--net-color, inherit); }
+    #webgfa-debug-overlay .debug-net-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #webgfa-debug-overlay .debug-net-meta { color: var(--ink-2, #aeb6c2); white-space: nowrap; }
+    @media (max-width: 640px) {
+        #webgfa-debug-overlay .debug-net-row { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 4px 0; }
+    }
     #webgfa-debug-overlay [data-panel=profile] .debug-pre { flex: none; min-height: 7rem; max-height: 16rem; }
     #webgfa-debug-overlay [data-panel=profile] .debug-pre[hidden] { display: none; }
     #webgfa-debug-overlay .debug-wrap { flex: 1 1 16rem; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
@@ -1097,6 +1269,7 @@ export async function showDebug() {
             <div role="tablist" aria-label="Debug sections">
                 <button type="button" class="wg-btn" role="tab" aria-selected="true" data-tab="info">Debug info</button>
                 <button type="button" class="wg-btn" role="tab" aria-selected="false" data-tab="logs">Logs</button>
+                <button type="button" class="wg-btn" role="tab" aria-selected="false" data-tab="network">Network</button>
                 <button type="button" class="wg-btn" role="tab" aria-selected="false" data-tab="profile">CPU profiler</button>
             </div>
             <button type="button" class="wg-btn" data-debug-close>Close</button>
@@ -1108,6 +1281,16 @@ export async function showDebug() {
         <section role="tabpanel" data-panel="logs" hidden>
             <p class="debug-muted">Errors, warnings, failed requests and failed loads from every WebGFA frame on this tab, since it opened. Messages are redacted.</p>
             <div class="debug-pre" data-logs aria-live="off"></div>
+        </section>
+        <section role="tabpanel" data-panel="network" hidden>
+            <p class="debug-muted debug-wrap">Every file this tab loaded, newest first, and how it reached you. Paths only.</p>
+            <div class="debug-card debug-net-totals" data-net-totals></div>
+            <p class="debug-muted debug-wrap" data-net-p2p></p>
+            <div class="debug-actions">
+                <select class="debug-select" data-net-filter aria-label="Show deliveries of one kind"><option value="">All deliveries</option></select>
+                <input type="search" class="debug-search" data-net-search placeholder="Search files" aria-label="Search files">
+            </div>
+            <div class="debug-pre debug-net-list" data-net-list aria-live="off"></div>
         </section>
         <section role="tabpanel" data-panel="profile" hidden>
             <div class="debug-actions"><button type="button" class="wg-btn wg-btn--primary" data-profile-toggle>Start profiling</button>
@@ -1175,6 +1358,49 @@ export async function showDebug() {
         }));
         if (atBottom) logsView.scrollTop = logsView.scrollHeight;
     };
+    const netTotals = $("[data-net-totals]");
+    const netP2p = $("[data-net-p2p]");
+    const netFilter = $("[data-net-filter]");
+    const netSearch = $("[data-net-search]");
+    const netList = $("[data-net-list]");
+    for (const [type, label] of Object.entries(DELIVERY)) netFilter.append(Object.assign(doc.createElement("option"), { value: type, textContent: label }));
+    let netRows = [];
+    const drawNetworkList = () => {
+        const wanted = netFilter.value;
+        const query = netSearch.value.trim().toLowerCase();
+        const shown = netRows.filter(row => (!wanted || row.type === wanted) && (!query || row.file.toLowerCase().includes(query))).slice(0, 1000);
+        const scrolled = netList.scrollTop;
+        netList.replaceChildren(...shown.map(row => {
+            const line = doc.createElement("div");
+            line.className = "debug-net-row";
+            line.dataset.type = row.type;
+            const cell = (text, className) => Object.assign(doc.createElement("span"), { textContent: text, className });
+            line.append(cell(deliveryText(row), "debug-net-type"), cell(row.file, "debug-net-file"),
+                cell(`${bytesText(row.size)} · ${row.ms} ms${row.status ? " · " + row.status : ""}${row.protocol ? " · " + row.protocol : ""}`, "debug-net-meta"));
+            line.title = `${time(row.time)} in ${row.frame}`;
+            return line;
+        }));
+        if (!shown.length) netList.textContent = netRows.length ? "Nothing matches." : "No requests recorded yet.";
+        netList.scrollTop = scrolled;
+    };
+    const renderNetwork = async () => {
+        netRows = await collectNetwork().catch(() => []);
+        const totals = networkTotals(netRows);
+        netTotals.replaceChildren(Object.assign(doc.createElement("strong"), { textContent: `${totals.requests} requests, ${bytesText(totals.bytes)}` }),
+            ...Object.entries(totals.byType).map(([type, entry]) => {
+                const item = doc.createElement("div");
+                item.className = "debug-net-total";
+                item.dataset.type = type;
+                const bar = doc.createElement("i");
+                bar.style.width = Math.max(1, entry.share) + "%";
+                item.append(Object.assign(doc.createElement("span"), { textContent: `${DELIVERY[type] ?? type}: ${entry.count} · ${bytesText(entry.bytes)} · ${entry.share}%` }), bar);
+                return item;
+            }));
+        netP2p.textContent = p2pText();
+        drawNetworkList();
+    };
+    netFilter.addEventListener("change", drawNetworkList);
+    netSearch.addEventListener("input", drawNetworkList);
     for (const tab of overlay.querySelectorAll("[role=tab]")) {
         tab.addEventListener("click", () => {
             for (const other of overlay.querySelectorAll("[role=tab]")) other.setAttribute("aria-selected", String(other === tab));
@@ -1183,6 +1409,10 @@ export async function showDebug() {
             if (tab.dataset.tab === "logs") {
                 renderLogs();
                 refresh = setInterval(renderLogs, 1000);
+            }
+            if (tab.dataset.tab === "network") {
+                renderNetwork();
+                refresh = setInterval(renderNetwork, 1500);
             }
         });
     }

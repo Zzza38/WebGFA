@@ -36,6 +36,29 @@
   let quota;
   let shellUpdated = 0;
   let upstream = origin;
+  let viaLauncher = false;
+
+  // Where each response this worker handed out came from, for the debug menu's Network tab. Memory only, capped,
+  // and only same-origin pages can read it; the menu strips query strings before showing or reporting anything.
+  //   peer    another player's browser (P2P)       device  this device's offline copy
+  //   server  WebGFA's server                       cdn     the game file CDN or a mirror
+  //   failed  no answer, or an error status
+  const deliveries = [];
+  function record(href, source, response, detail) {
+    try {
+      let from = source;
+      if (source === "network" && response) {
+        // The launcher's worker marks what it fetched, because the responses it builds lose their URL.
+        const marked = response.headers?.get?.("x-webgfa-delivery");
+        const host = response.url ? new URL(response.url).hostname : "";
+        from = response.type === "error" || response.status >= 400 || response.status === 0 && response.type !== "opaque" ? "failed"
+          : marked === "cdn" || marked === "server" ? marked : bundleHosts.has(host) ? "cdn" : "server";
+      }
+      deliveries.push({ href, source: from, at: Date.now(), status: response?.status ?? null, launcher: viaLauncher, detail: detail ?? null });
+      if (deliveries.length > 800) deliveries.splice(0, deliveries.length - 800);
+    } catch { /* never break a response over the log */ }
+  }
+  self.webgfaDeliveries = { record, list: () => deliveries.slice() };
 
   const toUrl = value => new URL(value, origin);
   const isBundle = name => /^\/games\/bundle-files\//.test(name);
@@ -439,6 +462,7 @@
     // New cartridges arrive while the site is open. Keep the last index for offline launches.
     if (url.pathname === "/games/99v-games/emu/cdn.json") force = true;
     if (cached && !force) {
+      record(urlKey, "device", cached);
       defer(addOwner(urlKey, group));
       if ((!stamped && isShell && Date.now() - entry.stored > 60_000) ||
           (!isShell && !stamped && Date.now() - entry.stored > REFRESH && request.cache === "reload")) {
@@ -459,20 +483,21 @@
       }
       return await response;
     } catch (error) {
-      if (cached) return cached;
+      if (cached) return record(urlKey, "device", cached, "network failed"), cached;
       if (state && (!url.search || (stamped && url.searchParams.size === 1))) {
         url.search = "";
         const fallback = await state.cache.match(url.href);
-        if (fallback) return fallback;
+        if (fallback) return record(urlKey, "device", fallback, "older saved copy"), fallback;
         if (isShell) {
           const newest = [...state.entries].filter(([key]) => key.startsWith(url.href + "?v=") &&
             new URL(key).searchParams.size === 1).sort((a, b) => b[1].stored - a[1].stored)[0];
           if (newest) {
             const previous = await state.cache.match(newest[0]);
-            if (previous) return previous;
+            if (previous) return record(urlKey, "device", previous, "older saved copy"), previous;
           }
         }
       }
+      record(urlKey, "failed", null);
       throw error;
     }
   }
@@ -486,10 +511,12 @@
     const hash = client ? await pendingHash : undefined;
     const peer = await fromPeer(request.url, hash, client);
     if (peer) {
+      record(request.url, "peer", peer);
       defer(save(request.url, peer.clone(), hash.size, group, hash.sha256));
       return peer;
     }
     const response = await network(request, true);
+    record(request.url, "network", response);
     if (response.type === "error") throw new Error("The asset network request failed");
     if (publicBytes(response, url)) {
       const copy = response.clone();
@@ -756,6 +783,7 @@
       let failure, timeoutPage;
       try {
         const response = shellPage ? await startupPage(request, network, trace) : await network(request);
+        record(request.url, "network", response);
         if (trace) trace.ms = Date.now() - trace.start;
         const { status } = response;
         const unavailable = (status >= 502 && status <= 504) || (status >= 520 && status <= 529);
@@ -778,6 +806,7 @@
       const key = pageUrl(url);
       const cached = canSavePage && await savedPage(key);
       if (cached) {
+        record(request.url, "device", cached, "saved page");
         defer(visit(sourceGame));
         if (key.pathname.endsWith("/") && !url.pathname.endsWith("/") && !/\.html?$/i.test(name)) {
           return Response.redirect(key.href, 302);
@@ -786,10 +815,15 @@
       }
       // The launcher already provides the browser's fetch error and a retry button.
       if (failure?.headers.has("x-webgfa-upstream-unreachable")) return failure;
+      record(request.url, "failed", failure ?? null, "offline page shown");
       return withTrace(offlinePage(failure?.status, timeoutPage, trace), trace, "no saved copy, retry page");
     }
     const owner = shellAsset(name) ? "" : (await gameForClient(event.clientId)) || group;
-    if (!owner && !shellAsset(name)) return network(request);
+    if (!owner && !shellAsset(name)) {
+      const response = await network(request);
+      record(request.url, "network", response);
+      return response;
+    }
     return asset(request, network, owner, event.clientId, defer);
   }
 
@@ -831,6 +865,10 @@
       if (!client?.url || !client.id) return;
       const url = new URL(client.url);
       if (url.origin !== origin && url.href !== "about:blank") return;
+      if (event.data?.type === "webgfa-network-log" && event.ports[0]) {
+        event.ports[0].postMessage({ deliveries: deliveries.slice(), launcher: viaLauncher });
+        return;
+      }
       if (event.data?.type === "webgfa-offline-debug" && event.ports[0]) {
         if (/^\/(?:scramjet\/go\/|games\/krillion\/play(?:\/|$))/.test(url.pathname)) return;
         const port = event.ports[0];
@@ -875,6 +913,7 @@
     },
     launcher(site, network) {
       upstream = site;
+      viaLauncher = true;
       begin(network);
       return { eligible, respond: event => respond(event, network) };
     },
