@@ -27,7 +27,7 @@ import { getArtworkBundle } from "./artwork.js";
 import { allowedTools, inheritGuestTaste } from "./recommendation-api.js";
 import { importLegacyBackup, legacyAccountBackup } from "./saves.js";
 import { mergeGuestProgress } from "./leaderboards/index.js";
-import { accountForOldName, chooseNewUsername, renameAccount, renameRequired, renameRequiredAccounts, setRenameRequired } from "./account-rename.js";
+import { accountForOldName, chooseNewUsername, oldNameLoggedIn, renameAccount, renameRequired, renameRequiredAccounts, setRenameRequired } from "./account-rename.js";
 import { NAME_NOT_ALLOWED, blockedWord, filterLists, setFilterLists, usernameAllowed } from "./username-filter.js";
 
 /** Existing accounts the username filter catches, with the word each one matched. Admin only. */
@@ -189,8 +189,10 @@ export async function handleLogin(request: FastifyRequest, reply: FastifyReply) 
   const { username: typed, password } = request.body as LoginRequest;
 
   // Usernames ignore capitalization at login ("sammy" logs into "Sammy"). Everything after uses the stored spelling.
-  // An account that has to pick a new name also logs in with its old names, which lead only to the rename screen.
-  const dbUser = typeof typed === "string" && typed.length <= 50 ? users.findByName(typed) ?? accountForOldName(typed) : undefined;
+  // An account that has to pick a new name also logs in with its old name, once, and that leads only to the rename screen.
+  const named = typeof typed === "string" && typed.length <= 50 ? users.findByName(typed) : undefined;
+  const viaOldName = !named && typeof typed === "string" ? accountForOldName(typed) : undefined;
+  const dbUser = named ?? viaOldName;
   if (!dbUser) return reply.code(403).send("User doesn't exist");
   const username = dbUser.username;
   if (dbUser.creation_id?.startsWith("signup:")) return reply.code(403).send("Finish verifying your email first.");
@@ -199,6 +201,7 @@ export async function handleLogin(request: FastifyRequest, reply: FastifyReply) 
     const uid =
       username === "guest" ? "GUEST-ACCOUNT-" + generateUID() : generateUID();
     users.setSessionId(username, uid);
+    if (viaOldName) oldNameLoggedIn(typed);
     // Whatever this browser earned as a guest (leaderboard stats, plays, playtime) moves to the account.
     const previous = String(request.cookies.uid ?? "");
     if (username !== "guest" && previous.startsWith("GUEST-ACCOUNT-")) mergeGuestProgress(previous, username);

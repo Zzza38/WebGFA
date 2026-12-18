@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.160",
+    "date": "2026-12-18",
+    "note": "An account that has to choose a new username can log in with its old one only once. The rename screen shows the name that works from then on."
+  },
+  {
     "version": "2.0.159",
     "date": "2026-12-18",
     "notes": [

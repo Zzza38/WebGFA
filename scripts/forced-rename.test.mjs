@@ -45,8 +45,8 @@ test('a required rename blocks the site until a new name is chosen', async t => 
     method, url, cookies: session ? { uid: session } : {},
     ...(json ? { payload: json } : body ? { payload: new URLSearchParams(body).toString(), headers: { 'content-type': 'application/x-www-form-urlencoded' } } : {}),
   });
-  const login = async name => {
-    const response = await send('POST', '/login', { body: { username: name, password: 'pw-synthetic' } });
+  const login = async (name, password = 'pw-synthetic') => {
+    const response = await send('POST', '/login', { body: { username: name, password } });
     return { response, session: response.cookies.find(c => c.name === 'uid')?.value };
   };
 
@@ -57,6 +57,8 @@ test('a required rename blocks the site until a new name is chosen', async t => 
   assert.equal(users1.find(u => u.username === 'Player12345').renameRequired, true);
   assert.equal(users1.some(u => u.username === 'Rudename'), false);
 
+  // A wrong password through the old name doesn't use it up.
+  assert.equal((await login('rudename', 'wrong-password')).response.statusCode, 401);
   // The old name (any capitalization) and the temporary one both log in, straight to the rename screen.
   for (const name of ['rudename', 'Player12345']) {
     const { response, session } = await login(name);
@@ -65,7 +67,9 @@ test('a required rename blocks the site until a new name is chosen', async t => 
     assert.equal(response.headers['x-webgfa-rename'], '/account/rename/');
     assert.ok(session);
   }
-  const { session } = await login('Rudename');
+  // The old name logs in once. After that only the temporary name works, and the old one stays reserved.
+  for (const name of ['Rudename', 'rudename']) assert.equal((await login(name)).response.statusCode, 403, name);
+  const { session } = await login('Player12345');
 
   // Until then the site is closed to it: pages lead to the rename screen, APIs refuse, files still load.
   for (const url of ['/', '/games/slope/', '/tools/messages/']) {

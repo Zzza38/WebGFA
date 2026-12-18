@@ -29,6 +29,10 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_login_aliases_username ON login_aliases(username);
 `);
+// An old name logs in once. After that the row only keeps the name reserved.
+if (!(db.prepare("PRAGMA table_info(login_aliases)").all() as { name: string }[]).some(column => column.name === "used_at")) {
+  db.exec("ALTER TABLE login_aliases ADD COLUMN used_at INTEGER");
+}
 
 /** Columns that hold a plain account name. Missing tables (a fresh test database) are skipped. */
 export const NAME_COLUMNS: [table: string, column: string][] = [
@@ -263,11 +267,20 @@ export function renameRequiredAccounts(): Set<string> {
   return new Set((db.prepare("SELECT username FROM rename_required").all() as { username: string }[]).map(row => row.username));
 }
 
-/** An account an old name still logs into. Only while that account has to pick a new name. */
+/**
+ * An account an old name still logs into: only while that account has to pick a new name, and only until the
+ * old name has logged in once (see oldNameLoggedIn). After that the account's current name is the only login.
+ */
 export function accountForOldName(typed: string): DbUser | undefined {
   if (typeof typed !== "string" || !typed.trim() || typed.length > 50) return undefined;
-  const row = db.prepare("SELECT username FROM login_aliases WHERE alias_hash = ?").get(aliasHash(typed)) as { username: string } | undefined;
+  const row = db.prepare("SELECT username FROM login_aliases WHERE alias_hash = ? AND used_at IS NULL")
+    .get(aliasHash(typed)) as { username: string } | undefined;
   return row && renameRequired(row.username) ? users.get(row.username) : undefined;
+}
+
+/** Call after a successful login through an old name: that name never logs in again. A wrong password doesn't count. */
+export function oldNameLoggedIn(typed: string) {
+  db.prepare("UPDATE login_aliases SET used_at = ? WHERE alias_hash = ? AND used_at IS NULL").run(Date.now(), aliasHash(typed));
 }
 
 /** The account's own choice on the rename screen: rename, then lift the requirement and drop the old logins. */

@@ -2,6 +2,13 @@ const form = document.getElementById('renameForm');
 const alertText = document.getElementById('alertText');
 const rule = /^[A-Za-z0-9_-]{3,30}$/;
 
+// The old name logs in only once, so show the name that works from now on.
+fetch('/api/get-user', { cache: 'no-store', credentials: 'same-origin' }).then(response => response.json()).then(body => {
+    if (typeof body.user !== 'string' || !body.user || body.user === 'guest') return;
+    document.getElementById('currentNameValue').textContent = body.user;
+    document.getElementById('currentName').hidden = false;
+}).catch(() => { /* the form still works without it */ });
+
 form.addEventListener('submit', async event => {
     event.preventDefault();
     const button = form.querySelector('button[type="submit"]');
