@@ -541,12 +541,22 @@ let profiling = null;
 export function startProfiler() {
     if (profiling) return profiling.kind;
     const started = performance.now();
-    const session = { kind: "sampler", startedAt: Date.now(), profilers: [], cleanups: [], longTasks: [], frames: [], lags: [] };
+    const session = { kind: "sampler", startedAt: Date.now(), started, profilers: [], cleanups: [], longTasks: [], frames: [], lags: [], seconds: [], unavailable: [] };
+    // Per second of recording: how long the main thread was blocked, and how many frames were drawn.
+    const second = at => (session.seconds[Math.floor(at / 1000)] ??= { blocked: 0, long: 0, frames: 0 });
+    // Every readable frame gets its own profiler; one that can't (the about:blank cloak itself, a page served
+    // without Document-Policy: js-profiling) doesn't stop the others.
     for (const win of readableWindows()) {
-        if (typeof win.Profiler !== "function") continue;
+        const frame = frameLabel(win);
+        if (typeof win.Profiler !== "function") {
+            session.unavailable.push({ frame, reason: "unsupported" });
+            continue;
+        }
         try {
-            session.profilers.push({ win, frame: frameLabel(win), profiler: new win.Profiler({ sampleInterval: 10, maxBufferSize: 60_000 }) });
-        } catch { /* this document didn't opt in to js-profiling */ }
+            session.profilers.push({ win, frame, profiler: new win.Profiler({ sampleInterval: 10, maxBufferSize: 60_000 }) });
+        } catch (error) {
+            session.unavailable.push({ frame, reason: error?.name === "NotAllowedError" ? "not allowed" : "failed", error: String(error?.name ?? "Error") });
+        }
     }
     if (session.profilers.length) session.kind = "js-self-profiling";
     // The sampler runs either way: lag and frame times show stalls the stack samples can't. Same-origin frames
@@ -556,7 +566,9 @@ export function startProfiler() {
             for (const entry of list.getEntries()) {
                 const container = entry.attribution?.[0];
                 const where = container?.containerSrc ? shortUrl(container.containerSrc) : container?.containerType === "window" ? "this page" : container?.containerName || "this tab";
-                session.longTasks.push({ frame: where, at: Math.round(entry.startTime - started), ms: Math.round(entry.duration) });
+                const at = Math.round(entry.startTime - started);
+                session.longTasks.push({ frame: where, at, ms: Math.round(entry.duration) });
+                second(Math.max(0, at)).long += entry.duration;
             }
         });
         observer.observe({ type: "longtask" });
@@ -566,6 +578,7 @@ export function startProfiler() {
     let raf;
     const tick = now => {
         session.frames.push(Math.round((now - last) * 10) / 10);
+        second(now - started).frames++;
         last = now;
         if (session.frames.length < 50_000) raf = requestAnimationFrame(tick);
     };
@@ -574,12 +587,46 @@ export function startProfiler() {
     let expected = performance.now() + 50;
     const lag = setInterval(() => {
         const now = performance.now();
-        session.lags.push({ at: Math.round(now - started), ms: Math.max(0, Math.round(now - expected)) });
+        const ms = Math.max(0, Math.round(now - expected));
+        session.lags.push({ at: Math.round(now - started), ms });
+        // The timer was due at `expected`; anything after that, the main thread was busy with something else.
+        second(now - started).blocked += ms;
         expected = now + 50;
     }, 50);
     session.cleanups.push(() => clearInterval(lag));
     profiling = session;
     return session.kind;
+}
+
+// Share of one second the main thread was blocked, 0 to 100. Timer delay catches everything that held up the
+// thread; long tasks fill in what the timer can't see once the page is throttled. Not system CPU.
+const busyPercent = entry => entry ? Math.min(100, Math.round(Math.max(entry.blocked, entry.long) / 10)) : 0;
+
+/** Why no frame could sample JS stacks, in plain words. Null when at least one could. */
+export function samplingUnavailable(session) {
+    if (!session || session.kind === "js-self-profiling") return null;
+    const reasons = new Set(session.unavailable.map(entry => entry.reason));
+    if (!reasons.size || (reasons.size === 1 && reasons.has("unsupported"))) return "this browser doesn't support JS stack sampling";
+    if (reasons.has("not allowed")) return "the page wasn't served with permission for it (Document-Policy: js-profiling)";
+    return "the browser refused to start it";
+}
+
+/** Live numbers while recording, for the menu. Cheap: it only reads what the sampler already collected. */
+export function profilerLive() {
+    const session = profiling;
+    if (!session) return null;
+    const elapsedMs = performance.now() - session.started;
+    const done = Math.floor(elapsedMs / 1000);
+    const last = session.seconds[done - 1];
+    const busy = Array.from({ length: done }, (_, index) => busyPercent(session.seconds[index]));
+    return {
+        kind: session.kind, elapsedMs, reason: samplingUnavailable(session),
+        fps: last?.frames ?? 0,
+        busyNow: busy.at(-1) ?? 0,
+        busy,
+        worstLag: session.lags.reduce((most, lag) => Math.max(most, lag.ms), 0),
+        longTasks: session.longTasks.length,
+    };
 }
 
 function percentile(values, p) {
@@ -636,6 +683,8 @@ export async function stopProfiler() {
     }
     const summary = {
         kind: session.kind, durationMs,
+        stackSampling: samplingUnavailable(session) ? "unavailable: " + samplingUnavailable(session) : "on",
+        mainThreadBusyPerSecond: Array.from({ length: session.seconds.length }, (_, index) => busyPercent(session.seconds[index])),
         frameTimes: { count: session.frames.length, p50: percentile(session.frames, 0.5), p95: percentile(session.frames, 0.95), max: Math.max(0, ...session.frames) },
         eventLoopLag: { p95: percentile(lagValues, 0.95), max: Math.max(0, ...lagValues), worstPerSecond: Array.from(timeline, value => value ?? 0) },
         longTasks: { count: session.longTasks.length, totalMs: session.longTasks.reduce((sum, task) => sum + task.ms, 0), longest: session.longTasks.sort((a, b) => b.ms - a.ms).slice(0, 10) },
@@ -648,6 +697,8 @@ function profileText(profile) {
     if (!profile) return ["No CPU profile recorded."];
     const { summary } = profile;
     const lines = [`CPU profile (${summary.kind}, ${Math.round(summary.durationMs / 100) / 10} s)`,
+        `JS stack sampling: ${summary.stackSampling ?? (summary.kind === "js-self-profiling" ? "on" : "unavailable")}`,
+        ...(summary.mainThreadBusyPerSecond ? [`main thread busy per second (%): ${summary.mainThreadBusyPerSecond.join(" ")}`] : []),
         `frame times: ${summary.frameTimes.count} frames, p50 ${summary.frameTimes.p50} ms, p95 ${summary.frameTimes.p95} ms, max ${summary.frameTimes.max} ms`,
         `event-loop lag: p95 ${summary.eventLoopLag.p95} ms, max ${summary.eventLoopLag.max} ms; worst per second: ${summary.eventLoopLag.worstPerSecond.join(" ")}`,
         `long tasks: ${summary.longTasks.count}, ${summary.longTasks.totalMs} ms in total`];
@@ -785,7 +836,248 @@ const dialogStyle = `
         border-radius: var(--radius, 6px); background: var(--bg, #000); color: inherit; font: inherit; font-size: 14px;
     }
     #webgfa-debug-overlay .debug-note { display: flex; flex: 1 1 22rem; gap: 8px; align-items: center; }
+    #webgfa-debug-overlay [data-panel=profile] { overflow: auto; }
+    #webgfa-debug-overlay [data-panel=profile] .debug-pre { flex: none; min-height: 7rem; max-height: 16rem; }
+    #webgfa-debug-overlay .debug-wrap { flex: 1 1 16rem; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+    #webgfa-debug-overlay .debug-cpu { display: flex; flex-wrap: wrap; gap: 10px; }
+    #webgfa-debug-overlay .debug-card {
+        border: 1px solid var(--line-2, #343b46); border-radius: var(--radius, 6px); background: var(--bg, #000); padding: 10px 12px;
+    }
+    #webgfa-debug-overlay .debug-cpu-graph { flex: 3 1 18rem; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+    #webgfa-debug-overlay .debug-cpu-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-weight: 650; }
+    #webgfa-debug-overlay .debug-cpu-title b { font: 650 20px/1 var(--font-mono, "Martian Mono", ui-monospace, monospace); color: var(--accent, #4aa3ff); }
+    #webgfa-debug-overlay canvas { display: block; width: 100%; }
+    #webgfa-debug-overlay [data-cpu] { height: 120px; }
+    #webgfa-debug-overlay .debug-stats { flex: 1 1 12rem; margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-content: start; }
+    #webgfa-debug-overlay .debug-stats dt { color: var(--ink-2, #aeb6c2); font-size: 13px; }
+    #webgfa-debug-overlay .debug-stats dd { margin: 0; font: 600 13px/1.5 var(--font-mono, "Martian Mono", ui-monospace, monospace); overflow-wrap: anywhere; }
+    #webgfa-debug-overlay .debug-flame { display: flex; flex-direction: column; gap: 8px; }
+    #webgfa-debug-overlay .debug-flame[hidden] { display: none; }
+    #webgfa-debug-overlay .debug-flame select {
+        min-height: 32px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--line-2, #343b46); border-radius: var(--radius, 6px);
+        background: var(--bg, #000); color: inherit; font: inherit; font-size: 13px;
+    }
+    #webgfa-debug-overlay .debug-flame-scroll { position: relative; max-height: 22rem; overflow: auto; padding: 0; }
+    #webgfa-debug-overlay [data-flame-canvas] { cursor: pointer; touch-action: manipulation; }
+    #webgfa-debug-overlay .debug-flame-tip {
+        position: absolute; z-index: 2; max-width: min(28rem, 90%); padding: 6px 9px; pointer-events: none; white-space: pre-wrap; overflow-wrap: anywhere;
+        border: 1px solid var(--line-2, #343b46); border-radius: var(--radius, 6px); background: var(--bg-2, #0b0d11); color: inherit;
+        font: 12px/1.4 var(--font-mono, "Martian Mono", ui-monospace, monospace); box-shadow: 0 6px 20px rgb(0 0 0 / .45);
+    }
 `;
+
+// ---------- Profiler graphs ----------
+// Drawn only when there's something new (once a second while recording, once after Stop), so they don't add
+// the lag they measure. No libraries: plain canvas.
+
+function sizeCanvas(canvas, height) {
+    const ratio = canvas.ownerDocument.defaultView.devicePixelRatio || 1;
+    const width = Math.max(1, canvas.clientWidth);
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    canvas.style.height = height + "px";
+    const context = canvas.getContext("2d");
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return { context, width, height };
+}
+
+function accentOf(element) {
+    return element.ownerDocument.defaultView.getComputedStyle(element).getPropertyValue("--accent").trim() || "#4aa3ff";
+}
+
+/** Task Manager style: the last 60 seconds, newest on the right, 0 to 100%. */
+export function drawBusyGraph(canvas, values) {
+    const { context, width, height } = sizeCanvas(canvas, 120);
+    context.clearRect(0, 0, width, height);
+    context.strokeStyle = "rgb(255 255 255 / .08)";
+    context.lineWidth = 1;
+    for (let i = 1; i < 10; i++) {
+        const y = Math.round(height * i / 10) + 0.5;
+        context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke();
+    }
+    for (let i = 1; i < 6; i++) {
+        const x = Math.round(width * i / 6) + 0.5;
+        context.beginPath(); context.moveTo(x, 0); context.lineTo(x, height); context.stroke();
+    }
+    const shown = values.slice(-60);
+    if (!shown.length) return;
+    const step = width / 59;
+    const x = index => width - (shown.length - 1 - index) * step;
+    const y = value => height - Math.max(0, Math.min(100, value)) / 100 * (height - 2) - 1;
+    const accent = accentOf(canvas);
+    context.beginPath();
+    context.moveTo(x(0), height);
+    shown.forEach((value, index) => context.lineTo(x(index), y(value)));
+    context.lineTo(x(shown.length - 1), height);
+    context.closePath();
+    context.globalAlpha = 0.25;
+    context.fillStyle = accent;
+    context.fill();
+    context.globalAlpha = 1;
+    context.beginPath();
+    shown.forEach((value, index) => index ? context.lineTo(x(index), y(value)) : context.moveTo(x(index), y(value)));
+    context.strokeStyle = accent;
+    context.lineWidth = 1.5;
+    context.stroke();
+}
+
+/** Call tree from one JS Self-Profiling trace (already cleaned: paths only). Idle samples are left out. */
+export function flameTree(trace) {
+    const root = { name: "All JS", file: "", line: 0, count: 0, children: new Map() };
+    const paths = new Map();
+    const pathOf = stackId => {
+        if (paths.has(stackId)) return paths.get(stackId);
+        const list = [];
+        for (let id = stackId, guard = 0; id !== undefined && guard < 500; guard++) {
+            const entry = trace.stacks?.[id];
+            if (!entry) break;
+            list.push(entry.frameId);
+            id = entry.parentId;
+        }
+        list.reverse();
+        paths.set(stackId, list);
+        return list;
+    };
+    for (const sample of trace.samples ?? []) {
+        if (sample.stackId === undefined || sample.stackId === null) continue;
+        root.count++;
+        let node = root;
+        for (const frameId of pathOf(sample.stackId)) {
+            let child = node.children.get(frameId);
+            if (!child) {
+                const frame = trace.frames?.[frameId] ?? {};
+                child = { name: frame.name || "(anonymous)", file: frame.resourceId !== undefined ? trace.resources?.[frame.resourceId] ?? "" : "", line: frame.line ?? 0, count: 0, children: new Map(), parent: node };
+                node.children.set(frameId, child);
+            }
+            child.count++;
+            node = child;
+        }
+    }
+    return root;
+}
+
+function depthOf(node) {
+    let most = 0;
+    for (const child of node.children.values()) most = Math.max(most, depthOf(child) + 1);
+    return most;
+}
+
+function flameColor(name) {
+    let hash = 0;
+    for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+    const hue = 8 + Math.abs(hash) % 44;
+    return `hsl(${hue} 78% ${48 + Math.abs(hash >> 8) % 12}%)`;
+}
+
+function createFlameView(overlay) {
+    const box = overlay.querySelector("[data-flame]");
+    const select = overlay.querySelector("[data-flame-frame]");
+    const zoomOut = overlay.querySelector("[data-flame-out]");
+    const crumb = overlay.querySelector("[data-flame-crumb]");
+    const canvas = overlay.querySelector("[data-flame-canvas]");
+    const tip = overlay.querySelector(".debug-flame-tip");
+    const ROW = 20;
+    let trees = [];
+    let root = null;
+    let focus = null;
+    let boxes = [];
+    const hint = crumb.textContent;
+
+    const describe = node => {
+        const share = root.count ? Math.round(node.count / root.count * 1000) / 10 : 0;
+        const where = node.file ? `${node.file}${node.line ? ":" + node.line : ""}` : node === root ? "every frame on the stack" : "(no script file)";
+        return `${node.name}\n${where}\n${share}% of JS samples (${node.count})`;
+    };
+    const draw = () => {
+        const depth = depthOf(focus) + 1;
+        const { context, width, height } = sizeCanvas(canvas, Math.max(ROW * 3, depth * ROW));
+        context.clearRect(0, 0, width, height);
+        context.font = '11px "Martian Mono", ui-monospace, monospace';
+        context.textBaseline = "middle";
+        boxes = [];
+        // Callers at the bottom, the functions they called stacked above.
+        const place = (node, x, w, level) => {
+            if (w < 0.5) return;
+            const y = height - (level + 1) * ROW;
+            context.fillStyle = node === focus && focus !== root ? "#6b7280" : flameColor(node.name);
+            context.fillRect(x + 0.5, y + 0.5, Math.max(0.5, w - 1), ROW - 1);
+            if (w > 36) {
+                context.save();
+                context.beginPath(); context.rect(x + 3, y, w - 6, ROW); context.clip();
+                context.fillStyle = "#14110f";
+                context.fillText(node.name, x + 4, y + ROW / 2 + 0.5);
+                context.restore();
+            }
+            boxes.push({ x, y, w, h: ROW, node });
+            let offset = x;
+            for (const child of [...node.children.values()].sort((a, b) => b.count - a.count)) {
+                const childWidth = w * child.count / Math.max(1, node.count);
+                place(child, offset, childWidth, level + 1);
+                offset += childWidth;
+            }
+        };
+        place(focus, 0, width, 0);
+        zoomOut.disabled = focus === root;
+        crumb.textContent = focus === root ? hint : `Zoomed into ${focus.name}. Zoom out to go back.`;
+    };
+    const hit = event => {
+        const rect = canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+        return boxes.find(item => x >= item.x && x < item.x + item.w && y >= item.y && y < item.y + item.h);
+    };
+    const showTip = event => {
+        const item = hit(event);
+        if (!item) { tip.hidden = true; return; }
+        tip.textContent = describe(item.node);
+        tip.hidden = false;
+        const scroller = canvas.parentElement;
+        const rect = scroller.getBoundingClientRect();
+        const left = Math.min(event.clientX - rect.left + scroller.scrollLeft + 12, scroller.scrollWidth - tip.offsetWidth - 4);
+        tip.style.left = Math.max(4, left) + "px";
+        tip.style.top = Math.max(4, event.clientY - rect.top + scroller.scrollTop - tip.offsetHeight - 10) + "px";
+    };
+    canvas.addEventListener("pointermove", showTip);
+    canvas.addEventListener("pointerdown", showTip);
+    canvas.addEventListener("pointerleave", () => { tip.hidden = true; });
+    canvas.addEventListener("click", event => {
+        const item = hit(event);
+        if (!item || item.node === focus || !item.node.children.size && item.node.count === focus.count) return;
+        focus = item.node;
+        tip.hidden = true;
+        draw();
+    });
+    zoomOut.addEventListener("click", () => {
+        focus = focus.parent ?? root;
+        tip.hidden = true;
+        draw();
+    });
+    select.addEventListener("change", () => {
+        root = focus = trees[Number(select.value)].root;
+        draw();
+    });
+    return {
+        /** Draws the busiest frame's flame graph. False when no frame has any JS samples. */
+        show(traces) {
+            trees = traces.map(({ frame, trace }) => ({ frame, root: flameTree(trace) })).filter(entry => entry.root.count > 0);
+            if (!trees.length) { box.hidden = true; return false; }
+            const busiest = trees.reduce((best, entry, index) => entry.root.count > trees[best].root.count ? index : best, 0);
+            select.replaceChildren(...trees.map((entry, index) => Object.assign(overlay.ownerDocument.createElement("option"), {
+                value: String(index), textContent: `${entry.frame} (${entry.root.count} samples)`,
+            })));
+            select.value = String(busiest);
+            select.hidden = trees.length < 2;
+            root = focus = trees[busiest].root;
+            box.hidden = false;
+            draw();
+            return true;
+        },
+        hide() {
+            box.hidden = true;
+            tip.hidden = true;
+        },
+    };
+}
 
 export async function showDebug() {
     const doc = topReadableWindow().document;
@@ -817,7 +1109,31 @@ export async function showDebug() {
         </section>
         <section role="tabpanel" data-panel="profile" hidden>
             <div class="debug-actions"><button type="button" class="wg-btn wg-btn--primary" data-profile-toggle>Start profiling</button>
-            <p class="debug-muted" data-profile-status role="status">Records which functions use the CPU, plus frame times and lag. Start it, reproduce the problem, then stop.</p></div>
+            <p class="debug-muted debug-wrap" data-profile-status role="status">Records which functions use the CPU, plus frame times and lag. Start it, reproduce the problem, then stop.</p></div>
+            <div class="debug-cpu">
+                <div class="debug-card debug-cpu-graph">
+                    <div class="debug-cpu-title"><span>Main thread busy</span><b data-busy-now>–</b></div>
+                    <canvas data-cpu aria-label="Main thread busy over the last 60 seconds"></canvas>
+                    <p class="debug-muted">Share of each second the page's main thread was blocked, from timer delays and long tasks. It isn't system CPU.</p>
+                </div>
+                <dl class="debug-card debug-stats" data-live-stats>
+                    <dt>Mode</dt><dd data-stat="mode">not recording</dd>
+                    <dt>Elapsed</dt><dd data-stat="elapsed">–</dd>
+                    <dt>Frame rate</dt><dd data-stat="fps">–</dd>
+                    <dt>Worst lag</dt><dd data-stat="lag">–</dd>
+                    <dt>Long tasks</dt><dd data-stat="long">–</dd>
+                </dl>
+            </div>
+            <div class="debug-flame" data-flame hidden>
+                <div class="debug-actions">
+                    <strong>Flame graph</strong>
+                    <select data-flame-frame aria-label="Frame to show"></select>
+                    <button type="button" class="wg-btn" data-flame-out disabled>Zoom out</button>
+                    <span class="debug-muted debug-wrap" data-flame-crumb>Wide bars took the most time; callers sit under the functions they called. Hover or tap a bar for details, click to zoom.</span>
+                </div>
+                <div class="debug-card debug-flame-scroll"><canvas data-flame-canvas aria-label="Flame graph of JS stack samples"></canvas><div class="debug-flame-tip" hidden></div></div>
+            </div>
+            <p class="debug-muted debug-wrap" data-flame-reason hidden></p>
             <div class="debug-pre" data-profile-summary></div>
         </section>
         <footer>
@@ -868,20 +1184,55 @@ export async function showDebug() {
             }
         });
     }
+    const cpuCanvas = $("[data-cpu]");
+    const busyNow = $("[data-busy-now]");
+    const stat = name => $(`[data-stat="${name}"]`);
+    const flame = createFlameView(overlay);
+    const flameReason = $("[data-flame-reason]");
+    let liveTimer;
+    const renderLive = () => {
+        const live = profilerLive();
+        if (!live) return;
+        busyNow.textContent = live.busy.length ? live.busyNow + "%" : "…";
+        stat("mode").textContent = live.kind === "js-self-profiling" ? "JS stack samples + timing" : "timing only";
+        stat("elapsed").textContent = (Math.round(live.elapsedMs / 100) / 10).toFixed(1) + " s";
+        stat("fps").textContent = live.busy.length ? live.fps + " fps" : "…";
+        stat("lag").textContent = live.worstLag + " ms";
+        stat("long").textContent = String(live.longTasks);
+        drawBusyGraph(cpuCanvas, live.busy);
+    };
+    const stopLive = () => { clearInterval(liveTimer); liveTimer = undefined; };
+    overlay.addEventListener("close", stopLive);
     profileToggle.addEventListener("click", async () => {
         if (profileToggle.dataset.running) {
             profileToggle.disabled = true;
+            renderLive();
+            stopLive();
             profile = await stopProfiler();
             delete profileToggle.dataset.running;
             profileToggle.disabled = false;
             profileToggle.textContent = "Start profiling";
-            profileStatus.textContent = "Stopped. The summary below and the raw data go into the report.";
+            const reason = profile.summary.stackSampling?.startsWith("unavailable: ") ? profile.summary.stackSampling.slice(13) : null;
+            profileStatus.textContent = "Stopped. The graphs and summary below, and the raw data, go into the report.";
+            stat("mode").textContent = "stopped";
+            drawBusyGraph(cpuCanvas, profile.summary.mainThreadBusyPerSecond ?? []);
+            const shown = flame.show(profile.raw?.traces ?? []);
+            flameReason.hidden = shown;
+            flameReason.textContent = shown ? "" : "No flame graph: " + (reason ? reason + "." : "no JS ran in any frame while recording.") + " The timing summary below still applies.";
             profileView.textContent = profileText(profile).join("\n");
         } else {
             const kind = startProfiler();
             profileToggle.dataset.running = "1";
             profileToggle.textContent = "Stop profiling";
-            profileStatus.textContent = kind === "js-self-profiling" ? "Recording JS stack samples, frame times and lag…" : "This page can't sample JS stacks, so recording long tasks, frame times and lag…";
+            flame.hide();
+            flameReason.hidden = true;
+            const reason = samplingUnavailable(profiling);
+            profileStatus.textContent = kind === "js-self-profiling"
+                ? "Recording JS stack samples, frame times and lag. Reproduce the problem, then stop."
+                : `Can't sample JS stacks: ${reason}. Recording long tasks, frame times and lag instead.`;
+            profileView.textContent = "";
+            renderLive();
+            liveTimer = setInterval(renderLive, 1000);
         }
     });
 

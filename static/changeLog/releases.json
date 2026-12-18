@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.151",
+    "date": "2026-12-18",
+    "note": "The debug menu's CPU profiler now samples JS stacks through the school launcher too, shows a live \"main thread busy\" graph and numbers while recording, and draws a flame graph of what took the time when you stop."
+  },
+  {
     "version": "2.0.150",
     "date": "2026-12-17",
     "note": "Poly Track's in-game leaderboard now lists WebGFA players and their times for each track, with your own position, instead of an error. Their runs can be watched as ghosts."
