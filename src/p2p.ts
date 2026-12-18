@@ -5,6 +5,7 @@ import type { Duplex } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { WebSocket, WebSocketServer } from "ws";
 import { LAUNCHER_ORIGIN } from "./launcher.js";
+import { p2pDisabled } from "./p2p-switch.js";
 
 const PATH = "/api/p2p/signal";
 const MAX_PEERS = 256;
@@ -130,7 +131,8 @@ export function registerP2P(app: FastifyInstance, moduleUrl: () => string) {
   // The launcher worker can fetch this route, but the socket must reach the site directly.
   app.get("/api/p2p/config", async (req, reply) => {
     const site = req.headers.origin === LAUNCHER_ORIGIN && req.headers.host ? `https://${req.headers.host}` : null;
-    return reply.header("Cache-Control", "private, no-store").header("Vary", "Origin").send({ site });
+    // Pages read "enabled" before opening the socket, and look again every few minutes while it is off.
+    return reply.header("Cache-Control", "private, no-store").header("Vary", "Origin").send({ site, enabled: !p2pDisabled() });
   });
   // Chrome doesn't always give an about:blank document a service worker client.
   // The popup keeps this same-origin frame alive while the visible game frame navigates.
@@ -205,6 +207,7 @@ export function registerP2P(app: FastifyInstance, moduleUrl: () => string) {
   function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     if (req.url?.split("?")[0] !== PATH) return;
     if (!allowedOrigin(req)) return refuse(socket, "403 Forbidden");
+    if (p2pDisabled()) return refuse(socket, "503 Service Unavailable");
     const ip = clientIp(req);
     let count = 0;
     for (const peer of peers.values()) if (peer.ip === ip) count++;
@@ -246,8 +249,10 @@ export function registerP2P(app: FastifyInstance, moduleUrl: () => string) {
   app.server.on("upgrade", upgrade);
   // Native pings also work in background tabs, where JS timers can run once a minute.
   const heartbeat = setInterval(() => {
+    // Turned off while browsers were connected: drop them. Each one closes its peer connections with its socket.
+    const off = p2pDisabled();
     for (const peer of peers.values()) {
-      if (!peer.pong) {
+      if (off || !peer.pong) {
         peer.socket.terminate();
         continue;
       }

@@ -15,6 +15,7 @@ const START_MS = 2400;
 const FINISH_MS = 2850;
 const IDLE_MS = 1800;
 const HIDDEN_MS = 60_000;
+const DISABLED_RECHECK_MS = 240_000;
 const RTC = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }] };
 
 function deferred() {
@@ -278,9 +279,11 @@ class Swarm {
   }
 
   debugStatus() {
-    const signaling = ["connecting", "open", "closing", "closed"][this.socket?.readyState] ?? "starting";
+    const signaling = this.disabled ? "turned off by WebGFA"
+      : ["connecting", "open", "closing", "closed"][this.socket?.readyState] ?? "starting";
     return {
-      connected: signaling === "open" && Boolean(this.id),
+      connected: !this.disabled && signaling === "open" && Boolean(this.id),
+      disabled: Boolean(this.disabled),
       signaling,
       peers: this.peers.size,
       receivedBytes: this.receivedBytes,
@@ -296,16 +299,34 @@ class Swarm {
 
   async connect(origin) {
     let site = origin;
-    try {
-      const config = await fetch(new URL("/api/p2p/config", origin), {
-        signal: AbortSignal.any([this.signal, AbortSignal.timeout(2000)]),
-      });
-      if (config.ok) site = (await config.json()).site || origin;
-    } catch { /* Same-origin signaling still works if the config route is temporarily unavailable. */ }
-    const url = new URL(SIGNAL_PATH, site);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     let retry = 2000;
+    let waiting = true; // this.ready hasn't been settled yet
     while (!this.signal.aborted) {
+      let enabled = true;
+      try {
+        const response = await fetch(new URL("/api/p2p/config", origin), {
+          signal: AbortSignal.any([this.signal, AbortSignal.timeout(2000)]),
+        });
+        if (response.ok) {
+          const config = await response.json();
+          site = config.site || origin;
+          enabled = config.enabled !== false;
+        }
+      } catch { /* Same-origin signaling still works if the config route is temporarily unavailable. */ }
+      if (this.signal.aborted) return;
+      this.disabled = !enabled;
+      if (!enabled) {
+        // Turned off on the admin page: hold no socket or peers, answer lookups at once, and look again later.
+        this.ready.resolve(false);
+        waiting = false;
+        for (const peer of this.peers.values()) peer.close();
+        await delay(DISABLED_RECHECK_MS * (1 + Math.random() * 0.25), this.signal);
+        continue;
+      }
+      if (!waiting) this.ready = deferred();
+      waiting = false;
+      const url = new URL(SIGNAL_PATH, site);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const socket = this.socket = new WebSocket(url);
       socket.onerror = () => this.debugError("Signaling socket failed");
       const opening = setTimeout(() => {
@@ -324,7 +345,6 @@ class Swarm {
       for (const done of this.lookups.values()) done.resolve([]);
       for (const peer of this.peers.values()) peer.close();
       await delay(retry * (1 + Math.random() * 0.25), this.signal);
-      this.ready = deferred();
       retry = Math.min(retry * 2, 60_000);
     }
   }
@@ -381,6 +401,7 @@ class Swarm {
   }
 
   async download(hash, size, onStart) {
+    if (this.disabled) return { ok: false, reason: "disabled" };
     if (this.signal.aborted || this.downloads >= 4 || this.downloadBytes + size > MAX_DOWNLOAD_BYTES) {
       return { ok: false, reason: "busy" };
     }
@@ -470,7 +491,7 @@ class Swarm {
 
   uploadsAllowed() {
     const net = this.connection;
-    return !this.signal.aborted && !net?.saveData && !net?.metered && net?.type !== "cellular"
+    return !this.signal.aborted && !this.disabled && !net?.saveData && !net?.metered && net?.type !== "cellular"
       && (this.hiddenSince === null || performance.now() - this.hiddenSince < HIDDEN_MS);
   }
 

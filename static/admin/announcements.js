@@ -92,9 +92,10 @@ form.addEventListener("submit", async event => {
     }
 });
 
-// Site-wide switches: reload every open page, and self-play for everyone.
+// Site-wide switches: reload every open page, self-play for everyone, and file sharing between players.
 const reloadAll = document.getElementById("reload-all");
 const selfplayGlobal = document.getElementById("selfplay-global");
+const p2pGlobal = document.getElementById("p2p-global");
 const controlsStatus = document.getElementById("site-controls-status");
 
 async function siteControls(body) {
@@ -104,6 +105,7 @@ async function siteControls(body) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "That didn't work.");
     selfplayGlobal.checked = data.selfplayEnabled;
+    p2pGlobal.checked = data.p2pEnabled;
     return data;
 }
 
@@ -136,6 +138,22 @@ selfplayGlobal.addEventListener("change", async () => {
         showControlsStatus(error.message, true);
     } finally {
         selfplayGlobal.disabled = false;
+    }
+});
+
+p2pGlobal.addEventListener("change", async () => {
+    const enabled = p2pGlobal.checked;
+    p2pGlobal.disabled = true;
+    try {
+        await siteControls({ p2pEnabled: enabled });
+        showControlsStatus(enabled
+            ? "File sharing between players is on. Open pages join within about five minutes."
+            : "File sharing between players is off. Open pages stop within a minute, and every file comes from WebGFA or the CDN.");
+    } catch (error) {
+        p2pGlobal.checked = !enabled;
+        showControlsStatus(error.message, true);
+    } finally {
+        p2pGlobal.disabled = false;
     }
 });
 

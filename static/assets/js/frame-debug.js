@@ -853,7 +853,7 @@ function p2pText() {
     const p2p = peers.find(peer => peer.connected) ?? peers.find(peer => peer.errors?.length) ?? peers[0];
     if (!p2p) return "P2P: no P2P client on these pages.";
     const errors = (p2p.errors ?? []).slice(-3).map(error => `${time(error.time)} ${scrub(error.message, 200)}`);
-    return `P2P: ${p2p.connected ? "connected" : "not connected"}, ${p2p.peers} peers, sent ${bytesText(p2p.sentBytes)}, received ${bytesText(p2p.receivedBytes)}` +
+    return `P2P: ${p2p.disabled ? "turned off by WebGFA" : p2p.connected ? "connected" : "not connected"}, ${p2p.peers} peers, sent ${bytesText(p2p.sentBytes)}, received ${bytesText(p2p.receivedBytes)}` +
         (errors.length ? `. Recent errors: ${errors.join("; ")}` : ".");
 }
 

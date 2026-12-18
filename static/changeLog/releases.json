@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.153",
+    "date": "2026-12-18",
+    "note": "Admins can switch file sharing between players (P2P) off and on from the Announcements tab. It is off for now, so every game file comes from WebGFA or the game CDN."
+  },
+  {
     "version": "2.0.152",
     "date": "2026-12-18",
     "note": "The debug menu has a Network tab: every file the page loaded, and whether it came from another player, this device, the browser cache, WebGFA, the game CDN, the proxy or the school launcher, with totals and P2P status."

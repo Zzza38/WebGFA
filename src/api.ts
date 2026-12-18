@@ -1,6 +1,7 @@
 import { generateUID, SESSION_COOKIE } from "./session-cookie.js";
 import { intervalReport, validTimeZone } from "./player-analytics.js";
 import { selfplayReport } from "./selfplay-stats.js";
+import { p2pDisabled } from "./p2p-switch.js";
 import { MAX_SELFPLAY_CORES, selfplayCoreLimits, selfplayDisabled, selfplayCores, selfplayOptedOut, selfplayOptOuts, setSelfplayCores, setSelfplayOptOut } from "./selfplay-optout.js";
 import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
 import { FastifyReply, FastifyRequest } from "fastify";
@@ -598,19 +599,20 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         if (!resolveGameReport(id, resolved !== false)) return reply.code(404).send({ error: "Report not found." });
         return reply.send({ success: true });
       },
-      // Site-wide switches on the admin Announcements tab: reload every open page, and self-play for everyone.
+      // Site-wide switches on the admin Announcements tab: reload every open page, self-play, and file sharing between players.
       "admin-site-controls": async () => {
         if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
         if (request.method === "POST") {
-          const body = (request.body ?? {}) as { reload?: unknown; selfplayEnabled?: unknown };
-          if (body.reload !== true && typeof body.selfplayEnabled !== "boolean") {
-            return reply.code(400).send({ error: "Send reload: true or selfplayEnabled true or false." });
+          const body = (request.body ?? {}) as { reload?: unknown; selfplayEnabled?: unknown; p2pEnabled?: unknown };
+          if (body.reload !== true && typeof body.selfplayEnabled !== "boolean" && typeof body.p2pEnabled !== "boolean") {
+            return reply.code(400).send({ error: "Send reload: true, or selfplayEnabled or p2pEnabled as true or false." });
           }
           if (body.reload === true) metadata.set("reload_at", String(Date.now()));
           if (typeof body.selfplayEnabled === "boolean") metadata.set("selfplay_disabled", body.selfplayEnabled ? "0" : "1");
+          if (typeof body.p2pEnabled === "boolean") metadata.set("p2p_disabled", body.p2pEnabled ? "0" : "1");
         }
         return reply.header("Cache-Control", "private, no-store")
-          .send({ reloadAt: Number(metadata.get("reload_at")) || 0, selfplayEnabled: !selfplayDisabled() });
+          .send({ reloadAt: Number(metadata.get("reload_at")) || 0, selfplayEnabled: !selfplayDisabled(), p2pEnabled: !p2pDisabled() });
       },
       // Open pages poll this (static/assets/js/announcements.js) and reload once when it moves forward.
       "reload-signal": async () => {
