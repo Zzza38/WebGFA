@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { db, users } from "./database.js";
 import { allowedOrigin, clientIp } from "./p2p.js";
+import { ticketFor } from "./debug-report-links.js";
 
 const BODY_LIMIT = 2 * 1024 * 1024;
 const RETAIN_MS = 30 * 24 * 60 * 60 * 1000;
@@ -25,24 +26,26 @@ const excess = db.prepare(`
     SELECT id FROM debug_reports ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?
   )
 `);
-const list = db.prepare("SELECT id, created_at, username FROM debug_reports ORDER BY created_at DESC, rowid DESC");
+const list = db.prepare("SELECT id, created_at, username, game_report_id FROM debug_reports ORDER BY created_at DESC, rowid DESC");
 const get = db.prepare("SELECT report FROM debug_reports WHERE id = ?");
 const remove = db.prepare("DELETE FROM debug_reports WHERE id = ?");
-const insert = db.prepare("INSERT OR IGNORE INTO debug_reports (id, created_at, username, report) VALUES (?, ?, ?, ?)");
+const insert = db.prepare("INSERT OR IGNORE INTO debug_reports (id, created_at, username, report, game_report_id) VALUES (?, ?, ?, ?, ?)");
+const appendText = db.prepare("UPDATE debug_reports SET report = report || ? WHERE id = ? AND length(CAST(report AS BLOB)) + length(CAST(? AS BLOB)) <= ?");
 // A gateway can lose the receipt after the insert commits. Repeating the same
 // redacted report (including its capture timestamp) should return the original ID.
 const previous = db.prepare("SELECT id FROM debug_reports WHERE created_at > ? AND report = ? LIMIT 1").pluck();
-const store = db.transaction((now: number, username: string, report: string) => {
+const store = db.transaction((now: number, username: string, report: string, gameReport: number | null = null) => {
   const existing = previous.get(now - RATE_WINDOW, report);
   if (typeof existing === "string") return existing;
   let id: string;
   do {
     id = randomBytes(5).toString("hex");
-  } while (!insert.run(id, now, username, report).changes);
+  } while (!insert.run(id, now, username, report, gameReport).changes);
   expired.run(now - RETAIN_MS);
   excess.run(MAX_REPORTS);
   return id;
 });
+
 
 // Browser reports are built from allowed fields. Scrub again because an API caller can send arbitrary text.
 function redact(text: string, session: string, password?: string) {
@@ -88,6 +91,10 @@ export function registerDebugReports(fastify: FastifyInstance) {
         return reply.code(415).send({ error: "Send the report as plain text" });
       }
       const now = Date.now();
+      const ticket = ticketFor(request);
+      if (request.headers["x-webgfa-game-report"] && (!ticket || ticket.debugId)) {
+        return reply.code(409).send({ error: "That report already has its debug report, or the link expired." });
+      }
       if (now >= rateResetAt) {
         byIp.clear();
         bySession.clear();
@@ -112,8 +119,31 @@ export function registerDebugReports(fastify: FastifyInstance) {
     const account = users.getBySessionId(session);
     const report = redact(request.body, session, account?.password);
     if (Buffer.byteLength(report) > BODY_LIMIT) return reply.code(413).send({ error: "Debug report is too large" });
-    const id = store(Date.now(), account?.username ?? "guest", report);
+    const ticket = ticketFor(request);
+    const id = store(Date.now(), account?.username ?? "guest", report, ticket?.gameReport ?? null);
+    if (ticket) ticket.debugId = id;
     return reply.code(201).send({ id });
+  });
+
+  // The short CPU sample taken after a game report, added to that report's debug report. Once per ticket.
+  fastify.post<{ Params: { id: string } }>("/api/debug-reports/:id/append", {
+    bodyLimit: BODY_LIMIT,
+    onRequest: async (request, reply) => {
+      reply.header("Cache-Control", "private, no-store");
+      if (!writeAllowed(request)) return reply.code(403).send({ error: "Origin not allowed" });
+      if (!/^text\/plain(?:\s*;|$)/i.test(request.headers["content-type"] ?? "")) {
+        return reply.code(415).send({ error: "Send the report as plain text" });
+      }
+    },
+  }, async (request, reply) => {
+    const ticket = ticketFor(request);
+    if (!ticket || ticket.debugId !== request.params.id || ticket.appended) return reply.code(404).send({ error: "Report not found" });
+    if (typeof request.body !== "string" || !request.body.trim()) return reply.code(400).send({ error: "Missing addition" });
+    const session = request.cookies.uid ?? "";
+    const addition = "\n\n" + redact(request.body, session, users.getBySessionId(session)?.password);
+    ticket.appended = true;
+    if (!appendText.run(addition, ticket.debugId, addition, BODY_LIMIT).changes) return reply.code(413).send({ error: "Debug report is too large" });
+    return reply.code(204).send();
   });
 
   const base = "/api/admin/debug-reports";

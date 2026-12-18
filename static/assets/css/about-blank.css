@@ -257,6 +257,13 @@ iframe {
     text-overflow: ellipsis;
 }
 
+.report-privacy {
+    margin: 0;
+    color: var(--ink-3);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
 .report-status {
     min-height: 18px;
     margin: 8px 0 4px;

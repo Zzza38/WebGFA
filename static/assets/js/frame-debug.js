@@ -621,12 +621,12 @@ function followFrames(session) {
     }
 }
 
-export function startProfiler() {
+export function startProfiler({ quiet = false } = {}) {
     if (profiling) return profiling.kind;
     finished = null;
     const started = performance.now();
     const session = {
-        kind: "sampler", startedAt: Date.now(), started, profilers: new Map(), chunks: [], pending: new Set(), sampled: false,
+        kind: "sampler", startedAt: Date.now(), started, quiet, profilers: new Map(), chunks: [], pending: new Set(), sampled: false,
         lostChunks: 0, droppedChunks: 0, cleanups: [], longTasks: [], frames: [], lags: [], seconds: [], unavailable: [],
     };
     // Per second of recording: how long the main thread was blocked, and how many frames were drawn.
@@ -821,7 +821,8 @@ function menuOpen() {
 
 function updateMarker() {
     const existing = document.getElementById("webgfa-debug-recording");
-    if (!profiling || menuOpen()) {
+    // The short sample after a game report runs without the pill: the player didn't start it.
+    if (!profiling || profiling.quiet || menuOpen()) {
         existing?.remove();
         return;
     }
@@ -1051,6 +1052,52 @@ async function buildReport(note, profile) {
         profile,
         network: await collectNetwork().then(rows => ({ totals: networkTotals(rows), rows: rows.slice(0, 300) })).catch(() => null),
     };
+}
+
+// ---------- With a game report ----------
+// The toolbar's "Report a problem" sends this right after the report itself is saved, with the one-time ticket the
+// server gave it (src/debug-reports.ts), so the two are linked. It never holds up the report: the toolbar doesn't
+// wait for it, and every failure here just means the report arrives without details.
+// A recording that is running or finished and not yet sent goes along. With none, a 5-second sample of this tab
+// (stack samples where the page allows them, busy share, frame times, lag, long tasks) is taken afterwards and
+// added to the same debug report, unless the page is being closed.
+export const GAME_REPORT_SAMPLE_MS = 5_000;
+let sentProfile = null;
+
+export async function sendWithGameReport({ ticket, report, page, reason, closing = () => false, sampleMs = GAME_REPORT_SAMPLE_MS }) {
+    if (typeof ticket !== "string" || !/^[a-f0-9]{32}$/.test(ticket)) return { sent: false };
+    const headers = { "Content-Type": "text/plain;charset=UTF-8", "X-WebGFA-Game-Report": ticket };
+    const post = (path, body) => fetch(origin + path, {
+        method: "POST", credentials: "same-origin", referrerPolicy: "no-referrer", keepalive: body.length < 60_000,
+        headers, body, signal: AbortSignal.timeout(20_000),
+    });
+    let profile = null;
+    if (isProfiling() && !profiling.quiet) profile = await stopProfiler();
+    else if (finished && finished !== sentProfile) profile = finished;
+    const data = await buildReport(`Sent automatically with game report #${Number(report) || "?"}: "${reason}" on ${shortUrl(page ?? "")}.`, profile);
+    const response = await post("/api/debug-reports", reportText(data));
+    if (!response.ok) return { sent: false, status: response.status };
+    const { id } = await response.json();
+    if (!/^[a-f0-9]{10}$/.test(id)) return { sent: false };
+    if (profile) {
+        sentProfile = profile;
+        return { sent: true, id, profile: "recording" };
+    }
+    if (closing() || document.visibilityState !== "visible" || isProfiling()) return { sent: true, id, profile: null };
+    startProfiler({ quiet: true });
+    await new Promise(resolve => setTimeout(resolve, sampleMs));
+    if (!profiling?.quiet) return { sent: true, id, profile: null };
+    const sample = await stopProfiler();
+    if (!sample) return { sent: true, id, profile: null };
+    sentProfile = sample;
+    let body = [`Short CPU sample taken after game report #${Number(report) || "?"}`, ...profileText(sample), "",
+        "JSON", JSON.stringify({ schema: "webgfa-debug-sample/1", profile: sample })].join("\n");
+    if (body.length > REPORT_LIMIT / 2) {
+        body = [`Short CPU sample taken after game report #${Number(report) || "?"}`, ...profileText(sample), "",
+            "JSON", JSON.stringify({ schema: "webgfa-debug-sample/1", profile: { summary: sample.summary } })].join("\n");
+    }
+    const added = await post(`/api/debug-reports/${id}/append`, redact(body)).catch(() => null);
+    return { sent: true, id, profile: added?.ok ? "sample" : null };
 }
 
 function saveFile(doc, name, text, type) {
@@ -1742,7 +1789,8 @@ export async function showDebug() {
         const button = event.currentTarget;
         button.disabled = true;
         try {
-            await upload(reportText(await report()), sendStatus);
+            const data = await report();
+            if (await upload(reportText(data), sendStatus) && data.profile) sentProfile = data.profile;
         } finally {
             button.disabled = false;
         }

@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.165",
+    "date": "2026-12-18",
+    "note": "Reporting a problem now sends technical details about the page with it (errors, load times, a few seconds of performance data), so reports can be tracked down. No passwords, page contents or cookies are sent."
+  },
+  {
     "version": "2.0.164",
     "date": "2026-12-18",
     "note": "Tiny Fishing, Retro Bowl OLD, Amidst the Sky and Idle Breakout read their game files correctly through the school launcher. Tiny Fishing and Retro Bowl OLD no longer stay on a blank screen there."

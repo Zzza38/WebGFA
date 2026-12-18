@@ -33,6 +33,15 @@ async function load() {
     }
 }
 
+// The debug report the player's browser sent with this report (src/debug-reports.ts), opened in the same viewer as
+// the Debug reports tab.
+function debugLink(report) {
+    if (!report.debug_report) return el("p", { className: "report-meta", textContent: "No debug report came with this one." });
+    const open = el("button", { type: "button", className: "small-btn", textContent: "Open debug report " + report.debug_report });
+    open.addEventListener("click", () => window.viewDebugReport?.(report.debug_report));
+    return el("p", { className: "report-meta" }, open);
+}
+
 function render(reports) {
     if (!reports.length) {
         body.replaceChildren(el("p", { className: "in-empty", textContent: "No broken games reported. Nice." }));
@@ -57,6 +66,7 @@ function render(reports) {
                 el("span", { className: "report-reason", textContent: report.reason }),
                 `${reporterName(report.reporter)} · ${ago(report.created_at)}${fixed ? " · fixed " + ago(report.resolved_at) : ""}`),
             report.note ? el("p", { className: "report-note", textContent: report.note }) : null,
+            debugLink(report),
         ));
     }
     body.replaceChildren(list);

@@ -96,6 +96,7 @@ nav.innerHTML = `
                 </label>
                 <textarea id="report-note" maxlength="1000" rows="3" placeholder="What happened, or what you clicked"></textarea>
             </div>
+            <p class="report-privacy">Technical details about this page (errors, load times, performance) are sent with your report. No passwords, page contents or cookies.</p>
             <p class="report-status" role="status"></p>
             <div class="report-actions">
                 <button type="button" class="report-debug" title="Collect browser and site diagnostics">Debug info</button>
@@ -582,6 +583,15 @@ reportPanel.addEventListener("submit", async event => {
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Couldn't send that. Try again.");
+        // The debug report rides along afterwards and never holds up (or fails) the report itself.
+        if (data.debugTicket) {
+            const page = new URL(reportTarget.url, home).pathname;
+            const reason = new FormData(reportPanel).get("report-reason");
+            loadFrameDebug()
+                .then(debug => debug.sendWithGameReport({ ticket: data.debugTicket, report: data.report, page, reason, closing: () => pageClosing }))
+                .then(result => logFrame(`report #${data.report}: debug report ${result?.sent ? result.id + (result.profile ? " with " + result.profile : "") : "not sent"}`))
+                .catch(() => logFrame(`report #${data.report}: debug report not sent`));
+        }
         reportStatus.className = "report-status is-done";
         reportStatus.textContent = "Thanks! We'll take a look.";
         setTimeout(closeReport, 1600);
@@ -591,6 +601,10 @@ reportPanel.addEventListener("submit", async event => {
         reportSend.disabled = false;
     }
 });
+
+// A report sent while the tab closes still goes through; its CPU sample doesn't start.
+let pageClosing = false;
+addEventListener("pagehide", () => { pageClosing = true; });
 
 // Keep recent loads and size changes, since layout bugs often only show up after switching games.
 const frameLog = window.__webgfaFrameLog ??= [];

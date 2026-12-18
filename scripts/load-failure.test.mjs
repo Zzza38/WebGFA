@@ -17,7 +17,7 @@ test('only new reports notify T3, reliably and without player data', async t => 
   const cli = (...args) => JSON.parse(execFileSync(process.execPath, ['scripts/load-failure.mjs', ...args]));
   const reports = () => db.prepare('SELECT * FROM load_failures ORDER BY report_id').all();
   const report = { url: '/games/demo/?q=private', title: 'Game', note: 'my password is private', reason: "Won't load" };
-  const add = (user, data = {}) => assert.deepEqual(addGameReport({ ...report, ...data }, user), { ok: true });
+  const add = (user, data = {}) => assert.equal(addGameReport({ ...report, ...data }, user).ok, true);
   const endpoint = 'https://example.invalid/private-url';
   const sends = [];
   let status = 503;

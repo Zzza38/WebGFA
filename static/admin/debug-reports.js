@@ -40,6 +40,9 @@ async function view(id) {
     }
 }
 
+// The Reports tab opens a game report's debug report here.
+window.viewDebugReport = id => /^[a-f0-9]{10}$/.test(id) ? view(id) : undefined;
+
 async function deleteReport(id, button) {
     const confirmed = await window.adminDialog({
         title: "Delete debug report?",
@@ -79,7 +82,7 @@ async function load() {
             return el("tr", {},
                 el("td", { textContent: report.id }),
                 el("td", { textContent: new Date(report.created_at).toLocaleString() }),
-                el("td", { textContent: report.username }),
+                el("td", { textContent: report.username + (report.game_report_id ? ` · game report #${report.game_report_id}` : "") }),
                 el("td", {}, el("div", { className: "row-actions" }, viewButton, download, remove)),
             );
         }));

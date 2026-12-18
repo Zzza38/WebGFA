@@ -1,5 +1,7 @@
 import { enqueueLoadFailure, loadReason } from "./load-failures.js";
 import { db } from "./database.js";
+// Its table and the game_report_id link must exist before the report list below joins them.
+import "./debug-report-links.js";
 
 // Players flag broken games from the toolbar; admins work through them in the admin panel.
 db.exec(`
@@ -50,9 +52,11 @@ const insert = db.prepare(`
   INSERT INTO game_reports (page_url, page_title, reason, note, reporter, created_at)
   VALUES (@page_url, @page_title, @reason, @note, @reporter, @created_at)
 `);
-const saveReport = db.transaction((report: Omit<GameReport, "id" | "resolved_at">) => {
+const saveReport = db.transaction((report: Omit<GameReport, "id" | "resolved_at">, queue: boolean) => {
   const { lastInsertRowid } = insert.run(report);
-  enqueueLoadFailure(lastInsertRowid);
+  // Test accounts' reports stay off the outside notification queue.
+  if (queue) enqueueLoadFailure(lastInsertRowid);
+  return Number(lastInsertRowid);
 });
 const recentByReporter = db.prepare("SELECT COUNT(*) AS count FROM game_reports WHERE reporter = ? AND created_at > ?");
 const duplicate = db.prepare(`
@@ -60,7 +64,8 @@ const duplicate = db.prepare(`
   WHERE reporter = ? AND page_url = ? AND reason = ? AND resolved_at IS NULL AND created_at > ?
 `);
 const listReports = db.prepare(`
-  SELECT * FROM game_reports
+  SELECT *, (SELECT d.id FROM debug_reports d WHERE d.game_report_id = game_reports.id ORDER BY d.created_at DESC LIMIT 1) AS debug_report
+  FROM game_reports
   WHERE (@showResolved = 1 OR resolved_at IS NULL)
   ORDER BY resolved_at IS NOT NULL, created_at DESC
   LIMIT 300
@@ -70,9 +75,10 @@ const setResolved = db.prepare("UPDATE game_reports SET resolved_at = ? WHERE id
 const windowMs = 10 * 60 * 1000;
 const maxPerWindow = 8;
 
-export type ReportResult = { ok: true } | { ok: false; status: number; error: string };
+/** `id` is set only when a new report was saved (a repeat of an open one is accepted without saving). */
+export type ReportResult = { ok: true; id?: number } | { ok: false; status: number; error: string };
 
-export function addGameReport(input: { url: unknown; title: unknown; reason: unknown; note: unknown }, reporter: string, now = Date.now()): ReportResult {
+export function addGameReport(input: { url: unknown; title: unknown; reason: unknown; note: unknown }, reporter: string, now = Date.now(), queue = true): ReportResult {
   if (typeof input.url !== "string" || input.url.length > 2000) return { ok: false, status: 400, error: "Missing page." };
   let path: string;
   try {
@@ -92,8 +98,8 @@ export function addGameReport(input: { url: unknown; title: unknown; reason: unk
   }
   // A repeat of the same open report just counts as sent.
   if (duplicate.get(reporter, path, input.reason, since)) return { ok: true };
-  saveReport({ page_url: path, page_title: title || path, reason: input.reason, note, reporter, created_at: now });
-  return { ok: true };
+  const id = saveReport({ page_url: path, page_title: title || path, reason: input.reason, note, reporter, created_at: now }, queue);
+  return { ok: true, id };
 }
 
 export function gameReports(showResolved: boolean): GameReport[] {

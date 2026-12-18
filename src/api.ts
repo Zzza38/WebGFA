@@ -5,7 +5,8 @@ import { p2pDisabled } from "./p2p-switch.js";
 import { MAX_SELFPLAY_CORES, selfplayCoreLimits, selfplayAccounts, selfplayDefaultOn, selfplayDisabled, selfplayCores, selfplayOptedOut, setSelfplayCores, setSelfplayOptOut } from "./selfplay-optout.js";
 import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
 import { FastifyReply, FastifyRequest } from "fastify";
-import { coinHistory, db, markEmailVerified, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
+import { coinHistory, db, isTestAccount, markEmailVerified, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
+import { issueDebugTicket } from "./debug-report-links.js";
 import { playerKey, refreshPopularityPeriods } from "./game-activity.js";
 import { addGameReport, gameReports, reportReasons, resolveGameReport } from "./game-reports.js";
 import { activeAnnouncements, allAnnouncements, endAnnouncement, postAnnouncement } from "./announcements.js";
@@ -605,9 +606,11 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       "report-game": async () => {
         const body = (request.body ?? {}) as Record<string, unknown>;
         const reporter = user === "guest" ? playerKey(undefined, sessionId) : user;
-        const result = addGameReport({ url: body.url, title: body.title, reason: body.reason, note: body.note }, reporter);
+        const result = addGameReport({ url: body.url, title: body.title, reason: body.reason, note: body.note }, reporter, Date.now(), !isTestAccount(dbUser ?? undefined));
         if (!result.ok) return reply.code(result.status).send({ error: result.error });
-        return reply.send({ success: true });
+        // A new report gets a one-time ticket the browser uses to send its debug report along (src/debug-reports.ts).
+        const debugTicket = result.id ? issueDebugTicket(result.id, sessionId) : null;
+        return reply.send({ success: true, ...(result.id ? { report: result.id } : {}), ...(debugTicket ? { debugTicket } : {}) });
       },
       "resolve-game-report": async () => {
         if (!getCurrentUser()?.permissions?.split(",").some(role => role.trim() === "admin")) {
