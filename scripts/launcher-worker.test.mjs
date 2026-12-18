@@ -32,7 +32,11 @@ function worker(fallback, query = '') {
   return async (path, init, navigation = false) => {
     attempts.length = 0;
     const request = new Request(new URL(path, bucket), init);
-    if (navigation) Object.defineProperty(request, 'mode', { value: 'navigate' });
+    // A tab asks for a "document"; pass 'iframe' for a page loading inside the launcher's frame.
+    if (navigation) {
+      Object.defineProperty(request, 'mode', { value: 'navigate' });
+      Object.defineProperty(request, 'destination', { value: navigation === true ? 'document' : navigation });
+    }
     let result;
     handler({ request, respondWith(promise) { result = promise; } });
     return { response: await result, attempts: [...attempts] };
@@ -43,6 +47,21 @@ test('Soundboard leaves root worker registration to the site', () => {
   for (const name of ['index', 'og']) {
     assert.doesNotMatch(read('static/tools/soundboard/' + name + '.html'), /serviceWorker\s*\.register\s*\(/);
   }
+});
+
+test('hosted worker sends the bare bucket address to the launcher page', async () => {
+  const dispatch = worker(false);
+  for (const path of ['/', '/?entry=bucket']) {
+    const { response, attempts } = await dispatch(path, {}, true);
+    assert.equal(response.status, 302, path);
+    assert.equal(response.headers.get('location'), bucket + '/index.html', path);
+    assert.deepEqual(attempts, [], path);
+  }
+  // The home page inside the launcher's frame, and plain fetches of /, still go to the site.
+  const framed = await dispatch('/', {}, 'iframe');
+  assert.equal(framed.response.status, 502);
+  assert.deepEqual(framed.attempts, ['include']);
+  assert.deepEqual((await dispatch('/')).attempts, ['include']);
 });
 
 for (const fallback of [false, true]) {

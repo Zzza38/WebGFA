@@ -135,11 +135,12 @@ test('WebGFA session confirmation', async t => {
     await page.goto(launcher + '/index.html');
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
     await submit(page, launcher + '/login/');
-    await page.getByRole('heading', { name: 'Catalog' }).waitFor();
+    // This tab is not inside the launcher's frame, so the worker sends its move to / back to the launcher page.
+    await page.waitForURL(launcher + '/index.html');
     assert.equal(await who(page), 'Student');
     await page.goto(origin);
     assert.equal(await who(page), 'guest');
-    await page.goto(launcher + '/');
+    await page.goto(launcher + '/index.html');
     assert.equal(await who(page), 'Student');
   });
 });

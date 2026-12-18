@@ -42,7 +42,7 @@ async function origins(t) {
   // worker and toolbar, with a tiny deterministic catalog and no external services.
   const home = (await source('static/index.html')).replace('<body>',
     '<body><script type="module" src="/assets/js/about-blank.js"></script>');
-  site.get('/', (_, reply) => reply.type('text/html').send(home));
+  for (const path of ['/', '/browse']) site.get(path, (_, reply) => reply.type('text/html').send(home));
   site.get('/api/getTools', () => ({ base: { 'Local tool': '/tools/local/' } }));
   site.get('/api/getGames', () => ({ base: {} }));
   site.get('/api/getPopGames', () => ({}));
@@ -141,8 +141,21 @@ test('WebGFA browser entry paths', async t => {
     await startLauncher(context);
     const page = await context.newPage();
     await page.addInitScript(() => { window.open = () => null; });
-    await page.goto(launcher + '/?entry=bucket', { waitUntil: 'commit' });
-    await page.waitForURL(launcher + '/toolbar.html#page=' + launcher + '/?entry=bucket');
+    await page.goto(launcher + '/browse?entry=bucket', { waitUntil: 'commit' });
+    await page.waitForURL(launcher + '/toolbar.html#page=' + launcher + '/browse?entry=bucket');
     await checkHome(page, launcher);
+  });
+
+  await visit('bucket address without /index.html redirects to the launcher', async context => {
+    await startLauncher(context);
+    const opener = await context.newPage();
+    const [popup] = await Promise.all([
+      context.waitForEvent('page'),
+      opener.goto(launcher + '/?entry=bucket', { waitUntil: 'commit' }),
+    ]);
+    assert.equal(opener.url(), launcher + '/index.html');
+    assert.equal(await popup.evaluate(() => location.href), 'about:blank');
+    // The home page inside the launcher's frame is still the site, not another redirect.
+    await checkHome(popup.frameLocator('#site-frame'), launcher);
   });
 });

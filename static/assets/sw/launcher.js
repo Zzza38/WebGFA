@@ -53,6 +53,12 @@
     const url = new URL(event.request.url);
     const sameOrigin = url.origin === location.origin;
     if (sameOrigin && bypass.has(url.pathname)) return;
+    // The bucket address typed without /index.html is a tab asking for the launcher, not the site's home page.
+    // The home page inside the launcher is a frame ("iframe"), so it never takes this path.
+    if (sameOrigin && url.pathname === "/" && event.request.mode === "navigate" && event.request.destination === "document") {
+      event.respondWith(Response.redirect(new URL("/index.html", location.origin).href, 302));
+      return;
+    }
     const maybeProxied = Boolean(event.clientId) && event.request.mode !== "navigate"
       && (sameOrigin || PROXIED_GAMES.some(game => game.host === url.hostname)) && !(sameOrigin && proxiedGameAt(url.pathname));
     const canCache = offline?.eligible(event.request);
