@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.167",
+    "date": "2026-12-18",
+    "note": "Clicking around in Bloons TD 5 no longer keeps opening ninjakiwi.com in new tabs."
+  },
+  {
     "version": "2.0.166",
     "date": "2026-12-18",
     "note": "The about:blank launcher opens sooner and keeps other page styles away from its game frame."
