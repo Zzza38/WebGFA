@@ -27,36 +27,40 @@
     self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
   }
 
-  // Krillion (src/krillion.ts) is served under KRILLION and normally installs its own worker to send its
-  // root-relative requests (/_next/..., /api/...) back under that prefix. Here this worker already controls
-  // the page, so Krillion's never installs, and this one does that job for requests from Krillion's frames.
-  const KRILLION = "/games/krillion/play";
-  const KRILLION_HOST = "krillion.io";
-  const krillionClients = new Map();
-  const underKrillion = path => path === KRILLION || path.startsWith(KRILLION + "/");
+  // Krillion and Unkrillion (src/proxied-game.ts) are served under a prefix each, and normally install their own
+  // worker to send the app's root-relative requests (/_next/..., /assets/..., /api/...) back under that prefix.
+  // Here this worker already controls the page, so theirs never installs, and this one does that job for
+  // requests from their frames.
+  const PROXIED_GAMES = [
+    { prefix: "/games/krillion/play", host: "krillion.io" },
+    { prefix: "/games/unkrillion/play", host: "unkrillion.io" },
+  ];
+  const proxiedClients = new Map();
+  const proxiedGameAt = path => PROXIED_GAMES.find(game => path === game.prefix || path.startsWith(game.prefix + "/"));
 
-  async function fromKrillion(clientId) {
-    if (!clientId) return false;
-    if (!krillionClients.has(clientId)) {
+  async function proxiedGameOf(clientId) {
+    if (!clientId) return undefined;
+    if (!proxiedClients.has(clientId)) {
       const client = await self.clients.get(clientId);
-      if (!client) return false;
-      if (krillionClients.size > 200) krillionClients.clear();
-      krillionClients.set(clientId, underKrillion(new URL(client.url).pathname));
+      if (!client) return undefined;
+      if (proxiedClients.size > 200) proxiedClients.clear();
+      proxiedClients.set(clientId, proxiedGameAt(new URL(client.url).pathname));
     }
-    return krillionClients.get(clientId);
+    return proxiedClients.get(clientId);
   }
 
   self.addEventListener("fetch", event => {
     const url = new URL(event.request.url);
     const sameOrigin = url.origin === location.origin;
     if (sameOrigin && bypass.has(url.pathname)) return;
-    const maybeKrillion = Boolean(event.clientId) && event.request.mode !== "navigate"
-      && (sameOrigin || url.hostname === KRILLION_HOST) && !(sameOrigin && underKrillion(url.pathname));
+    const maybeProxied = Boolean(event.clientId) && event.request.mode !== "navigate"
+      && (sameOrigin || PROXIED_GAMES.some(game => game.host === url.hostname)) && !(sameOrigin && proxiedGameAt(url.pathname));
     const canCache = offline?.eligible(event.request);
-    if (!sameOrigin && !maybeKrillion && !canCache) return;
+    if (!sameOrigin && !maybeProxied && !canCache) return;
     event.respondWith((async () => {
-      if (maybeKrillion && await fromKrillion(event.clientId)) {
-        return proxy(event.request, new URL(KRILLION + url.pathname + url.search, location.origin));
+      const game = maybeProxied ? await proxiedGameOf(event.clientId) : undefined;
+      if (game && (sameOrigin || game.host === url.hostname)) {
+        return proxy(event.request, new URL(game.prefix + url.pathname + url.search, location.origin));
       }
       if (canCache) return offline.respond(event);
       const response = await (sameOrigin ? proxy(event.request) : fetch(event.request));
@@ -124,7 +128,7 @@
     return (request.method === "GET" || request.method === "HEAD") &&
       request.credentials !== "omit" && !request.headers.has("authorization") &&
       !request.signal.aborted && !isFrameLoad(request) &&
-      /^\/games\/(?!roblox\/|catalog\/|krillion\/play\/).+\.[a-z0-9_]+$/i.test(url.pathname) &&
+      /^\/games\/(?!roblox\/|catalog\/|(?:un)?krillion\/play\/).+\.[a-z0-9_]+$/i.test(url.pathname) &&
       !/\/api\/|\.html?$/i.test(url.pathname);
   }
 

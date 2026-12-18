@@ -35,7 +35,7 @@ function publicPath(value: string) {
 
 function gamePath(name: string) {
   return name.startsWith("/games/") &&
-    !/^\/games\/(?:roblox|catalog)(?:\/|$)|^\/games\/krillion\/play(?:\/|$)/i.test(name);
+    !/^\/games\/(?:roblox|catalog)(?:\/|$)|^\/games\/(?:un)?krillion\/play(?:\/|$)/i.test(name);
 }
 
 export function isOfflineAsset(requestUrl: string) {

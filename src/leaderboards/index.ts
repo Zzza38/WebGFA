@@ -28,9 +28,10 @@ import polyTrack from "./games/poly-track.js";
 import spaceWaves from "./games/space-waves.js";
 import brotato from "./games/brotato.js";
 import globle from "./games/globle.js";
+import unkrillion, { finishStaleRuns as finishStaleUnkrillion, refreshStreaks as refreshUnkrillionStreaks, unkrillionDay } from "./games/unkrillion.js";
 
 // ---- Register adapters here (one import above, one entry below). ----
-const registered: Adapter[] = [krillion, game2048, tunnelRush, btd2, btd3, btd4, btd5, bloonsPlayerPack, slope, slope2, run1, run2, run3, cubefield, coreBall, suika, cookieClicker, clickerHeroesRemake, clickerHeroesUpdated, bitlife, retroBowl, gunspin, ballBlast, stickmanHook, stickmanHookStandalone, polyTrack, spaceWaves, brotato, globle];
+const registered: Adapter[] = [krillion, game2048, tunnelRush, btd2, btd3, btd4, btd5, bloonsPlayerPack, slope, slope2, run1, run2, run3, cubefield, coreBall, suika, cookieClicker, clickerHeroesRemake, clickerHeroesUpdated, bitlife, retroBowl, gunspin, ballBlast, stickmanHook, stickmanHookStandalone, polyTrack, spaceWaves, brotato, globle, unkrillion];
 
 /** Boards with their own stats, by id. Only games with an adapter have a board: the owner wants scores, not playtime. */
 export const adapters = new Map<string, Adapter>();
@@ -182,13 +183,19 @@ export function startLeaderboards() {
     }
   });
   let lastDay = "";
+  let lastUnkrillionDay = "";
   const tick = () => {
     try {
       finishStaleRuns();
+      finishStaleUnkrillion();
       const day = krillionDay();
       if (day !== lastDay) {
         lastDay = day;
         refreshStreaks();
+      }
+      if (unkrillionDay() !== lastUnkrillionDay) {
+        lastUnkrillionDay = unkrillionDay();
+        refreshUnkrillionStreaks();
       }
     } catch (error) {
       console.error("Leaderboard: periodic job failed:", error);

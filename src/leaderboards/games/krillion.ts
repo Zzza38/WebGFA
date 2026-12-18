@@ -20,80 +20,49 @@
 // Those are imported once, checked for consistency (tier scores add up, 7 prompts, 700 max), and only for
 // games played before the proxy started watching. After that, saves are never used for Krillion.
 import { db, metadata, users } from "../../database.js";
-import { replacePlayer, clearPlayer, type SeriesPoint } from "../store.js";
-import type { Adapter, ProfileExtra } from "../types.js";
+import { PROMPTS, dayIndex, parseJson, promptRunBoard, readPrompts, type PromptResult, type RunRow } from "./prompt-runs.js";
 
 export const GAME = "Krillion";
-const PROMPTS = 7;
-const TIERS: Record<string, { score: number; label: string; color: string }> = {
-  krillion: { score: 100, label: "Krillion", color: "#ffd166" },
-  deepcut: { score: 85, label: "Deep cut", color: "#c77dff" },
-  rare: { score: 60, label: "Rare", color: "#5fd4bf" },
-  schooler: { score: 30, label: "Schooler", color: "#4ea8ff" },
-  tooclever: { score: 15, label: "Too clever", color: "#ff9f6b" },
-  plankton: { score: 10, label: "Plankton", color: "#8fa3b8" },
-};
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS krillion_runs (
-    player TEXT NOT NULL,
-    run_id TEXT NOT NULL,
-    mode TEXT NOT NULL,
-    puzzle TEXT NOT NULL,
-    prompts TEXT NOT NULL DEFAULT '{}',
-    started_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    completed_at INTEGER,
-    better_than REAL,
-    source TEXT NOT NULL DEFAULT 'proxy',
-    PRIMARY KEY (player, run_id)
-  );
-  CREATE INDEX IF NOT EXISTS idx_krillion_runs_puzzle ON krillion_runs(player, puzzle);
-  CREATE INDEX IF NOT EXISTS idx_krillion_runs_open ON krillion_runs(completed_at, updated_at);
-`);
-
-interface PromptResult { t: string | null; s: number; n: number }
-interface RunRow {
-  player: string; run_id: string; mode: string; puzzle: string; prompts: string;
-  started_at: number; updated_at: number; completed_at: number | null; better_than: number | null; source: string;
-}
-
-const sql = {
-  run: db.prepare("SELECT * FROM krillion_runs WHERE player = ? AND run_id = ?"),
-  openRun: db.prepare("SELECT * FROM krillion_runs WHERE player = ? AND puzzle = ? AND completed_at IS NULL ORDER BY updated_at DESC LIMIT 1"),
-  insert: db.prepare(`INSERT OR IGNORE INTO krillion_runs (player, run_id, mode, puzzle, prompts, started_at, updated_at, completed_at, source)
-    VALUES (@player, @run_id, @mode, @puzzle, @prompts, @started_at, @updated_at, @completed_at, @source)`),
-  setPrompts: db.prepare("UPDATE krillion_runs SET prompts = ?, updated_at = ? WHERE player = ? AND run_id = ?"),
-  complete: db.prepare("UPDATE krillion_runs SET completed_at = ?, better_than = coalesce(?, better_than) WHERE player = ? AND run_id = ? AND completed_at IS NULL"),
-  finished: db.prepare("SELECT * FROM krillion_runs WHERE player = ? AND completed_at IS NOT NULL ORDER BY completed_at, run_id"),
-  stale: db.prepare("SELECT player, run_id, prompts, updated_at FROM krillion_runs WHERE completed_at IS NULL AND updated_at < ? LIMIT 500"),
-};
 
 /** Krillion's day rolls over at midnight US Eastern. */
 const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
 export function krillionDay(at = Date.now()) {
   return dayFormat.format(at);
 }
-const dayMs = 86_400_000;
-const dayIndex = (date: string) => Math.round(Date.parse(date + "T12:00:00Z") / dayMs);
 
-function readPrompts(text: string): Record<string, PromptResult> {
-  try {
-    const value = JSON.parse(text);
-    return value && typeof value === "object" ? value : {};
-  } catch {
-    return {};
-  }
-}
-
-function parseJson(text: string): Record<string, unknown> | null {
-  try {
-    const value = JSON.parse(text);
-    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
+const board = promptRunBoard({
+  id: "krillion",
+  title: "Krillion",
+  game: GAME,
+  summary: "Name the answer nobody else thinks of. Results come straight from Krillion's own judging, and only your first run of each puzzle counts.",
+  table: "krillion_runs",
+  excludedKey: "lb_krillion_excluded_runs",
+  tiers: {
+    krillion: { score: 100, label: "Krillion", color: "#ffd166" },
+    deepcut: { score: 85, label: "Deep cut", color: "#c77dff" },
+    rare: { score: 60, label: "Rare", color: "#5fd4bf" },
+    schooler: { score: 30, label: "Schooler", color: "#4ea8ff" },
+    tooclever: { score: 15, label: "Too clever", color: "#ff9f6b" },
+    plankton: { score: 10, label: "Plankton", color: "#8fa3b8" },
+  },
+  gems: "Krillions",
+  daily: "daily dive",
+  splitTitle: "How deep the answers go",
+  gamesDescription: "Puzzles finished: dailies, Unlimited, Archive and packs.",
+  day: krillionDay,
+  init() {
+    if (!metadata.get("lb_krillion_since")) metadata.set("lb_krillion_since", String(Date.now()));
+    setImmediate(() => {
+      try {
+        importExistingSaves();
+      } catch (error) {
+        console.error("Krillion leaderboard: save import failed:", error);
+      }
+    });
+  },
+});
+const { sql, tiers: TIERS, rebuild } = board;
+export const { refreshStreaks, finishStaleRuns, excludeRun } = board;
 
 // ---------- Recording from the proxy ----------
 
@@ -179,123 +148,6 @@ function recordFinish(player: string, puzzle: string, runId: string | null, outp
   return sql.complete.run(now, betterThan, player, run.run_id).changes > 0;
 }
 
-/** A game whose 7 prompts all got an answer but never sent "complete" (closed tab, lost connection) counts once it goes quiet. */
-export function finishStaleRuns(now = Date.now()) {
-  const players = new Set<string>();
-  db.transaction(() => {
-    for (const row of sql.stale.all(now - 20 * 60_000) as Pick<RunRow, "player" | "run_id" | "prompts" | "updated_at">[]) {
-      if (Object.keys(readPrompts(row.prompts)).length < PROMPTS) continue;
-      sql.complete.run(row.updated_at, null, row.player, row.run_id);
-      players.add(row.player);
-    }
-  }).immediate();
-  for (const player of players) rebuild(player);
-  // Unfinished runs older than two weeks are dropped.
-  db.prepare("DELETE FROM krillion_runs WHERE completed_at IS NULL AND updated_at < ?").run(now - 14 * dayMs);
-}
-
-// ---------- Stats from the recorded games ----------
-
-interface Game { run: RunRow; score: number; correct: number; gems: number; tiers: (string | null)[] }
-
-function scoreRun(run: RunRow): Game {
-  const prompts = Object.values(readPrompts(run.prompts)).slice(0, PROMPTS);
-  const tiers = prompts.map(prompt => prompt.t && Object.hasOwn(TIERS, prompt.t) ? prompt.t : null);
-  while (tiers.length < PROMPTS) tiers.push(null);
-  const score = tiers.reduce((sum, tier) => sum + (tier ? TIERS[tier].score : 0), 0);
-  return { run, score, correct: tiers.filter(Boolean).length, gems: tiers.filter(tier => tier === "krillion").length, tiers };
-}
-
-/** The player's counted games: the first finished run of each puzzle, oldest first. */
-function countedGames(player: string): Game[] {
-  const seen = new Set<string>();
-  const games: Game[] = [];
-  for (const run of sql.finished.all(player) as RunRow[]) {
-    if (seen.has(run.puzzle)) continue;
-    seen.add(run.puzzle);
-    games.push(scoreRun(run));
-  }
-  return games;
-}
-
-function streakEnding(days: Set<number>, last: number) {
-  let streak = 0;
-  while (days.has(last - streak)) streak++;
-  return streak;
-}
-
-// Runs an admin took out of Best: a JSON list of run_ids. They still count for games, average, accuracy,
-// Krillions and streaks; only Best and the per-game series (which feeds week and month Best) skip them.
-const EXCLUDED_KEY = "lb_krillion_excluded_runs";
-
-function excludedRuns(): Set<string> {
-  try {
-    const list = JSON.parse(metadata.get(EXCLUDED_KEY) ?? "[]");
-    return new Set(Array.isArray(list) ? list.filter(id => typeof id === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-export function excludeRun(runId: string) {
-  const runs = excludedRuns();
-  runs.add(runId);
-  metadata.set(EXCLUDED_KEY, JSON.stringify([...runs]));
-}
-
-/** Rebuilds a player's Krillion stats and their history from the recorded games. Idempotent. */
-export function rebuild(player: string) {
-  const games = countedGames(player);
-  const excluded = excludedRuns();
-  const points: SeriesPoint[] = [];
-  let total = 0, best = 0, correct = 0, answered = 0, gems = 0, bestStreak = 0, streak = 0;
-  const days = new Set<number>();
-  for (const [index, game] of games.entries()) {
-    const at = game.run.completed_at!;
-    const ref = game.run.run_id;
-    const ranked = !excluded.has(game.run.run_id);
-    total += game.score;
-    if (ranked) best = Math.max(best, game.score);
-    correct += game.correct;
-    answered += PROMPTS;
-    gems += game.gems;
-    if (game.run.mode === "daily") {
-      const day = dayIndex(game.run.puzzle.slice(6));
-      days.add(day);
-      streak = streakEnding(days, day);
-      bestStreak = Math.max(bestStreak, streak);
-    }
-    const played = index + 1;
-    const add = (stat: string, value: number) => points.push({ stat, value, at, ref });
-    if (ranked) add("game", game.score);
-    add("games", played);
-    add("avg", total / played);
-    add("best", best);
-    add("correct", correct);
-    add("answered", answered);
-    add("accuracy", correct / answered);
-    add("gems", gems);
-    add("best_streak", bestStreak);
-    if (game.run.mode === "daily") add("streak", streak);
-  }
-  if (!games.length) {
-    clearPlayer(adapter.id, player);
-    return;
-  }
-  const lastAt = games[games.length - 1].run.completed_at!;
-  // A streak is still alive if the last daily was today or yesterday (Krillion time).
-  const today = dayIndex(krillionDay());
-  const current = days.has(today) ? streakEnding(days, today) : days.has(today - 1) ? streakEnding(days, today - 1) : 0;
-  const finals = { games: games.length, avg: total / games.length, best, correct, answered, accuracy: correct / answered, gems, streak: current, best_streak: bestStreak };
-  replacePlayer(adapter, player, points, Object.entries(finals).map(([stat, value]) => ({ stat, value, at: lastAt })));
-}
-
-/** Streaks end at midnight even when nobody plays, so recheck the players who had one going. */
-export function refreshStreaks() {
-  const players = db.prepare("SELECT player FROM lb_current WHERE board = ? AND stat = 'streak' AND value > 0").all(adapter.id) as { player: string }[];
-  for (const { player } of players) rebuild(player);
-}
-
 // ---------- One-time import from saves made before the proxy watched ----------
 
 function runFromResults(results: unknown, claimedScore: unknown): Record<string, PromptResult> | null {
@@ -365,126 +217,10 @@ function importExistingSaves() {
   metadata.set("lb_krillion_imported", new Date().toISOString());
 }
 
-// ---------- Profile extras ----------
-
-function profileExtras(player: string): ProfileExtra[] {
-  const games = countedGames(player);
-  const dailies = games.filter(game => game.run.mode === "daily").slice(-30);
-  const tierCounts = new Map<string, number>();
-  let misses = 0;
-  for (const game of games) {
-    for (const tier of game.tiers) {
-      if (tier) tierCounts.set(tier, (tierCounts.get(tier) ?? 0) + 1);
-      else misses++;
-    }
-  }
-  const extras: ProfileExtra[] = [];
-  if (dailies.length) {
-    extras.push({
-      kind: "bars", title: "Daily dive results", note: "Last 30 daily dives, out of 700", max: 700,
-      points: dailies.map(game => ({ label: game.run.puzzle.slice(6), value: game.score, at: game.run.completed_at! })),
-    });
-  }
-  if (games.length) {
-    extras.push({
-      kind: "split", title: "How deep the answers go", note: `${games.length * PROMPTS} prompts`,
-      parts: [
-        ...Object.entries(TIERS).map(([id, tier]) => ({ label: tier.label, value: tierCounts.get(id) ?? 0, color: tier.color })),
-        { label: "Miss", value: misses, color: "#5a6472" },
-      ],
-    });
-  }
-  return extras;
-}
-
-// ---------- Adapter ----------
-
-const adapter: Adapter = {
-  id: "krillion",
-  title: "Krillion",
-  games: [{ name: GAME }],
-  summary: "Name the answer nobody else thinks of. Results come straight from Krillion's own judging, and only your first run of each puzzle counts.",
-  source: "server",
-  primary: "best",
-  charts: ["avg", "game", "accuracy"],
-  stats: [
-    {
-      id: "best", label: "Best game", type: "score", sort: "desc", format: "int",
-      description: "Highest score in one game, out of 700.",
-      period: { agg: "max", of: "game" }, bounds: { min: 0, max: 700, integer: true },
-    },
-    {
-      id: "avg", label: "Average", type: "rating", sort: "desc", format: "decimal",
-      description: "Average score per game, out of 700. Needs 3 games.",
-      qualify: { stat: "games", min: 3 }, period: { agg: "avg", of: "game", min: 3 },
-      bounds: { min: 0, max: 700 },
-    },
-    {
-      id: "games", label: "Games", type: "count", sort: "desc", format: "int",
-      description: "Puzzles finished: dailies, Unlimited, Archive and packs.",
-      period: { agg: "count", of: "game" }, bounds: { min: 0, integer: true },
-    },
-    {
-      id: "accuracy", label: "Accuracy", type: "ratio", sort: "desc", format: "percent",
-      description: "Share of prompts answered (anything but a miss). Needs 3 games.",
-      ratio: ["correct", "answered"], qualify: { stat: "games", min: 3 }, period: { agg: "delta" },
-    },
-    {
-      id: "gems", label: "Krillions", type: "count", sort: "desc", format: "int",
-      description: "Answers in the 100-point top tier.",
-      period: { agg: "delta" }, bounds: { min: 0, integer: true },
-    },
-    {
-      id: "streak", label: "Daily streak", type: "count", sort: "desc", format: "int",
-      description: "Daily dives finished in a row, up to today.",
-      bounds: { min: 0, integer: true },
-    },
-    {
-      id: "best_streak", label: "Best streak", type: "count", sort: "desc", format: "int",
-      description: "Longest run of daily dives in a row.",
-      bounds: { min: 0, integer: true },
-    },
-    { id: "game", label: "Game score", type: "score", sort: "desc", format: "int", hidden: true, bounds: { min: 0, max: 700, integer: true } },
-    { id: "correct", label: "Answered", type: "count", sort: "desc", format: "int", hidden: true },
-    { id: "answered", label: "Prompts", type: "count", sort: "desc", format: "int", hidden: true },
-  ],
-  mergeGuest(guest, account) {
-    db.transaction(() => {
-      db.prepare("UPDATE OR IGNORE krillion_runs SET player = ? WHERE player = ?").run(account, guest);
-      db.prepare("DELETE FROM krillion_runs WHERE player = ?").run(guest);
-    }).immediate();
-    clearPlayer(adapter.id, guest);
-    rebuild(account);
-  },
-  reset(player) {
-    db.prepare("DELETE FROM krillion_runs WHERE player = ?").run(player);
-  },
-  excludeBest(player) {
-    const excluded = excludedRuns();
-    const top = countedGames(player).filter(game => !excluded.has(game.run.run_id))
-      .reduce<Game | null>((most, game) => !most || game.score > most.score ? game : most, null);
-    if (!top) return null;
-    excludeRun(top.run.run_id);
-    rebuild(player);
-    return top.score;
-  },
-  profileExtras,
-  init() {
-    if (!metadata.get("lb_krillion_since")) metadata.set("lb_krillion_since", String(Date.now()));
-    setImmediate(() => {
-      try {
-        importExistingSaves();
-      } catch (error) {
-        console.error("Krillion leaderboard: save import failed:", error);
-      }
-    });
-  },
-};
+export default board.adapter;
 
 /** Save sync hook: dailies from before the proxy watched can still arrive in a save uploaded later. */
 export function krillionSaveUploaded(username: string, storage: Record<string, string>, savedAt: number) {
   if (!users.get(username)) return;
   importFromSave(username, storage, savedAt, false);
 }
-
-export default adapter;

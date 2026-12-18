@@ -38,6 +38,7 @@ import { startLoadFailures } from "./load-failures.js";
 import { registerAppLogins } from "./app-logins.js";
 import { registerWebSsh } from "./webssh.js";
 import { registerKrillion } from "./krillion.js";
+import { registerUnkrillion } from "./unkrillion.js";
 import { onAccountRenamed, renameGate, renameInRequestLog } from "./account-rename.js";
 import { registerHappyWheelsProxy } from "./hw-proxy.js";
 import { shieldGamePage } from "./ad-shield.js";
@@ -336,6 +337,7 @@ registerP2P(fastify, () => stampedAsset("/assets/js/p2p.js"));
 registerDebugReports(fastify);
 registerLeaderboards(fastify);
 registerKrillion(fastify);
+registerUnkrillion(fastify);
 // Lets Happy Wheels reach its level API on totaljerkface.com (only that API).
 registerHappyWheelsProxy(fastify);
 // Proxies the Rookery self-play backend (engine files + session/upload API) for the background self-play.

@@ -35,7 +35,7 @@ function shortUrl(href) {
 }
 
 function isProxied(url) {
-    return /^(?:\/scramjet\/go\/|\/games\/krillion\/play(?:\/|$))/.test(url.pathname);
+    return /^(?:\/scramjet\/go\/|\/games\/(?:un)?krillion\/play(?:\/|$))/.test(url.pathname);
 }
 
 // A proxied page's own origin and path (no query, no fragment), decoded from /scramjet/go/.

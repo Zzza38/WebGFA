@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.159",
+    "date": "2026-12-18",
+    "notes": [
+      "Added Unkrillion, Krillion in reverse: you get the answer and write the rarest prompt that still fits. It has its own leaderboard, and its saves follow your account like Krillion's.",
+      "Links between Krillion and Unkrillion open the other game on WebGFA instead of leaving the site."
+    ]
+  },
+  {
     "version": "2.0.158",
     "date": "2026-12-18",
     "notes": [

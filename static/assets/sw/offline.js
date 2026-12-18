@@ -64,7 +64,7 @@
   const isBundle = name => /^\/games\/bundle-files\//.test(name);
   const htmlPath = name => /\.html?$/i.test(name) || !/\.[a-z\d]+$/i.test(name.split("/").pop());
   const playable = name => name.startsWith("/games/") &&
-    !/^\/games\/(?:roblox|catalog)(?:\/|$)|^\/games\/krillion\/play(?:\/|$)/i.test(name);
+    !/^\/games\/(?:roblox|catalog)(?:\/|$)|^\/games\/(?:un)?krillion\/play(?:\/|$)/i.test(name);
 
   function safeName(url) {
     try {
@@ -870,7 +870,7 @@
         return;
       }
       if (event.data?.type === "webgfa-offline-debug" && event.ports[0]) {
-        if (/^\/(?:scramjet\/go\/|games\/krillion\/play(?:\/|$))/.test(url.pathname)) return;
+        if (/^\/(?:scramjet\/go\/|games\/(?:un)?krillion\/play(?:\/|$))/.test(url.pathname)) return;
         const port = event.ports[0];
         event.waitUntil(openIndex().then(state => {
           // The index already knows byte counts, so a debug report doesn't have to open every cached response.
