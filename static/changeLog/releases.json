@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.164",
+    "date": "2026-12-18",
+    "note": "Tiny Fishing, Retro Bowl OLD, Amidst the Sky and Idle Breakout read their game files correctly through the school launcher. Tiny Fishing and Retro Bowl OLD no longer stay on a blank screen there."
+  },
+  {
     "version": "2.0.163",
     "date": "2026-12-18",
     "note": "Retro Bowl loads through the school launcher again instead of staying on a black screen."
