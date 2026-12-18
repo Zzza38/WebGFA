@@ -38,6 +38,7 @@ import { startLoadFailures } from "./load-failures.js";
 import { registerAppLogins } from "./app-logins.js";
 import { registerWebSsh } from "./webssh.js";
 import { registerKrillion } from "./krillion.js";
+import { onAccountRenamed, renameGate, renameInRequestLog } from "./account-rename.js";
 import { registerHappyWheelsProxy } from "./hw-proxy.js";
 import { shieldGamePage } from "./ad-shield.js";
 import { registerSelfplay } from "./selfplay.js";
@@ -325,6 +326,8 @@ fastify.register(fastifyMultipart, {
 
 // Handlers
 fastify.addHook("onRequest", handleGuestSession);
+// Accounts an admin asked to choose a new username can't use the site until they do (src/account-rename.ts).
+fastify.addHook("onRequest", renameGate(pathname => isHtmlRequest(normalizePath(pathname))));
 registerChat(fastify, path.resolve(__dirname, ".."), req => panicTag() + toolTag(req, "Messaging"));
 registerQuasar(fastify, req => toolTag(req, "Quasar"));
 registerSaves(fastify);
@@ -465,6 +468,21 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
     return reply;
   }
 }
+
+// The request log names accounts too, so a rename rewrites its rows (under the log's write lock).
+onAccountRenamed(async (oldName, newName) => {
+  const file = path.resolve(__dirname, "../logs/webgfa.csv");
+  const job = csvWriteLock.then(async () => {
+    let text: string;
+    try { text = await fs.promises.readFile(file, "utf8"); } catch { return; }
+    const result = renameInRequestLog(text, oldName, newName);
+    if (!result.changed) return;
+    await fs.promises.writeFile(file + ".renaming", result.text, { mode: 0o600 });
+    await fs.promises.rename(file + ".renaming", file);
+  });
+  csvWriteLock = job.catch(error => console.error("Couldn't rename accounts in the request log:", error));
+  await csvWriteLock;
+});
 
 async function handleGuestSession(
   request: FastifyRequest,

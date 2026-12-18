@@ -1,0 +1,40 @@
+const form = document.getElementById('renameForm');
+const alertText = document.getElementById('alertText');
+const rule = /^[A-Za-z0-9_-]{3,30}$/;
+
+form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = form.querySelector('button[type="submit"]');
+    if (button.disabled) return;
+    const username = form.username.value.trim();
+    alertText.textContent = '';
+    if (!rule.test(username)) {
+        alertText.textContent = 'Usernames are 3 to 30 letters, numbers, dashes or underscores.';
+        return;
+    }
+    button.disabled = true;
+    try {
+        const response = await fetch('/api/choose-username', {
+            method: 'POST', cache: 'no-store', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username }),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (response.ok) {
+            try { localStorage.setItem('username', body.username); } catch { /* storage off */ }
+            location.href = '/';
+            return;
+        }
+        if (response.status === 403 && !body.error) location.href = '/login/';
+        alertText.textContent = body.error || (response.status >= 500 ? 'The site is unavailable. Try again in a moment.' : 'That didn\'t work. Try another name.');
+    } catch {
+        alertText.textContent = "Couldn't reach the site. Check your connection and try again.";
+    } finally {
+        button.disabled = false;
+    }
+});
+
+document.getElementById('logout').addEventListener('click', async () => {
+    try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin', redirect: 'manual' }); } catch { /* still leave */ }
+    location.href = '/login/';
+});

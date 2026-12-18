@@ -27,6 +27,10 @@ export function injectHead(markup: string) {
   });
 }
 
+function trpcProcedures(path: string) {
+  try { return decodeURIComponent(path).split(','); } catch { return ['profile.save']; }
+}
+
 export function registerChat(app: FastifyInstance, root: string, pageTags: (request: FastifyRequest) => string) {
   const dir = path.join(root, '.webgfa-chat');
   const secret = randomBytes(32).toString('hex');
@@ -73,6 +77,11 @@ export function registerChat(app: FastifyInstance, root: string, pageTags: (requ
     }
     if (!/^\/(?:tools\/messages(?:\/(?:context\/?|sw\.js)?)?|_next\/static\/[\w./%-]+|api\/(?:trpc\/[\w.,%-]+|avatars\/[\w-]+|chat\/(?:events|images\/[\w-]+\/[\w-]+)))$/.test(pathname)) return;
     if (pathname.includes('..') || /%2[ef]|%5c/i.test(pathname)) return reply.code(400).send();
+    // Names in Messages are WebGFA usernames, which pass the username filter. The chat app can also save a
+    // display name of its own, which WebGFA's Messages never offers, so that call is refused here.
+    if (pathname.startsWith('/api/trpc/') && trpcProcedures(pathname.slice(10)).includes('profile.save')) {
+      return reply.code(403).send({ error: { message: 'Display names come from your WebGFA username.' } });
+    }
     let port: number;
     try { port = await start(); }
     catch (error) {

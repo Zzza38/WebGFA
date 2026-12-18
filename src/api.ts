@@ -27,6 +27,16 @@ import { getArtworkBundle } from "./artwork.js";
 import { allowedTools, inheritGuestTaste } from "./recommendation-api.js";
 import { importLegacyBackup, legacyAccountBackup } from "./saves.js";
 import { mergeGuestProgress } from "./leaderboards/index.js";
+import { accountForOldName, chooseNewUsername, renameAccount, renameRequired, renameRequiredAccounts, setRenameRequired } from "./account-rename.js";
+import { NAME_NOT_ALLOWED, blockedWord, filterLists, setFilterLists, usernameAllowed } from "./username-filter.js";
+
+/** Existing accounts the username filter catches, with the word each one matched. Admin only. */
+function filterMatches() {
+  return users.getAll().flatMap(account => {
+    const word = blockedWord(account.username);
+    return word ? [{ username: account.username, word }] : [];
+  });
+}
 
 function isAdmin(user: DbUser | undefined) {
   return Boolean(user?.permissions?.split(",").some(role => role.trim() === "admin"));
@@ -179,7 +189,8 @@ export async function handleLogin(request: FastifyRequest, reply: FastifyReply) 
   const { username: typed, password } = request.body as LoginRequest;
 
   // Usernames ignore capitalization at login ("sammy" logs into "Sammy"). Everything after uses the stored spelling.
-  const dbUser = typeof typed === "string" && typed.length <= 50 ? users.findByName(typed) : undefined;
+  // An account that has to pick a new name also logs in with its old names, which lead only to the rename screen.
+  const dbUser = typeof typed === "string" && typed.length <= 50 ? users.findByName(typed) ?? accountForOldName(typed) : undefined;
   if (!dbUser) return reply.code(403).send("User doesn't exist");
   const username = dbUser.username;
   if (dbUser.creation_id?.startsWith("signup:")) return reply.code(403).send("Finish verifying your email first.");
@@ -194,6 +205,7 @@ export async function handleLogin(request: FastifyRequest, reply: FastifyReply) 
     // Only set cookie after DB write succeeds
     reply.cookie("uid", uid, SESSION_COOKIE);
     reply.header("X-WebGFA-Username", username);
+    if (renameRequired(username)) reply.header("X-WebGFA-Rename", "/account/rename/");
     return reply.code(200).send("Login successful");
   }
 
@@ -241,7 +253,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
       return handleInsights(service, request.query, reply);
     }
     // Handlers in postHandler that also answer GET: the reload signal pages poll, and the admin site controls read.
-    const readableByGet = new Set(["reload-signal", "admin-site-controls"]);
+    const readableByGet = new Set(["reload-signal", "admin-site-controls", "admin-username-filter"]);
     const postHandler = {
       logout: async () => {
         // Clear session cookie
@@ -287,6 +299,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
             typeof email !== "string" || email.length > 254 || !/^[^\s@,;<>:"()]+@[^\s@,;<>:"()]+\.[^\s@,;<>:"()]+$/.test(email)) {
           return reply.code(400).send("Invalid username or email.");
         }
+        if (!usernameAllowed(username)) return reply.code(400).send(NAME_NOT_ALLOWED);
         if (users.exists(username) || users.nameClash(username) || users.emailExists(email)) return reply.code(409).send("Username or email already in use.");
         const token = randomUUID();
         users.create({ username, password: randomUUID(), email, creation_id: token });
@@ -306,6 +319,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         if (typeof username !== "string" || !/^[a-zA-Z0-9_-]{3,30}$/.test(username)) {
           return reply.code(400).send("Usernames are 3 to 30 letters, numbers, dashes or underscores.");
         }
+        if (!usernameAllowed(username)) return reply.code(400).send(NAME_NOT_ALLOWED);
         if (typeof email !== "string" || email.length > 254 || !emailPattern.test(email)) {
           return reply.code(400).send("That email doesn't look right.");
         }
@@ -430,6 +444,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         if (!/^[a-zA-Z0-9_-]+$/.test(username)) {
           return reply.code(400).send("Invalid username format");
         }
+        if (!usernameAllowed(username)) return reply.code(400).send(NAME_NOT_ALLOWED);
 
         const existingUser = users.get(username);
         if (!existingUser) {
@@ -461,6 +476,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           if (!/^[a-zA-Z0-9_-]+$/.test(updatedUsername)) {
             return reply.code(400).send("Invalid username format");
           }
+          if (!usernameAllowed(updatedUsername)) return reply.code(400).send(NAME_NOT_ALLOWED);
           if (users.exists(updatedUsername) || users.nameClash(updatedUsername)) {
             return reply
               .code(409)
@@ -863,7 +879,43 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           newBalance,
         });
       },
+      "choose-username": async () => {
+        reply.header("Cache-Control", "private, no-store");
+        if (user === "guest") return reply.code(403).send({ error: "Log in first." });
+        const { username: wanted } = (request.body ?? {}) as Record<string, unknown>;
+        const result = chooseNewUsername(user, typeof wanted === "string" ? wanted.trim() : wanted);
+        if (!result.ok) return reply.code(result.status).send({ error: result.error });
+        return reply.send({ username: result.username });
+      },
       // Admin Panel Endpoints
+      "admin-rename-user": async () => {
+        if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
+        const { username: target, newUsername, requireNewName } = (request.body ?? {}) as Record<string, unknown>;
+        if (typeof target !== "string" || typeof newUsername !== "string") return reply.code(400).send({ error: "Send the username and the new username." });
+        const result = renameAccount(target, newUsername.trim(), { by: user, keepOldLogin: requireNewName === true || renameRequired(target) });
+        if (!result.ok) return reply.code(result.status).send({ error: result.error });
+        if (requireNewName === true) setRenameRequired(result.username, true, user);
+        return reply.send({ success: true, username: result.username, renameRequired: renameRequired(result.username) });
+      },
+      "admin-require-rename": async () => {
+        if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
+        const { username: target, required } = (request.body ?? {}) as Record<string, unknown>;
+        if (typeof target !== "string" || typeof required !== "boolean") return reply.code(400).send({ error: "Send a username and required true or false." });
+        if (target === user && required) return reply.code(400).send({ error: "You can't lock yourself out." });
+        if (!setRenameRequired(target, required, user)) return reply.code(404).send({ error: "No account with that username." });
+        return reply.send({ success: true, renameRequired: required });
+      },
+      "admin-username-filter": async () => {
+        if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
+        reply.header("Cache-Control", "private, no-store");
+        if (request.method === "POST") {
+          const { blocked, allowed } = (request.body ?? {}) as Record<string, unknown>;
+          const result = setFilterLists(blocked, allowed);
+          if ("error" in result) return reply.code(400).send(result);
+          return reply.send({ ...filterLists(), rejected: result.rejected, matches: filterMatches() });
+        }
+        return reply.send({ ...filterLists(), rejected: [], matches: filterMatches() });
+      },
       "admin-create-user": async () => {
         // Admin-only
         const currentUser = getCurrentUser();
@@ -898,6 +950,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
               "Invalid username format (alphanumeric, underscore, dash only)",
           });
         }
+        if (!usernameAllowed(username)) return reply.code(400).send({ error: NAME_NOT_ALLOWED });
 
         // Check if user already exists
         if (users.exists(username)) {
@@ -1307,7 +1360,9 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
 
         // Get all users including passwords for admin viewing
         const totals = accountTotals();
+        const mustRename = renameRequiredAccounts();
         const allUsers = users.getAll().map((u) => ({
+          renameRequired: mustRename.has(u.username),
           plays: totals.get(u.username)?.plays ?? 0,
           playtimeMs: totals.get(u.username)?.ms ?? 0,
           gamesPlayed: totals.get(u.username)?.games ?? 0,

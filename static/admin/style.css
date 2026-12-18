@@ -757,3 +757,12 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline
 .site-controls .announce-status {
     margin: 0;
 }
+
+/* Username filter (Users tab) */
+.name-filter { margin-top: 24px; }
+.name-filter summary { cursor: pointer; }
+.name-filter summary h3 { display: inline; font-size: 1.05rem; }
+.name-filter-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 12px 0; }
+.name-filter-lists label { display: grid; gap: 6px; }
+.name-filter-lists textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
+.name-filter-lists .modal-actions { grid-column: 1 / -1; align-items: center; }

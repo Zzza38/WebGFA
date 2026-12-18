@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.ico">
+    <title>Choose a new username</title>
+    <link rel="stylesheet" href="/assets/css/webgfa.css">
+    <style>
+        .accountBox .wg-help { margin-bottom: 20px; }
+        .alertText { color: var(--wg-danger, #ff6b6b); min-height: 1.5em; }
+    </style>
+</head>
+
+<body>
+    <script src="/assets/js/site.js"></script>
+
+    <header class="wg-masthead">
+        <div class="wg-shell wg-masthead__inner">
+            <span class="wg-wordmark"><img src="/favicon.ico" alt="" width="28" height="28"><span>WebGFA</span></span>
+        </div>
+    </header>
+
+    <main class="wg-shell wg-page wg-page--form">
+        <div class="wg-heading wg-rise">
+            <h1 class="wg-title">Choose a new username</h1>
+        </div>
+        <div id="container">
+            <section class="accountBox wg-panel wg-rise" style="--i: 1">
+                <p class="wg-help">An admin asked this account to pick a new username before using the site again.
+                    Your saves, coins, scores and messages all stay with you under the new name.</p>
+                <form id="renameForm" novalidate>
+                    <div class="wg-field">
+                        <label for="username">New username</label>
+                        <input id="username" name="username" type="text" autocomplete="username" minlength="3" maxlength="30"
+                            pattern="[A-Za-z0-9_\-]{3,30}" required autofocus spellcheck="false" autocapitalize="off">
+                    </div>
+                    <p class="wg-help">3 to 30 letters, numbers, dashes or underscores.</p>
+                    <div class="wg-actions">
+                        <button class="wg-btn wg-btn--block" type="submit">Save username</button>
+                    </div>
+                </form>
+                <p class="alertText" id="alertText" role="alert"></p>
+                <p class="wg-help"><button id="logout" class="wg-btn wg-btn--ghost" type="button">Log out instead</button></p>
+            </section>
+        </div>
+    </main>
+    <script src="main.js"></script>
+</body>
+
+</html>

@@ -263,7 +263,7 @@ function renderUsersTable(users) {
                     </button>
                 </div>
             </td>
-            <td>${renderPermissionBadge(user.permissions)}</td>
+            <td>${renderPermissionBadge(user.permissions)}${user.renameRequired ? '<span class="badge badge-test" title="Has to choose a new username before using the site">New name required</span>' : ''}</td>
             <td>${user.selfplay === undefined ? '<span class="cell-empty">Unavailable</span>' : `
                 <label class="in-check">
                     <input type="checkbox" class="selfplay-toggle" data-username="${escapeHtml(user.username)}"
@@ -456,6 +456,8 @@ function openEditUserModal(username) {
 
     document.getElementById('edit-username').value = username;
     document.getElementById('edit-username-display').textContent = username;
+    document.getElementById('edit-new-username').value = username;
+    document.getElementById('edit-rename-required').checked = Boolean(user.renameRequired);
     document.getElementById('edit-permissions').value = user.permissions.includes('admin') ? 'admin' : '';
     document.getElementById('edit-test').checked = isTestAccount(user.permissions);
     document.getElementById('edit-password').value = '';
@@ -466,7 +468,10 @@ function openEditUserModal(username) {
 }
 
 async function updateUser() {
-    const username = document.getElementById('edit-username').value;
+    let username = document.getElementById('edit-username').value;
+    const newUsername = document.getElementById('edit-new-username').value.trim();
+    const renameRequired = document.getElementById('edit-rename-required').checked;
+    const wasRequired = Boolean(allUsers.find(u => u.username === username)?.renameRequired);
     const permissions = withRoles(allUsers.find(u => u.username === username)?.permissions, {
         admin: document.getElementById('edit-permissions').value === 'admin',
         test: document.getElementById('edit-test').checked,
@@ -486,6 +491,34 @@ async function updateUser() {
             if (!emailResponse.ok) {
                 const { error } = await emailResponse.json().catch(() => ({}));
                 showError(error || 'Failed to update email');
+                return;
+            }
+        }
+
+        // Rename first, so the rest of the edits go to the new name. Asking for a new name keeps the old one
+        // as a login that only leads to the rename screen.
+        if (newUsername && newUsername !== username) {
+            const response = await fetch('/api/admin-rename-user', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, newUsername, requireNewName: renameRequired })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                showError(data.error || 'Failed to rename the account');
+                return;
+            }
+            username = data.username;
+        }
+        if (renameRequired !== wasRequired) {
+            const response = await fetch('/api/admin-require-rename', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, required: renameRequired })
+            });
+            if (!response.ok) {
+                const { error } = await response.json().catch(() => ({}));
+                showError(error || 'Failed to change the rename requirement');
                 return;
             }
         }

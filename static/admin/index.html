@@ -81,6 +81,24 @@
                         </tbody>
                     </table>
                 </div>
+
+                <details id="name-filter" class="name-filter">
+                    <summary><h3>Username filter</h3></summary>
+                    <p class="in-note">Applies to sign-ups, admin-made accounts and every rename. One entry per line.
+                        A bare word blocks it anywhere in a name. <code>=word</code> blocks it only as a whole part of a name
+                        (so <code>=ass</code> leaves "classic" alone), and <code>word*</code> blocks parts that start with it.
+                        Allowed words are cut out of a name before checking. Lookalike letters, digits for letters, repeats
+                        and punctuation between letters are all handled for you. People only ever see
+                        "That username isn't allowed. Pick another."</p>
+                    <form id="name-filter-form" class="name-filter-lists">
+                        <label>Blocked <textarea id="name-filter-blocked" rows="12" spellcheck="false" autocomplete="off"></textarea></label>
+                        <label>Allowed <textarea id="name-filter-allowed" rows="12" spellcheck="false" autocomplete="off"></textarea></label>
+                        <div class="modal-actions"><button type="submit" class="primary-btn">Save lists</button>
+                            <span id="name-filter-status" role="status"></span></div>
+                    </form>
+                    <h4>Existing accounts the filter catches</h4>
+                    <ul id="name-filter-matches" class="report-list"></ul>
+                </details>
             </div>
 
             <!-- Reports Tab -->
@@ -298,6 +316,10 @@
             <form id="edit-user-form" autocomplete="off">
                 <input type="hidden" id="edit-username">
 
+                <label for="edit-new-username">Username <small>change it to rename the account; saves, coins and scores follow</small></label>
+                <input type="text" id="edit-new-username" maxlength="30" autocomplete="off" spellcheck="false" autocapitalize="off">
+                <label class="check-row"><input type="checkbox" id="edit-rename-required"> Must choose a new username before using the site</label>
+
                 <label for="edit-permissions">Permissions</label>
                 <select id="edit-permissions">
                     <option value="">Regular user</option>
@@ -374,5 +396,6 @@
     <script type="module" src="./debug-reports.js"></script>
     <script type="module" src="./announcements.js"></script>
     <script type="module" src="./leaderboards.js"></script>
+    <script type="module" src="./username-filter.js"></script>
 </body>
 </html>

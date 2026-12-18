@@ -1,0 +1,76 @@
+// Run with node --import tsx --test scripts/username-filter.test.mjs.
+// Blocked words are written in ROT13 here, like in src/username-filter.ts, and the dodges are built from them.
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+const dir = mkdtempSync(join(tmpdir(), 'username-filter-'));
+process.env.WEBGFA_DB = join(dir, 'test.db');
+const { db } = await import('../src/database.ts');
+const filter = await import('../src/username-filter.ts');
+test.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+
+const rot13 = text => text.replace(/[a-z]/gi, c => {
+  const base = c <= 'Z' ? 65 : 97;
+  return String.fromCharCode((c.charCodeAt(0) - base + 13) % 26 + base);
+});
+const leet = { a: '4', e: '3', i: '1', o: '0', s: '5', t: '7', g: '9' };
+const cyrillic = { a: 'а', e: 'е', o: 'о', i: 'і', c: 'с', p: 'р', x: 'х' };
+
+/** Ways people write a word to get it past a filter. */
+function dodges(word) {
+  return [
+    word, word.toUpperCase(), word[0].toUpperCase() + word.slice(1),
+    [...word].join('_'), [...word].join('-'), [...word].join(' '), [...word].join('.'),
+    [...word].map(c => leet[c] ?? c).join(''),
+    [...word].map(c => c + c + c).join(''),
+    [...word].map(c => 'aeiou'.includes(c) ? c + '\u0301' : c).join(''),
+    [...word].map(c => cyrillic[c] ?? c).join(''),
+    [...word].map(c => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join(''),
+    'xX' + word + 'Xx', 'i_love_' + word, 'The' + word[0].toUpperCase() + word.slice(1) + '99',
+  ];
+}
+
+test('severe slurs are blocked anywhere in a name, however they are written', () => {
+  for (const word of ['avttre', 'snttbg', 'jrgonpx'].map(rot13)) {
+    for (const name of [...dodges(word), 'abc' + word + 'xyz', word + word]) {
+      assert.equal(filter.usernameAllowed(name), false, `should block a form of ${rot13(word)} (ROT13)`);
+    }
+  }
+  // The plural and shortened forms are on the list too.
+  for (const name of ['Avttnf', 'avtyrgf', 'avttnm'].map(rot13)) assert.equal(filter.usernameAllowed(name), false);
+});
+
+test('milder words are blocked only where they are clearly meant', () => {
+  const blocked = ['shpx', 'shhhpx_lbh', 'ovt_nff', 'OvtNff', 'n_f_f', 'ovgpurf', 'fuvgUrnq', 'gur_qvpx', 'SHPXRE', 'f.u.v.g']
+    .map(rot13).map(name => name.replace(/\./g, '_'));
+  for (const name of blocked) assert.equal(filter.usernameAllowed(name), false, `should block ${rot13(name)} (ROT13)`);
+});
+
+test('innocent names pass (the Scunthorpe problem)', () => {
+  const innocent = ['Scunthorpe', 'classic', 'Bassist', 'assassin', 'Cocktail', 'Hancock', 'Dickens', 'therapist', 'Grape',
+    'Sussex', 'Essex', 'Sextant', 'Nigeria', 'Niger', 'spicy', 'Raccoon', 'Tycoon', 'Cocoon', 'Japan', 'Penistone', 'shiitake',
+    'Matsushita', 'Cumberland', 'Analyst', 'Arsenal', 'Pakistan', 'Dykes_Engineer', 'Player90630', 'sammy', 'Glasses', 'Peacock',
+    'Scrapbook', 'Title_Holder', 'Hitchcock', 'Kunal', 'Analise', 'Kayak', 'Butterfly'];
+  for (const name of innocent) assert.equal(filter.usernameAllowed(name), true, `${name} should pass`);
+});
+
+test('admins can add and remove blocked and allowed words', () => {
+  assert.equal(filter.usernameAllowed('Bananaman'), true);
+  const { blocked, allowed } = filter.filterLists();
+  assert.deepEqual(filter.setFilterLists([...blocked, 'banana', '=x', ' '], [...allowed]), { rejected: ['=x'] });
+  assert.equal(filter.usernameAllowed('Bananaman'), false);
+  assert.equal(filter.usernameAllowed('B4N4N4'), false);
+  filter.setFilterLists([...blocked, 'banana'], [...allowed, 'bananaman']);
+  assert.equal(filter.usernameAllowed('Bananaman'), true, 'an allowed word wins');
+  assert.equal(filter.usernameAllowed('Bananas'), false, 'but only that word');
+  filter.setFilterLists(blocked.filter(entry => entry !== rot13('=nff')), allowed);
+  assert.equal(filter.usernameAllowed(rot13('ovt_nff')), true, 'a removed default no longer blocks');
+  assert.equal(filter.filterLists().edited, true);
+});
+
+test('the message never names the word', () => {
+  assert.equal(filter.NAME_NOT_ALLOWED, "That username isn't allowed. Pick another.");
+});
