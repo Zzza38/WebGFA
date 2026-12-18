@@ -252,9 +252,16 @@ function checkQuickTick() {
 let rafId = 0;
 let hiddenTickTimer = 0;
 
-function onAnimationTick() {
+// Reading every localStorage value is the expensive part, and saves are coalesced anyway: check at most every
+// QUICK_TICK_MS while the page is visible instead of on every animation frame.
+const QUICK_TICK_MS = 500;
+let lastQuickTick = 0;
+function onAnimationTick(now) {
     rafId = 0;
-    checkQuickTick();
+    if (now - lastQuickTick >= QUICK_TICK_MS) {
+        lastQuickTick = now;
+        checkQuickTick();
+    }
     scheduleNextTick();
 }
 
@@ -575,7 +582,9 @@ function nextFullScanDelay() {
     const scaled = Math.round(lastFullScanMs * 15);
     if (myGame) {
         if (document.visibilityState !== "visible") return Math.min(30_000, Math.max(5_000, scaled));
-        return Math.min(10_000, Math.max(1_000, scaled));
+        // A full scan reads every game's storage on this site and blocks the game while it does. Hooked writes
+        // already catch normal saves, and uploads happen once a minute, so while playing scan rarely.
+        return Math.min(60_000, Math.max(20_000, Math.round(lastFullScanMs * 40)));
     }
     if (isWrapper) return Math.min(45_000, Math.max(15_000, scaled));
     return Math.min(60_000, Math.max(15_000, scaled));
@@ -1077,6 +1086,8 @@ function start() {
         checkQuickTick();
         scheduleNextTick();
         if (document.visibilityState === "hidden") {
+            // Catch anything the rarer in-game scans missed while the player looks away.
+            if (myGame) scheduleAdaptiveFullScan(1_000);
             flushWrites();
             if (pendingQuickTimes.size) scheduleQuickFlush(true);
         }

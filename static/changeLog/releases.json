@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.157",
+    "date": "2026-12-18",
+    "note": "Games stutter less on slower computers: save backup no longer re-reads every saved game while you play. It checks for changes twice a second instead of every frame, and does its full check about once a minute instead of every few seconds."
+  },
+  {
     "version": "2.0.156",
     "date": "2026-12-18",
     "note": "The about:blank cloak opens once the page is idle and has drawn five frames, instead of the instant its script loads."
