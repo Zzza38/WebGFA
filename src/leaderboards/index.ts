@@ -11,7 +11,7 @@ import { btd2, btd3, btd4, btd5 } from "./games/btd.js";
 import bloonsPlayerPack from "./games/bloons-player-pack.js";
 import tunnelRush from "./games/tunnel-rush.js";
 import suika from "./games/suika.js";
-import slope from "./games/slope.js";
+import slope, { slope2 } from "./games/slope.js";
 import run1 from "./games/run-1.js";
 import run2 from "./games/run-2.js";
 import run3 from "./games/run-3.js";
@@ -30,7 +30,7 @@ import brotato from "./games/brotato.js";
 import globle from "./games/globle.js";
 
 // ---- Register adapters here (one import above, one entry below). ----
-const registered: Adapter[] = [krillion, game2048, tunnelRush, btd2, btd3, btd4, btd5, bloonsPlayerPack, slope, run1, run2, run3, cubefield, coreBall, suika, cookieClicker, clickerHeroesRemake, clickerHeroesUpdated, bitlife, retroBowl, gunspin, ballBlast, stickmanHook, stickmanHookStandalone, polyTrack, spaceWaves, brotato, globle];
+const registered: Adapter[] = [krillion, game2048, tunnelRush, btd2, btd3, btd4, btd5, bloonsPlayerPack, slope, slope2, run1, run2, run3, cubefield, coreBall, suika, cookieClicker, clickerHeroesRemake, clickerHeroesUpdated, bitlife, retroBowl, gunspin, ballBlast, stickmanHook, stickmanHookStandalone, polyTrack, spaceWaves, brotato, globle];
 
 /** Boards with their own stats, by id. Only games with an adapter have a board: the owner wants scores, not playtime. */
 export const adapters = new Map<string, Adapter>();

@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.149",
+    "date": "2026-12-17",
+    "note": "Slope 2 has its own leaderboard again. Its distances are on a different scale and shared by both racers, so the Slope board ranks only Slope, v1.2 and v1.3 together."
+  },
+  {
     "version": "2.0.148",
     "date": "2026-12-17",
     "note": "Vex 8 no longer loads scripts, ads and tracking from ubg235.com, which school filters like Linewize block. Tunnel Rush, Basketball Stars and Wheelie Bike lost their extra analytics too."
