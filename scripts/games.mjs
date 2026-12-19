@@ -144,8 +144,11 @@ async function upload(creds, file, key, { size, md5 }) {
   const body = await readFile(file);
   if (body.length !== size) throw new Error('File changed during upload: ' + file);
   const payloadHash = createHash('sha256').update(body).digest('hex');
+  // Cloudflare rewrites HTML in transit: it swaps http links for https, hides email
+  // addresses and replaces polyfill.io. The bytes then no longer match the manifest
+  // and the server refuses the page. no-transform makes it pass pages through as stored.
   const request = signed(creds, 'PUT', key, {
-    'cache-control': 'public, max-age=31536000, immutable',
+    'cache-control': 'public, max-age=31536000, immutable' + (/\.html?$/i.test(key) ? ', no-transform' : ''),
     'content-md5': md5,
     'content-type': mime.getType(key) || 'application/octet-stream',
   }, payloadHash);
@@ -203,12 +206,17 @@ async function push(base, prefixes) {
 }
 
 export async function download(name, entry, target) {
-  const response = await fetch(objectUrl(name, entry), { redirect: 'error', signal: AbortSignal.timeout(120_000) });
-  if (!response.ok) throw new Error(`CDN ${response.status} for ${name}`);
-  const body = Buffer.from(await response.arrayBuffer());
-  if (body.length !== entry[0] || createHash('sha256').update(body).digest('base64url') !== entry[1]) {
-    throw new Error('CDN copy does not match the manifest: ' + name);
+  // An edge that cached a page before it had no-transform keeps rewriting it, so a
+  // copy that doesn't match is fetched again under a URL no edge has cached.
+  let body;
+  for (const query of ['', '?fresh=' + entry[1]]) {
+    const response = await fetch(objectUrl(name, entry) + query, { redirect: 'error', signal: AbortSignal.timeout(120_000) });
+    if (!response.ok) throw new Error(`CDN ${response.status} for ${name}`);
+    body = Buffer.from(await response.arrayBuffer());
+    if (body.length === entry[0] && createHash('sha256').update(body).digest('base64url') === entry[1]) break;
+    body = undefined;
   }
+  if (!body) throw new Error('CDN copy does not match the manifest: ' + name);
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target + '.part', body);
   await rename(target + '.part', target);

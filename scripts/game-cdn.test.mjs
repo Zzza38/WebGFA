@@ -13,6 +13,8 @@ import { readGameFile } from './games.mjs';
 // Read the real bytes before pointing the server at an empty cache.
 const script = '/games/2048/js/application.js';
 const real = await readGameFile(script, null);
+const rewrittenScript = '/games/2048/js/tile.js';
+const stored = await readGameFile(rewrittenScript, null);
 const cache = mkdtempSync(path.join(os.homedir(), '.cache', 'webgfa-game-cache-test-'));
 process.env.WEBGFA_GAME_CACHE = cache;
 const { gameAsset, registerGameAssets } = await import('../src/game-assets.ts');
@@ -52,9 +54,32 @@ test('scripts keep the site URL and only verified CDN bytes are served or cached
     assert.match(response.headers['content-type'], /javascript/);
     assert.deepEqual(response.rawPayload, real);
   }
-  // One failed and one good download. The second request came from the cache.
-  assert.equal(requests.length, 2);
-  assert.match(requests[1], new RegExp('^/games/assets/' + gameAsset(name).sha256 + '/application\\.js$'));
+  // The failed download asked twice, the good one once. The last request came from the cache.
+  const object = '/games/assets/' + gameAsset(name).sha256 + '/application.js';
+  assert.deepEqual(requests, [object, object + '?fresh=' + gameAsset(name).sha256, object]);
+});
+
+test('a page the CDN edge still rewrites is fetched again past the edge cache', async t => {
+  // An edge that cached an object before it had no-transform keeps altering it.
+  const name = rewrittenScript;
+  const requests = [];
+  const cdn = createServer((req, res) => {
+    requests.push(req.url);
+    res.writeHead(200, { 'content-type': 'application/octet-stream' });
+    res.end(req.url.includes('?fresh=') ? stored : Buffer.concat([stored, Buffer.from('<script src="/cdn-cgi/email-decode.min.js"></script>')]));
+  });
+  await new Promise((resolve, reject) => cdn.on('error', reject).listen(0, '127.0.0.1', resolve));
+  t.after(() => cdn.close());
+  const app = Fastify();
+  t.after(() => app.close());
+  await app.register(fastifyStatic, { root: path.resolve('static'), serve: false });
+  registerGameAssets(app, 'http://127.0.0.1:' + cdn.address().port);
+
+  const response = await app.inject({ url: name });
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.rawPayload, stored);
+  const object = '/games/assets/' + gameAsset(name).sha256 + '/tile.js';
+  assert.deepEqual(requests, [object, object + '?fresh=' + gameAsset(name).sha256]);
 });
 
 test('every game in the catalog has its page pinned in game-assets.json', () => {

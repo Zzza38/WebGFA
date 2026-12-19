@@ -59,12 +59,19 @@ export async function gameFile(name: string): Promise<string | undefined> {
   let pending = downloads.get(file);
   if (!pending) {
     pending = (async () => {
-      const response = await fetch(objectUrl(entry.object), { redirect: "error", signal: AbortSignal.timeout(60_000) });
-      if (!response.ok) throw new Error(`CDN answered ${response.status} for ${name}`);
-      const body = Buffer.from(await response.arrayBuffer());
-      if (body.length !== entry.size || createHash("sha256").update(body).digest("base64url") !== entry.sha256) {
-        throw new Error("CDN copy does not match game-assets.json: " + name);
+      // Cloudflare rewrites pages on the way out (it swaps http links and hides email
+      // addresses) unless the object says no-transform, and it keeps the headers an
+      // object had when an edge first cached it. A copy cached before the upload set
+      // that header stays rewritten, so ask again under a URL no edge has cached.
+      let body: Buffer | undefined;
+      for (const query of ["", "?fresh=" + entry.sha256]) {
+        const response = await fetch(objectUrl(entry.object) + query, { redirect: "error", signal: AbortSignal.timeout(60_000) });
+        if (!response.ok) throw new Error(`CDN answered ${response.status} for ${name}`);
+        body = Buffer.from(await response.arrayBuffer());
+        if (body.length === entry.size && createHash("sha256").update(body).digest("base64url") === entry.sha256) break;
+        body = undefined;
       }
+      if (!body) throw new Error("CDN copy does not match game-assets.json: " + name);
       await mkdir(path.dirname(file), { recursive: true });
       const temp = `${file}.${randomUUID()}.part`;
       try {
