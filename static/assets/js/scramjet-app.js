@@ -10,6 +10,9 @@
 // The page needs these elements: #gate (shown when signed out), #start, #status, #open, #new-tab, and for each
 // entry in signInNotes an #<id> note with #<id>-back and #<id>-dismiss buttons.
 //
+// The app's frame sits in a shadow root, out of reach of styles added to the tab. The page still styles it with a
+// #<frameId> rule in its own stylesheet, and that rule is copied into the root.
+//
 // Sign-ins follow the WebGFA account to other devices (static/assets/js/app-logins.js): the cookies and localStorage
 // of syncDomains (default: domains) are encrypted with the WebGFA password and saved under the tool's folder name.
 window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup, frameId, frameAllow = "autoplay; fullscreen; clipboard-write", signInNotes = [], onStartupWait }) => {
@@ -148,6 +151,29 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
     const navigations = [];
     const pageErrors = [];
     let appFrame;
+    // What the page's stylesheets give the frame: the site-wide rules for every element, then the page's own
+    // #<frameId> rules, with any @media around them kept.
+    function frameRules() {
+        const own = rules => {
+            let text = "";
+            for (const rule of rules) {
+                if (rule.selectorText !== undefined) {
+                    // Also one name in a list, as in "#a-frame, #b-frame { … }".
+                    if (rule.selectorText.split(",").some(part => part.trim() === "#" + frameId)) text += `#${frameId} { ${rule.style.cssText} }\n`;
+                } else if (rule.cssRules) {
+                    // @media, @supports and the like: kept around whatever is found inside.
+                    const inner = own(rule.cssRules);
+                    if (inner) text += `${rule.cssText.slice(0, rule.cssText.indexOf("{"))}{\n${inner}}\n`;
+                }
+            }
+            return text;
+        };
+        let text = "iframe { box-sizing: border-box; scrollbar-color: var(--line-2) transparent; scrollbar-width: thin; }\n";
+        for (const sheet of document.styleSheets) {
+            try { text += own(sheet.cssRules); } catch { /* a stylesheet from another origin can't be read */ }
+        }
+        return text;
+    }
     function pageError(kind, message) {
         pageErrors.push({ time: Date.now(), kind, message: scrub(message) });
         if (pageErrors.length > 30) pageErrors.shift();
@@ -247,6 +273,13 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         frame.frame.title = name;
         frame.frame.allow = frameAllow;
         frame.frame.allowFullscreen = true;
+        const host = document.createElement("div");
+        host.id = frameId + "-host";
+        host.dataset.frameHost = "";
+        host.style.setProperty("display", "contents", "important");
+        const frameStyle = document.createElement("style");
+        frameStyle.textContent = frameRules();
+        host.attachShadow({ mode: "open" }).append(frameStyle, frame.frame);
         // Catch the key at the window before the app's document handlers can consume it.
         const debugKey = window.WebGFA?.debug?.handleHotkey;
         const watchDebugKeys = target => {
@@ -290,7 +323,7 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
             });
             $(note.id + "-dismiss").addEventListener("click", () => { $(note.id).hidden = true; });
         }
-        document.body.appendChild(frame.frame);
+        document.body.appendChild(host);
         document.body.classList.add("scramjet-open");
         // Appending the blank iframe can fire an initial load before navigation.
         if (onStartupWait) {
@@ -302,7 +335,7 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         }
         try { frame.go(target()); }
         catch (error) {
-            frame.frame.remove();
+            host.remove();
             document.body.classList.remove("scramjet-open");
             throw error;
         }

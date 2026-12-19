@@ -2,6 +2,21 @@ import { getTasteVisit, newVisitId } from "./taste-visit.js";
 
 const tracker = document.querySelector('script[data-game][data-view]');
 
+// Open shadow roots under a node, nested ones included.
+function openRoots(node, found = []) {
+    try {
+        const walker = (node.ownerDocument ?? node).createTreeWalker(node, 1); // 1 = elements only
+        for (let element = walker.nextNode(); element; element = walker.nextNode()) {
+            let root;
+            try { root = element.shadowRoot; } catch { continue; }
+            if (root?.nodeType !== 11) continue;
+            found.push(root);
+            openRoots(root, found);
+        }
+    } catch { /* not a readable tree */ }
+    return found;
+}
+
 function trackGame() {
     if (!tracker) return;
 
@@ -65,8 +80,11 @@ function trackGame() {
     function hasGameFocus() {
         if (document.hasFocus()) return true;
         // During frame-to-frame focus changes the shell can already point to
-        // the game before the game document reports focus.
-        return shell?.document.hasFocus() && shell.document.activeElement === window.frameElement;
+        // the game before the game document reports focus. The shell may keep
+        // this frame in a shadow root, where the document's active element is
+        // the root's host, so ask the frame's own root.
+        const frame = window.frameElement;
+        return shell?.document.hasFocus() && frame?.getRootNode().activeElement === frame;
     }
 
     function sync(now = performance.now()) {
@@ -117,8 +135,15 @@ function trackGame() {
                 watchDocument(frame.contentDocument);
             } catch { /* Cross-origin frames have no observable gameplay input. */ }
         }
-        doc.addEventListener("load", event => watchFrame(event.target), true);
-        doc.querySelectorAll("iframe").forEach(watchFrame);
+        // panic-key.js also finds frames kept in shadow roots, which the
+        // document can't see. Without it, follow the document's own frames
+        // and those in the roots it has by now.
+        const watch = window.WebGFA?.frames?.watch;
+        if (typeof watch === "function") return void watch(doc, watchFrame);
+        for (const root of [doc, ...openRoots(doc)]) {
+            root.addEventListener("load", event => watchFrame(event.target), true);
+            root.querySelectorAll("iframe").forEach(watchFrame);
+        }
     }
     watchDocument(document);
     // Gamepad-only games may never receive a keyboard or pointer event.

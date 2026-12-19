@@ -231,12 +231,14 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
     const find = (selector) => island.querySelector(selector);
     const panel = find(".panel");
     const status = find(".block-status");
-    let card, connected, retire, loadingTimer;
+    // The card's frame sits in a shadow root, out of reach of styles added to the tab, so it carries the
+    // styles the stylesheets used to give it. cardHost stands in its place among the island's elements.
+    let card, cardHost, connected, retire, loadingTimer;
     function removeCard() {
         clearTimeout(retire);
         clearTimeout(loadingTimer);
-        card?.remove();
-        card = null;
+        cardHost?.remove();
+        card = cardHost = null;
         connected = false;
         status.hidden = false;
         status.textContent = "Schedule unavailable.";
@@ -258,8 +260,16 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
             card.title = "Quasar class schedule";
             card.className = "quasar-block";
             card.src = "/tools/quasar/toolbar-block";
+            card.style.cssText = "box-sizing:border-box;flex:1;display:block;position:absolute;visibility:hidden;width:100%;" +
+                "min-width:0;min-height:0;height:1px;border:0;border-radius:28px;background:transparent;color-scheme:normal";
+            cardHost = document.createElement("div");
+            // The card's classes, so the stylesheet's rules for what sits beside the card still apply.
+            cardHost.className = "quasar-block";
+            cardHost.dataset.frameHost = "";
+            cardHost.style.setProperty("display", "contents", "important");
+            cardHost.attachShadow({ mode: "open" }).append(card);
             status.textContent = "Loading schedule…";
-            status.after(card);
+            status.after(cardHost);
             loadingTimer = setTimeout(() => {
                 status.textContent = "Schedule unavailable.";
             }, 12_000);
@@ -275,6 +285,9 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         } else if (type === "quasar:block-height" && connected && Number.isFinite(height) && height > 0) {
             card.style.height = Math.min(4096, Math.ceil(height)) + "px";
             card.classList.add("loaded");
+            card.style.position = "static";
+            card.style.visibility = "visible";
+            cardHost.classList.add("loaded");
             clearTimeout(loadingTimer);
             status.hidden = true;
         } else if (type === "quasar:block-close") close(true);
@@ -591,7 +604,10 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         "blur",
         () => {
             setTimeout(() => {
-                if (!signal.aborted && document.activeElement?.tagName === "IFRAME" && document.activeElement !== card) close();
+                // Frames sit in shadow roots, where the document names only the host as focused.
+                let focused = document.activeElement;
+                while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+                if (!signal.aborted && focused?.tagName === "IFRAME" && focused !== card) close();
             }, 0);
         },
         { signal },

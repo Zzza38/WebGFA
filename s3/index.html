@@ -131,7 +131,9 @@
       }
       function check(timedOut) {
         const toolbar = inspect(frame, "/toolbar.html");
-        const page = toolbar.doc?.getElementById("webgfa-page");
+        // The toolbar keeps its page frame in a shadow root. Older copies of the toolbar had it in the document.
+        const page = toolbar.doc?.getElementById("webgfa-page-host")?.shadowRoot?.getElementById("webgfa-page")
+          ?? toolbar.doc?.getElementById("webgfa-page");
         if (page && page !== watchedPage) {
           watchedPage = page;
           // Reloading only the inner page does not fire a new toolbar load event.

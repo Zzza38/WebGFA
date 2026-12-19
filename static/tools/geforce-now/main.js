@@ -47,7 +47,7 @@ scramjetApp({
 // A page the relay refuses never runs Scramjet's page scripts, so the frame reports no "urlchange" for it and the
 // note above would never show. The frame is on this site's origin, so read the proxied address on each load instead.
 const frameWatch = new MutationObserver(() => {
-    const frame = document.getElementById("geforce-now-frame");
+    const frame = document.getElementById("geforce-now-frame-host")?.shadowRoot.getElementById("geforce-now-frame") ?? document.getElementById("geforce-now-frame"); // In a shadow root.
     if (!frame) return;
     frameWatch.disconnect();
     frame.addEventListener("load", () => {

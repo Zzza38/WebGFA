@@ -200,6 +200,8 @@ body {
     font-size: 13px;
 }
 
+/* The toolbar's frames sit in shadow roots, out of this stylesheet's reach, and carry these styles themselves
+   (toolbar.html, about-blank-navigation.js). This rule is for a copy of the toolbar saved before they did. */
 iframe {
     flex: 1;
     min-height: 0;

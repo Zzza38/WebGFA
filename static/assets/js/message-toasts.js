@@ -40,7 +40,9 @@
     let globalTimer = 0;
     let toasts = null;
     const shown = new Map(); // chat key -> { toast, count, update }
-    const frame = location.pathname === "/toolbar.html" ? document.getElementById("webgfa-page") : null;
+    // The toolbar keeps its page frame in a shadow root. An older saved copy has it in the document.
+    const pageFrame = () => document.getElementById("webgfa-page-host")?.shadowRoot?.getElementById("webgfa-page") ?? document.getElementById("webgfa-page");
+    const frame = location.pathname === "/toolbar.html" ? pageFrame() : null;
     let trigger;
     let unreadAt = "";
     let generation = 0;
@@ -130,7 +132,7 @@
     // The about:blank toolbar's frame is showing Messages, which toasts by itself.
     function messagesOnScreen() {
         try {
-            const path = document.getElementById("webgfa-page")?.contentWindow?.location.pathname ?? "";
+            const path = pageFrame()?.contentWindow?.location.pathname ?? "";
             return /^\/tools\/messages(?:\/|$)/.test(path);
         } catch {
             return false;

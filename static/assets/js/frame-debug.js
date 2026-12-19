@@ -8,9 +8,26 @@ const origin = new URL(import.meta.url).origin;
 const documentUrl = Object.getOwnPropertyDescriptor(Document.prototype, "URL").get;
 const MEDIA = "iframe, frame, canvas, embed, object, video, ruffle-player, ruffle-object, ruffle-embed";
 
+// The site keeps its iframes inside open shadow roots, where the document's own queries can't see them.
+// panic-key.js has the shared lookup. This file is also loaded on pages without it, so it keeps its own.
+function shadowRoots(node, found = []) {
+    const walker = (node.ownerDocument ?? node).createTreeWalker(node, 1); // 1 = elements only
+    for (let element = walker.nextNode(); element; element = walker.nextNode()) {
+        let root;
+        try { root = element.shadowRoot; } catch { continue; } // A page's own getter of that name.
+        if (root?.nodeType !== 11) continue; // A page's own property of that name isn't a shadow root.
+        found.push(root);
+        shadowRoots(root, found);
+    }
+    return found;
+}
+// Everything in the document that matches, plus the frames in shadow roots that do. Other things inside a
+// shadow root (a Flash player's own canvas, say) belong to whatever made the root and are left alone.
 function queryFrameTree(doc, selector) {
-    const cloak = doc.getElementById("site-frame-host")?.shadowRoot;
-    return [...doc.querySelectorAll(selector), ...(cloak?.querySelectorAll(selector) ?? [])];
+    const all = window.WebGFA?.frames?.all;
+    const frames = typeof all === "function" ? all(doc, "iframe, frame")
+        : [doc, ...shadowRoots(doc)].flatMap(root => [...root.querySelectorAll("iframe, frame")]);
+    return [...doc.querySelectorAll(selector), ...frames.filter(frame => frame.getRootNode() !== doc && frame.matches(selector))];
 }
 const LAYOUT_PROPS = ["display", "position", "width", "height", "min-height", "max-height", "flex",
     "inset", "margin", "padding", "box-sizing", "overflow", "zoom", "transform", "visibility"];
@@ -138,13 +155,18 @@ function describeWindow(win, depth, lines, hostElement, frames) {
         const shown = kids.slice(0, 14).map(element => {
             const rect = element.getBoundingClientRect();
             const hidden = rect.width === 0 && rect.height === 0 ? " (hidden)" : ` ${size(rect.width, rect.height)}`;
-            return label(element) + hidden + (element.shadowRoot ? " [shadow]" : "");
+            // A host that only wraps a frame is named with it, so the frame's place on the page still shows.
+            const inside = element.shadowRoot?.nodeType === 11 ? [...element.shadowRoot.querySelectorAll("iframe")].slice(0, 3).map(label).join(", ") : "";
+            return label(element) + hidden + (element.shadowRoot ? ` [shadow${inside ? ": " + inside : ""}]` : "");
         });
         lines.push(`${pad}  body children (${kids.length}): ${shown.join(", ")}${kids.length > 14 ? ", …" : ""}`);
     }
     const hints = extensionHints(doc);
     if (hints.length) lines.push(`${pad}  possible extension stuff: ${hints.join(", ")}`);
-    if (doc.fullscreenElement) lines.push(`${pad}  fullscreen element: ${label(doc.fullscreenElement)}`);
+    // For a frame in a shadow root the document names the root's host. The root names the frame.
+    let fullscreen = doc.fullscreenElement;
+    while (fullscreen?.shadowRoot?.fullscreenElement) fullscreen = fullscreen.shadowRoot.fullscreenElement;
+    if (fullscreen) lines.push(`${pad}  fullscreen element: ${label(fullscreen)}`);
 
     // The biggest media elements on this page, then recurse into its frames.
     const media = queryFrameTree(doc, MEDIA)

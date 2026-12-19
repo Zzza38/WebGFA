@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.171",
+    "date": "2026-12-19",
+    "notes": [
+      "Pages, tools, leaderboards and games that open inside a frame stay visible and full size even when something else adds styles to the tab.",
+      "A few leftover hidden frames that came along with saved games now wait until the page has finished loading."
+    ]
+  },
+  {
     "version": "2.0.170",
     "date": "2026-12-18",
     "note": "Automatic checks now catch broken builds and games that should stay hidden from the catalog before updates go live."

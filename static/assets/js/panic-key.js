@@ -226,21 +226,268 @@
         leave(settings.url);
     }
 
+    // Frames in shadow roots. The site keeps its iframes inside open shadow roots so that styles added from
+    // outside the page cannot hide or resize them. The document cannot find such a frame: querySelectorAll
+    // skips it, and its load event stops at the shadow root. Every script that follows frames (this one, save
+    // sync, game activity, the debug menu) asks these helpers instead. Each takes the document to look in, so
+    // a page can also follow a child document that runs no WebGFA scripts.
+    const frames = (() => {
+        // One registry per window, shared by every copy of this script that watches it (a page's own copy and
+        // its parent's), so attachShadow is wrapped once however many watchers there are.
+        const ROOTS = Symbol.for("webgfa.frames.roots");
+
+        // Open shadow roots under a node, nested ones included.
+        function shadowRoots(node, found = []) {
+            const walker = (node.ownerDocument ?? node).createTreeWalker(node, 1); // 1 = elements only
+            for (let element = walker.nextNode(); element; element = walker.nextNode()) {
+                let root;
+                try { root = element.shadowRoot; } catch { continue; } // A page's own getter of that name.
+                if (root?.nodeType !== 11) continue; // A page's own property of that name isn't a shadow root.
+                found.push(root);
+                shadowRoots(root, found);
+            }
+            return found;
+        }
+
+        function all(doc, selector = "iframe") {
+            const found = [...doc.querySelectorAll(selector)];
+            try {
+                for (const root of shadowRoots(doc)) found.push(...root.querySelectorAll(selector));
+            } catch { /* The light DOM result still stands. */ }
+            return found;
+        }
+
+        function active(doc = document) {
+            let element = doc.activeElement;
+            while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+            return element;
+        }
+
+        // Nothing announces a new shadow root: no event fires and no mutation record is made. Wrapping
+        // attachShadow is the only way to learn of one the moment it exists, and it costs nothing until a
+        // page calls it. The other choices are a MutationObserver on every document, which runs on every DOM
+        // change a game makes and still misses a root attached to an element already on the page, or
+        // rescanning the whole tree on a timer.
+        // The wrapper is a Proxy so the page sees the native function: same name, length and property, same
+        // this and arguments, same return value, same thrown error. Its text still reads "[native code]",
+        // though without the function's name.
+        function rootListeners(win) {
+            const proto = win.Element.prototype;
+            if (proto[ROOTS]) return proto[ROOTS];
+            const listeners = new Set();
+            const original = proto.attachShadow;
+            if (typeof original === "function") {
+                proto.attachShadow = new Proxy(original, {
+                    apply(target, self, args) {
+                        const root = Reflect.apply(target, self, args);
+                        for (const listener of listeners) {
+                            try { listener(root); } catch { /* A watcher never breaks the page's own call. */ }
+                        }
+                        return root;
+                    },
+                });
+            }
+            Object.defineProperty(proto, ROOTS, { value: listeners });
+            return listeners;
+        }
+
+        // Calls onRoot once for each shadow root in the document, now and as more appear. Roots come from a
+        // scan of the tree, repeated when the page has been parsed because roots written in the HTML itself
+        // (<template shadowrootmode>) never call attachShadow, and from the attachShadow wrapper, which also
+        // reports closed roots. Roots made later by setHTMLUnsafe are not seen. One set of these per document,
+        // shared by every watcher.
+        const followed = new WeakMap();
+        function onRoots(doc, onRoot) {
+            const seen = new WeakSet();
+            const adopt = root => {
+                if (!root || seen.has(root)) return;
+                seen.add(root);
+                try { onRoot(root); } catch { /* One watcher's trouble stays its own. */ }
+                try { for (const inner of shadowRoots(root)) adopt(inner); } catch { /* Not a readable tree. */ }
+            };
+            let adopters = followed.get(doc);
+            if (!adopters) {
+                followed.set(doc, adopters = []);
+                const found = root => {
+                    for (const each of adopters) {
+                        try { each(root); } catch { /* The other watchers still hear of it. */ }
+                    }
+                };
+                const scan = () => { try { shadowRoots(doc).forEach(found); } catch { /* Not a readable tree. */ } };
+                try {
+                    const win = doc.defaultView;
+                    const listeners = rootListeners(win);
+                    const onAttach = root => {
+                        // A frame keeps its window when it leaves its first, blank document, and the wrapper
+                        // with it. The new document gets its own watchers.
+                        if (doc.defaultView !== win) listeners.delete(onAttach);
+                        else found(root);
+                    };
+                    listeners.add(onAttach);
+                } catch { /* No window, or one that can't be reached. The scans still run. */ }
+                // Roots written in the HTML that the parser hasn't reached yet. A frame in one that loads before
+                // this scan is still visited by it, and one that loads after is heard by its root.
+                try {
+                    if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", scan, { once: true });
+                } catch { /* The scan below still runs. */ }
+            }
+            adopters.push(adopt);
+            try { shadowRoots(doc).forEach(adopt); } catch { /* Not a readable tree. */ }
+        }
+
+        // Calls onFrame for every iframe in the document: the ones there now, and each one that loads later.
+        function watch(doc, onFrame) {
+            const visit = frame => {
+                if (frame?.localName !== "iframe") return;
+                try { onFrame(frame); } catch { /* One frame's trouble doesn't stop the rest. */ }
+            };
+            const onLoad = event => visit(event.target);
+            try {
+                doc.addEventListener("load", onLoad, true);
+                doc.querySelectorAll?.("iframe").forEach(visit);
+                // A frame's load event never leaves its shadow root, so each root gets its own listener.
+                onRoots(doc, root => {
+                    root.addEventListener("load", onLoad, true);
+                    root.querySelectorAll("iframe").forEach(visit);
+                });
+            } catch { /* A document that can't be read has no frames to follow. */ }
+        }
+
+        // The gate for an iframe that can't be put in a shadow root. Such a frame may not be made before the
+        // document is idle (the DOM is ready, and the page has either finished loading or had 200 ms to) and
+        // five animation frames have been drawn after that, the same wait the about:blank cloak once used.
+        // The page waits once. After that whenIdle runs its callback on the spot, so a frame made later is
+        // not held up at all.
+        let opened = false;
+        let settled;
+        const waiting = [];
+        function open() {
+            if (opened) return;
+            opened = true;
+            for (const run of waiting.splice(0)) {
+                try { run(); } catch (error) { setTimeout(() => { throw error; }); } // The rest still run.
+            }
+        }
+        // Animation frames stop while a page isn't being drawn. A timer stands in for them, so the gate opens
+        // whether or not anyone is looking. In a background tab one timer covers every frame still owed,
+        // because timers there run about once a second and five in a row would take five. A second is also
+        // the longest the frames may take in a tab that is showing, which covers a frame that is never drawn.
+        function drawn(count, done) {
+            let left = count, frame, timer, finished = false;
+            const finish = () => {
+                if (finished) return;
+                finished = true;
+                cancelAnimationFrame(frame);
+                clearTimeout(timer);
+                document.removeEventListener("visibilitychange", standIn);
+                done();
+            };
+            const tick = () => {
+                if (--left > 0) frame = requestAnimationFrame(tick);
+                else finish();
+            };
+            let extended = false;
+            const standIn = () => {
+                clearTimeout(timer);
+                timer = setTimeout(() => {
+                    // A page that was busy for the whole second hasn't had the chance to draw. It gets one more.
+                    if (!document.hidden && !extended) {
+                        extended = true;
+                        timer = setTimeout(finish, 250);
+                    } else finish();
+                }, document.hidden ? left * 16 : 1000);
+            };
+            frame = requestAnimationFrame(tick);
+            document.addEventListener("visibilitychange", standIn);
+            standIn();
+        }
+        {
+            let started = false;
+            const start = () => {
+                if (started) return;
+                started = true;
+                drawn(5, open);
+            };
+            const ready = () => {
+                addEventListener("load", start, { once: true });
+                setTimeout(start, 200);
+            };
+            // A deferred script runs when the page reads "interactive" but before DOMContentLoaded, which later
+            // deferred scripts and modules can hold back for a long time.
+            const parsed = document.readyState !== "loading" &&
+                (performance.getEntriesByType?.("navigation")[0]?.domContentLoadedEventStart ?? 1) > 0;
+            if (document.readyState === "complete") start();
+            else if (parsed) ready();
+            else document.addEventListener("DOMContentLoaded", ready, { once: true });
+        }
+        const isIdle = () => opened;
+        function whenIdle(run) {
+            if (opened) run();
+            else waiting.push(run);
+        }
+        const idle = () => opened ? Promise.resolve() : (settled = settled ?? new Promise(resolve => waiting.push(resolve)));
+
+        // A frame written in a page's own HTML can't be made later by script, so the page keeps it in a
+        // <template>, which the browser leaves alone, and hands the template over. It is put in place when
+        // the gate opens. A script that asks the document for a held frame by id before then gets it on the
+        // spot, so nothing that looks for the frame ever finds it missing.
+        const held = new Set();
+        let lookup, restore;
+        function place(template) {
+            if (!held.delete(template)) return;
+            try { template.parentNode?.replaceChild(template.content, template); } catch { /* It left the page. */ }
+            // The document's own lookup comes back once nothing is held, unless the page has since set another.
+            if (!held.size && lookup && document.getElementById === lookup) restore();
+        }
+        function hold(template) {
+            if (!template?.content || held.has(template)) return;
+            held.add(template);
+            if (opened) return place(template);
+            if (document.getElementById !== lookup) {
+                const original = document.getElementById;
+                const own = Object.getOwnPropertyDescriptor(document, "getElementById");
+                restore = () => {
+                    if (own) Object.defineProperty(document, "getElementById", own);
+                    else delete document.getElementById;
+                };
+                // A Proxy, like attachShadow above, so the page still sees the browser's own function.
+                lookup = new Proxy(original, {
+                    apply(target, self, args) {
+                        if (self === document) {
+                            for (const each of [...held]) {
+                                let wanted = false;
+                                try { wanted = Boolean(each.content.getElementById(args[0])); } catch { /* Not an id. */ }
+                                if (wanted) place(each);
+                            }
+                        }
+                        return Reflect.apply(target, self, args);
+                    },
+                });
+                Object.defineProperty(document, "getElementById", { value: lookup, writable: true, configurable: true, enumerable: false });
+            }
+            whenIdle(() => place(template));
+        }
+
+        return { all, watch, active, isIdle, whenIdle, idle, hold, onRoots };
+    })();
+    // Other scripts may have put their own entries on WebGFA.frames already.
+    WebGFA.frames = Object.assign(WebGFA.frames ?? {}, {
+        all: frames.all, watch: frames.watch, active: frames.active,
+        isIdle: frames.isIdle, whenIdle: frames.whenIdle, idle: frames.idle, hold: frames.hold,
+    });
+
     // Games often run inside their own same-origin iframe, which keeps key events to itself.
     const watched = new WeakSet();
     function watch(doc) {
         if (!doc || watched.has(doc)) return;
         watched.add(doc);
         doc.addEventListener("keydown", onKeyDown, true);
-        const watchFrame = frame => {
-            if (frame?.localName !== "iframe") return;
+        frames.watch(doc, frame => {
             try {
                 if (frame.contentWindow?.WebGFA?.panic) return; // That page runs its own copy.
                 watch(frame.contentDocument);
             } catch { /* Cross-origin frames can't be watched. */ }
-        };
-        doc.addEventListener("load", event => watchFrame(event.target), true);
-        doc.querySelectorAll?.("iframe").forEach(watchFrame);
+        });
     }
 
     function describe(combo) {
@@ -254,4 +501,8 @@
 
     WebGFA.panic = { capturing: false, read, describe, normalizeUrl, defaultUrl, modifierCodes };
     watch(document);
+    // On game pages the ad shield watches the document for ad frames, but its observer can't see into a shadow
+    // root. It is handed each one. The shield is looked up each time: the server puts it after this script on
+    // a page with a <head>, and no root exists before it has run.
+    frames.onRoots(document, root => window.__webgfaAdShield?.observe?.(root));
 })();

@@ -128,6 +128,16 @@ test('GeForce NOW offers a separate official tab and retry during a stall, but l
     slow.resolve();
     await page.frameLocator('#geforce-now-frame').getByText('Terms screen').waitFor();
     await page.locator('#gfn-retry').waitFor({ state: 'hidden' });
+    // The app's frame is in a shadow root with its own styles. It fills the window under the help bar, and a
+    // style added to the tab can't hide it.
+    await page.addStyleTag({ content: 'iframe { display: none !important; }' });
+    const appFrame = page.locator('#geforce-now-frame');
+    assert.equal(await appFrame.isVisible(), true);
+    assert.deepEqual(await appFrame.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return [el.getRootNode() instanceof ShadowRoot, getComputedStyle(el).borderTopWidth, Math.round(box.width) === innerWidth,
+            Math.round(box.bottom) === innerHeight, box.height > innerHeight / 2];
+    }), [true, '0px', true, true, true]);
     await page.clock.fastForward(60000);
     assert.equal(attempts, 1);
     assert.equal(await page.evaluate(() => window.WebGFA.scramjetDebugStatus().stage), 'frame loaded');

@@ -13,7 +13,8 @@ const home = new URL("/", import.meta.url);
 const tag = document.querySelector("script[data-save-game]");
 const myGame = tag ? decodeURIComponent(tag.dataset.saveGame) : null;
 // The wrappers add their page frame a moment after load, so look it up each time instead of once.
-const pageFrame = () => document.getElementById("webgfa-page");
+// The toolbar keeps it in a shadow root; the about:blank wrapper and older saved toolbars have it in the document.
+const pageFrame = () => document.getElementById("webgfa-page-host")?.shadowRoot?.getElementById("webgfa-page") ?? document.getElementById("webgfa-page");
 const isWrapper = location.href === "about:blank" || location.pathname === "/toolbar.html";
 const isManager = Boolean(document.getElementById("save-manager"));
 const ACTIVE_KEY = "webgfa.saves.active";
@@ -496,6 +497,21 @@ function patchWindow(win) {
     } catch { /* a locked-down frame: polling still notices changes */ }
 }
 
+// Open shadow roots under a node, nested ones included.
+function openRoots(node, found = []) {
+    try {
+        const walker = (node.ownerDocument ?? node).createTreeWalker(node, 1); // 1 = elements only
+        for (let element = walker.nextNode(); element; element = walker.nextNode()) {
+            let root;
+            try { root = element.shadowRoot; } catch { continue; }
+            if (root?.nodeType !== 11) continue;
+            found.push(root);
+            openRoots(root, found);
+        }
+    } catch { /* not a readable tree */ }
+    return found;
+}
+
 const watchedDocs = new WeakSet();
 function watchFrames(doc) {
     if (!doc || watchedDocs.has(doc)) return;
@@ -509,8 +525,14 @@ function watchFrames(doc) {
             if (childDoc) watchFrames(childDoc);
         } catch { /* cross-origin */ }
     };
-    doc.addEventListener("load", event => visit(event.target), true);
-    doc.querySelectorAll("iframe").forEach(visit);
+    // panic-key.js also finds frames kept in shadow roots, which the document can't see. A page without it,
+    // or with an older cached copy, follows the frames in the document and in the roots it has by now.
+    const watch = window.WebGFA?.frames?.watch;
+    if (typeof watch === "function") return void watch(doc, visit);
+    for (const root of [doc, ...openRoots(doc)]) {
+        root.addEventListener("load", event => visit(event.target), true);
+        root.querySelectorAll("iframe").forEach(visit);
+    }
 }
 
 function readActive() {

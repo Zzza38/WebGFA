@@ -181,6 +181,14 @@ test('Quasar toolbar popup', async t => {
     await page.waitForTimeout(520);
     const card = iframe.contentFrame();
     await card.getByText('Algebra', { exact:true }).waitFor();
+    // The card's frame is in a shadow root: a style added to the tab can't hide it, and it keeps its own look.
+    assert.deepEqual(await iframe.evaluate(el => {
+      const style = el.ownerDocument.createElement('style');
+      style.textContent = 'iframe { display: none !important; height: 5px !important; }';
+      el.ownerDocument.head.append(style);
+      const { borderTopWidth, display } = getComputedStyle(el);
+      return [el.getRootNode() instanceof ShadowRoot, borderTopWidth, display, el.getBoundingClientRect().height > 100];
+    }), [true, '0px', 'block', true]);
     assert.equal(await dialog.locator('.block-status').isVisible(), false);
     await dialog.getByText('Graph equations', { exact:true }).waitFor();
     const clock = card.getByTitle('Show seconds');

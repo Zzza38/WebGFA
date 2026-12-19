@@ -18,7 +18,7 @@ scramjetApp({
 // its error page, which never reports the new address to the setup code. The frame is on this site's origin, so
 // look at its address and explain.
 setInterval(() => {
-    const frame = document.getElementById("instagram-frame");
+    const frame = document.getElementById("instagram-frame-host")?.shadowRoot.getElementById("instagram-frame") ?? document.getElementById("instagram-frame"); // In a shadow root.
     const note = document.getElementById("oauth-note");
     if (!frame || !note.hidden || note.dataset.dismissed) return;
     try {

@@ -123,14 +123,54 @@ test('the trophy opens scores without unloading a supported game and disappears 
     await button.press('Enter');
     const scores = page.frameLocator('#leaderboard-panel iframe');
     await scores.getByText('Scores').waitFor();
+    // The scores frame is in a shadow root like the page frame: a style added to the tab can't hide or shrink it.
+    await page.addStyleTag({ content: 'iframe { display: none !important; width: 10px !important; }' });
+    const board = page.locator('#leaderboard-panel iframe');
+    assert.equal(await board.count(), 1);
+    const boardBox = await board.boundingBox();
+    assert.ok(boardBox.width > 600 && boardBox.height > 250, `the scores fill their panel (${boardBox.width}x${boardBox.height})`);
+    assert.equal(await board.evaluate(frame => getComputedStyle(frame).borderTopWidth), '0px');
     await scores.getByText('Scores').click();
     await page.keyboard.press('Escape');
     await page.locator('#leaderboard-panel').waitFor({ state: 'hidden' });
+    assert.equal(await board.count(), 0, 'closing the panel removes the scores frame');
     assert.equal(await input.inputValue(), 'still playing');
     await page.setViewportSize({ width: 320, height: 620 });
     await button.click();
     await scores.getByText('Scores').waitFor();
+    assert.equal(await board.count(), 1, 'reopening makes one frame, not a second');
     await page.getByRole('button', { name: 'Close leaderboard' }).click();
     await frame.evaluate(el => el.src = '/');
     await button.waitFor({ state: 'hidden' });
+});
+
+test('the page frame sits in a shadow root that styles added to the tab cannot reach', async t => {
+    const page = await open(t);
+    await page.route(base + '/plain', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><button>Plain</button>' }));
+    await page.locator('html[data-toolbar-ready=true] nav.toolbar').waitFor();
+    const frame = page.locator('#webgfa-page');
+    const box = async () => { const { width, height } = await frame.boundingBox(); return [Math.round(width), Math.round(height)]; };
+    const navHeight = Math.round((await page.locator('nav.toolbar').boundingBox()).height);
+    assert.deepEqual(await box(), [900, 430 - navHeight], 'the frame fills the window under the toolbar');
+    // What a school filter extension does: a rule that hides or shrinks every iframe on the page.
+    await page.addStyleTag({ content: 'iframe { display: none !important; width: 10px !important; height: 10px !important; }' });
+    assert.equal(await frame.isVisible(), true);
+    assert.deepEqual(await box(), [900, 430 - navHeight]);
+    assert.deepEqual(await frame.evaluate(el => [getComputedStyle(el).borderTopWidth, el.getRootNode() instanceof ShadowRoot,
+        el.getRootNode().host.id, document.querySelectorAll('iframe').length]), ['0px', true, 'webgfa-page-host', 0]);
+    // The toolbar still sits above the frame's place in the page, not inside the frame's root.
+    assert.equal(await page.evaluate(() => document.querySelector('nav.toolbar').nextElementSibling.id), 'webgfa-page-host');
+
+    // A script error long after startup is not a startup failure.
+    await page.evaluate(() => { setTimeout(() => { throw new Error('later'); }); });
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('#toolbar-error').isVisible(), false);
+    assert.equal(await page.locator('nav.toolbar').isVisible(), true);
+
+    // A page with no copy of the panic key script still has it, through the toolbar's copy.
+    await frame.evaluate(el => { el.src = '/plain'; });
+    await page.frameLocator('#webgfa-page').getByText('Plain').click();
+    assert.equal(await page.frameLocator('#webgfa-page').locator('body').evaluate(() => typeof window.WebGFA), 'undefined');
+    await page.keyboard.press('Backquote');
+    await page.waitForURL(base + '/left');
 });

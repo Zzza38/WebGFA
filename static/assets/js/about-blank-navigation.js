@@ -1,6 +1,16 @@
 import { loadCatalog } from "./offline-catalog.js";
 
-const frame = document.querySelector("#webgfa-page");
+// toolbar.html keeps the page frame in a shadow root, out of reach of styles added to the tab. A copy of the
+// toolbar saved for offline use before that still has it in the document.
+const frame = document.getElementById("webgfa-page-host")?.shadowRoot?.getElementById("webgfa-page") ?? document.getElementById("webgfa-page");
+// What sits in the page's layout in the frame's place: its shadow host, or the frame itself.
+const frameSlot = frame.getRootNode().host ?? frame;
+// The focused element, followed into shadow roots. For a frame in one, the document names only the host.
+const focused = () => {
+    let element = document.activeElement;
+    while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+    return element;
+};
 const filterSafe = value => window.WebGFA?.filterSafe?.(value) ?? value;
 const home = new URL("/", import.meta.url);
 const nav = document.createElement("nav");
@@ -106,7 +116,7 @@ nav.innerHTML = `
         </form>
     </div>
 `;
-frame.before(nav);
+frameSlot.before(nav);
 
 const back = nav.querySelector("#page-back");
 const forward = nav.querySelector("#page-forward");
@@ -618,7 +628,9 @@ function frameBox() {
 }
 function biggestMedia(doc) {
     let best = null;
-    for (const element of doc.querySelectorAll("iframe, canvas, embed, object, video, ruffle-player")) {
+    // A game may keep its frame in a shadow root, which only the helper in panic-key.js looks into.
+    const media = "iframe, canvas, embed, object, video, ruffle-player";
+    for (const element of window.WebGFA?.frames?.all?.(doc, media) ?? doc.querySelectorAll(media)) {
         const rect = element.getBoundingClientRect();
         if (!best || rect.width * rect.height > best.width * best.height) best = { tag: element.tagName.toLowerCase(), width: rect.width, height: rect.height };
     }
@@ -903,7 +915,7 @@ document.addEventListener("pointerdown", event => {
 frame.addEventListener("load", closeStates);
 // Clicks inside the game never reach this document, but they do take focus away from it.
 window.addEventListener("blur", () => setTimeout(() => {
-    if (document.activeElement === frame) closeStates();
+    if (focused() === frame) closeStates();
 }));
 
 // Open the score page separately so the running game keeps its frame and state.
@@ -938,17 +950,24 @@ leaderboardButton.addEventListener("click", () => {
     const scores = document.createElement("iframe");
     scores.title = leaderboardButton.title;
     scores.src = leaderboardUrl;
+    // In a shadow root like the page frame, so it carries its own styles.
+    scores.style.cssText = "flex:1;min-height:0;width:100%;border:0;background:var(--bg)";
+    const host = document.createElement("div");
+    host.className = "leaderboard-frame-host";
+    host.dataset.frameHost = "";
+    host.style.setProperty("display", "contents", "important");
+    host.attachShadow({ mode: "open" }).append(scores);
     leaderboardPanel.querySelector("h2").textContent = scores.title;
     scores.addEventListener("load", () => {
         scores.contentDocument?.addEventListener("keydown", event => {
             if (event.key === "Escape" && !event.defaultPrevented) leaderboardPanel.close();
         });
     });
-    leaderboardPanel.append(scores);
+    leaderboardPanel.append(host);
     leaderboardPanel.showModal();
 });
 leaderboardPanel.querySelector("button").onclick = () => leaderboardPanel.close();
-leaderboardPanel.addEventListener("close", () => leaderboardPanel.querySelector("iframe")?.remove());
+leaderboardPanel.addEventListener("close", () => leaderboardPanel.querySelector(".leaderboard-frame-host")?.remove());
 frame.addEventListener("load", updateLeaderboardButton);
 updateLeaderboardButton();
 
@@ -1010,7 +1029,7 @@ function showTour() {
     const done = root.querySelector(".tour-done");
     let listKey = "";
     let frameRequest = 0;
-    const previousFocus = document.activeElement;
+    const previousFocus = focused();
 
     // Only point at controls people can see: not hidden, and not covered by something else.
     const visible = element => {

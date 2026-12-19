@@ -200,7 +200,8 @@
     });
 
     // Anything that still slips past (markup parsed from a string, say) is caught as it's added.
-    new MutationObserver(function (records) {
+    var watching = { childList: true, subtree: true };
+    var observer = new MutationObserver(function (records) {
         records.forEach(function (record) {
             record.addedNodes.forEach(function (node) {
                 if (node.nodeType !== 1 || (node.tagName !== "SCRIPT" && node.tagName !== "IFRAME")) return;
@@ -215,5 +216,11 @@
                 }
             });
         });
-    }).observe(document.documentElement, { childList: true, subtree: true });
+    });
+    observer.observe(document.documentElement, watching);
+    // The observer can't see into a shadow root. panic-key.js learns of every root on the page and hands
+    // each one over here.
+    window.__webgfaAdShield.observe = function (root) {
+        try { observer.observe(root, watching); } catch (e) { /* not something that can be watched */ }
+    };
 })();

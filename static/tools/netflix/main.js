@@ -20,7 +20,7 @@ scramjetApp({
 // reCAPTCHA is blocked). Signing in with only the email, which leads to a sign-in code, skips that check. The frame
 // is on this site's origin, so look for that message on the sign-in page and explain.
 setInterval(() => {
-    const frame = document.getElementById("netflix-frame");
+    const frame = document.getElementById("netflix-frame-host")?.shadowRoot.getElementById("netflix-frame") ?? document.getElementById("netflix-frame"); // In a shadow root.
     const note = document.getElementById("password-note");
     if (!frame || !note.hidden || note.dataset.dismissed) return;
     try {

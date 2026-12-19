@@ -133,6 +133,10 @@ test('WebGFA browser entry paths', async t => {
     const toolbar = popup.frameLocator('#site-frame');
     await popup.waitForFunction(() => document.title === 'Education');
     assert.equal(await toolbar.locator('body').evaluate(() => navigator.serviceWorker.controller?.state), 'activated');
+    // A launcher page saved before the toolbar put its page frame in a shadow root asks the toolbar's document
+    // for the frame by id, and pins a "still loading" bar over the site if it gets nothing.
+    assert.deepEqual(await toolbar.locator('body').evaluate(() => [document.getElementById('webgfa-page')?.localName,
+      document.querySelector('#webgfa-page'), document.getElementById('toolbar-error')?.id]), ['iframe', null, 'toolbar-error']);
     return toolbar;
   }
 

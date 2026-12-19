@@ -130,7 +130,7 @@
                 // In the toolbar, site links open in the frame; outside links get their own tab.
                 const external = link.origin !== home.origin;
                 if (external) { link.target = "_blank"; link.rel = "noopener"; }
-                else if (document.getElementById("webgfa-page")) link.target = "webgfa-page";
+                else if (document.getElementById("webgfa-page-host") || document.getElementById("webgfa-page")) link.target = "webgfa-page";
                 text.append(link);
             }
             const close = document.createElement("button");
@@ -166,7 +166,7 @@
         }
         // Only the wrappers (the about:blank cloak and toolbar.html) get a toolbar later; anything else has nowhere to show it.
         const wrapper = location.href === "about:blank" || location.pathname === "/toolbar.html";
-        if (!wrapper && !document.getElementById("webgfa-page")) return;
+        if (!wrapper && !document.getElementById("webgfa-page-host") && !document.getElementById("webgfa-page")) return;
         const watcher = new MutationObserver(() => {
             if (!mountPoint()) return;
             watcher.disconnect();

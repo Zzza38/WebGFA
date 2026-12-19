@@ -10,7 +10,6 @@
        about-blank.css, so the first paint is the site's color instead of white (site.js applies custom colors). */
     html { color-scheme: dark; background: var(--bg, #000000); }
     body { display: flex; flex-direction: column; margin: 0; height: 100vh; height: 100dvh; background: var(--bg, #000000); }
-    #webgfa-page { flex: 1; min-height: 0; width: 100%; border: 0; }
     :where(.toolbar) { display: none; }
     /* The fallback must also work when about-blank.css itself is unavailable. */
     #toolbar-error:not([hidden]) {
@@ -41,6 +40,8 @@
       const bar = document.getElementById("toolbar-error");
       const status = bar.querySelector('[role="status"]');
       const log = window.__webgfaFrameLog = [];
+      // The page frame sits in a shadow root, where document.getElementById can't reach it.
+      const pageFrame = () => document.getElementById("webgfa-page-host")?.shadowRoot.getElementById("webgfa-page");
       const timer = setTimeout(() => {
         const waiting = document.getElementById("toolbar-script") ? "about-blank-navigation.js" : "toolbar assets";
         fail("Still waiting for " + waiting + " after 15 seconds.");
@@ -57,7 +58,7 @@
 
       addEventListener("error", event => {
         if (event.target.id === "toolbar-script") fail("Could not load about-blank-navigation.js or one of its imports.");
-        else if (event.message && (!document.getElementById("webgfa-page") ||
+        else if (event.message && (!pageFrame() ||
           (!state.toolbarReady && event.filename === document.getElementById("toolbar-script")?.src))) {
           fail("Startup failed at line " + event.lineno + ", column " + event.colno + ".", " " + event.message);
         }
@@ -89,7 +90,7 @@
         }
       };
       bar.querySelector(".report-cancel").onclick = () => {
-        const current = document.getElementById("webgfa-page")?.contentDocument?.location.href;
+        const current = pageFrame()?.contentDocument?.location.href;
         if (current) history.replaceState(null, "", "#page=" + current);
         location.reload();
       };
@@ -103,6 +104,9 @@
       frame.name = "webgfa-page";
       frame.title = "WebGFA page";
       frame.allowFullscreen = true;
+      // Styled here because no stylesheet reaches into the shadow root below. This also keeps the page usable
+      // if the toolbar stylesheet fails to load.
+      frame.style.cssText = "flex:1;min-height:0;width:100%;border:0;background:var(--bg,#000000)";
       // A direct launcher visit carries the original URL in the fragment, off the network.
       let destination = "/";
       if (location.hash.startsWith("#page=")) {
@@ -127,7 +131,19 @@
           " ms, HTTP " + (nav?.responseStatus || "unknown") + ".");
       }, { once: true });
       frame.src = destination;
-      document.body.append(frame);
+      // A shadow root keeps styles added to this tab (a browser extension's, say) from hiding or resizing the frame.
+      const host = document.createElement("div");
+      host.id = "webgfa-page-host";
+      host.dataset.frameHost = "";
+      host.style.setProperty("display", "contents", "important");
+      host.attachShadow({ mode: "open" }).append(frame);
+      document.body.append(host);
+      // A copy of the launcher page saved before the frame moved asks this document for it by id, and shows a
+      // "still loading" bar over the site when it gets nothing. This keeps that one question answered.
+      const byId = document.getElementById;
+      document.getElementById = function (id) {
+        return id === "webgfa-page" ? frame : byId.apply(this, arguments);
+      };
     })();
   </script>
   <!-- toolbar-assets -->
