@@ -91,6 +91,10 @@ export interface GameAssetOptions {
   // Serve files that exist in this local static/games tree before the CDN copy, so edits
   // show up before `pnpm games push`. Only for development.
   localGames?: string;
+  // Says whether the site's page handler answers a GET for this URL path. It skips
+  // pages with a dot in a folder name (/games/ovo/1.4.4/index.html) and .htm pages.
+  // Without this, every .html page is left to it.
+  servesPage?: (pathname: string) => boolean;
 }
 
 export function registerGameAssets(app: FastifyInstance, cdn: string, options: GameAssetOptions = {}) {
@@ -99,7 +103,8 @@ export function registerGameAssets(app: FastifyInstance, cdn: string, options: G
     if (!["GET", "HEAD"].includes(request.method) || !request.url.startsWith("/games/")) return;
     let name: string;
     try {
-      name = decodeURIComponent(request.url.split("?")[0]);
+      // Some games ask for "js//main.min.js". The static file server read that as one slash.
+      name = decodeURIComponent(request.url.split("?")[0]).replace(/\/{2,}/g, "/");
     } catch {
       return;
     }
@@ -107,8 +112,11 @@ export function registerGameAssets(app: FastifyInstance, cdn: string, options: G
     if (!entry) return;
     if (options.localGames && existsSync(path.join(options.localGames, name.slice(7)))) return;
     if (entry.proxied) {
-      // Pages go through handleMainRequest, which reads them with gameFile().
-      if (/\.html?$/i.test(name)) return;
+      // Pages go through handleMainRequest, which reads them with gameFile() and adds
+      // WebGFA's tags. It only takes GET, and not every page path, so the rest are
+      // served as stored, the way the static file server did when games were on disk.
+      const pathname = request.url.split("?")[0];
+      if (/\.html?$/i.test(name) && request.method === "GET" && (options.servesPage?.(pathname) ?? /\.html$/i.test(name))) return;
       let file: string | undefined;
       try {
         file = await gameFile(name);

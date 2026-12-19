@@ -228,6 +228,7 @@ const GAME_CDN = (process.env.WEBGFA_GAME_CDN || "https://cdn.ziona.dev").replac
 // edits in static/games before they're pushed to the CDN.
 registerGameAssets(fastify, GAME_CDN, {
   localGames: dev || process.env.WEBGFA_LOCAL_GAMES === "1" ? path.join(staticRoot, "games") : undefined,
+  servesPage: pathname => isHtmlRequest(normalizePath(pathname)),
 });
 interface BundleCdnEntry { base: string; keep: string[] }
 interface BundleSource { owner: string; repo: string; rev: string; keep: Set<string> }

@@ -15,6 +15,9 @@ const script = '/games/2048/js/application.js';
 const real = await readGameFile(script, null);
 const rewrittenScript = '/games/2048/js/tile.js';
 const stored = await readGameFile(rewrittenScript, null);
+// A page the site's page handler doesn't take: its folder name has a dot.
+const dottedPage = '/games/ovo/1.4.4/index.html';
+const dottedBytes = await readGameFile(dottedPage, null);
 const cache = mkdtempSync(path.join(os.homedir(), '.cache', 'webgfa-game-cache-test-'));
 process.env.WEBGFA_GAME_CACHE = cache;
 const { gameAsset, registerGameAssets } = await import('../src/game-assets.ts');
@@ -54,7 +57,11 @@ test('scripts keep the site URL and only verified CDN bytes are served or cached
     assert.match(response.headers['content-type'], /javascript/);
     assert.deepEqual(response.rawPayload, real);
   }
-  // The failed download asked twice, the good one once. The last request came from the cache.
+  // Some games ask for "js//application.js". The static file server read that as one slash.
+  const doubled = await app.inject({ url: name.replace('/js/', '/js//') });
+  assert.equal(doubled.statusCode, 200);
+  assert.deepEqual(doubled.rawPayload, real);
+  // The failed download asked twice, the good one once. The rest came from the cache.
   const object = '/games/assets/' + gameAsset(name).sha256 + '/application.js';
   assert.deepEqual(requests, [object, object + '?fresh=' + gameAsset(name).sha256, object]);
 });
@@ -80,6 +87,35 @@ test('a page the CDN edge still rewrites is fetched again past the edge cache', 
   assert.deepEqual(response.rawPayload, stored);
   const object = '/games/assets/' + gameAsset(name).sha256 + '/tile.js';
   assert.deepEqual(requests, [object, object + '?fresh=' + gameAsset(name).sha256]);
+});
+
+test('pages the page handler skips are still served, as stored', async t => {
+  const cdn = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(dottedBytes);
+  });
+  await new Promise((resolve, reject) => cdn.on('error', reject).listen(0, '127.0.0.1', resolve));
+  t.after(() => cdn.close());
+  const app = Fastify();
+  t.after(() => app.close());
+  await app.register(fastifyStatic, { root: path.resolve('static'), serve: false });
+  // The same rule the server passes: no dots in folder names.
+  registerGameAssets(app, 'http://127.0.0.1:' + cdn.address().port, {
+    servesPage: pathname => /^\/([^/?.#]+\/)*[^/?.#]+\.html$/.test(pathname),
+  });
+  app.get('/games/2048/index.html', (request, reply) => reply.send('from the page handler'));
+
+  const dotted = await app.inject({ url: dottedPage });
+  assert.equal(dotted.statusCode, 200);
+  assert.match(dotted.headers['content-type'], /text\/html/);
+  assert.deepEqual(dotted.rawPayload, dottedBytes);
+
+  // A plain page is left to the page handler for GET and answered from the cache for HEAD.
+  assert.equal((await app.inject({ url: '/games/2048/index.html' })).body, 'from the page handler');
+  const head = await app.inject({ method: 'HEAD', url: dottedPage });
+  assert.equal(head.statusCode, 200);
+  assert.equal(head.body, '');
+  assert.equal(Number(head.headers['content-length']), dottedBytes.length);
 });
 
 test('every game in the catalog has its page pinned in game-assets.json', () => {
