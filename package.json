@@ -7,6 +7,7 @@
   "scripts": {
     "test": "node --import tsx --test --test-concurrency=2 scripts/*.test.mjs",
     "deploy": "bash scripts/deploy.sh",
+    "games": "node scripts/games.mjs",
     "start": "node dist/server.js",
     "build": "tsc && node chat/build.mjs",
     "build:chat": "node chat/build.mjs",

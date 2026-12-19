@@ -34,8 +34,10 @@ node chat/build.mjs
 printf '%s\n' "$sha" > dist/revision
 node scripts/release-check.mjs --stamp
 /usr/local/bin/node scripts/release-check.mjs
-# Keep runtime state outside of releases. Only the untracked game libraries are shared.
-for item in .env config.json logs .spotify .tiktok .youtube static/games/{bundle-files,downloaded,recovered-gn,recovered-lfg,standalone,vendor-gn,vendor-weblfg}; do
+# Keep runtime state outside of releases. Game files come from cdn.ziona.dev through a
+# content-addressed cache that every release shares.
+mkdir -p "$root/.game-cache"
+for item in .env config.json logs .spotify .tiktok .youtube .game-cache; do
   if [[ -e "$root/$item" ]]; then ln -s "$root/$item" "$item"; fi
 done
 # The unit uses the original SQLite path including its WAL. Keep the tracked

@@ -1,11 +1,28 @@
-import { readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import path, { basename } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 
-// The index contains only public files verified against R2. Older objects live at
-// their original paths. New objects have content-addressed, immutable URLs.
+// Game files are not in Git. This index pins every one of them to an object in the
+// webgfa-cdn R2 bucket behind cdn.ziona.dev (scripts/games.mjs uploads them).
+// Older objects live at their original paths. New objects have content-addressed,
+// immutable URLs.
 type Entry = [size: number, sha256: string, originalPath?: boolean];
 const entries: Record<string, Entry> = JSON.parse(readFileSync(new URL("../game-assets.json", import.meta.url), "utf8"));
+
+// Pages, scripts, styles and small data files must keep this site's URL. Relative
+// imports, workers, Unity loaders and the S3 launcher's service worker all resolve
+// against it, and pages get WebGFA's tags injected. The server copies these from the
+// CDN into a content-addressed cache and serves them itself. Everything else redirects.
+const pageFile = /\.(?:html?|m?js|cjs|css)$/i;
+const smallTextFile = /\.(?:json|svg|xml|webmanifest|txt|map|atlas|fnt|glsl|frag|vert)$/i;
+const SMALL_TEXT_LIMIT = 1 << 20;
+const projectRoot = fileURLToPath(new URL("..", import.meta.url));
+export const gameCacheRoot = path.resolve(process.env.WEBGFA_GAME_CACHE || path.join(projectRoot, ".game-cache"));
+let gameCdn = (process.env.WEBGFA_GAME_CDN || "https://cdn.ziona.dev").replace(/\/+$/, "");
+const downloads = new Map<string, Promise<string>>();
 const scopes = new Map<string, string[]>();
 for (const key of Object.keys(entries)) {
   const family = key.split("/", 1)[0];
@@ -23,10 +40,54 @@ export function gameAsset(name: string) {
   if (!Object.hasOwn(entries, key)) return;
   const [size, sha256, originalPath] = entries[key];
   const object = originalPath ? key : "assets/" + sha256 + "/" + basename(key);
-  return { size, sha256, object };
+  const proxied = pageFile.test(key) || (smallTextFile.test(key) && size <= SMALL_TEXT_LIMIT);
+  return { size, sha256, object, proxied };
 }
 
-export function registerGameAssets(app: FastifyInstance, cdn: string) {
+function objectUrl(object: string) {
+  return gameCdn + "/games/" + object.split("/").map(encodeURIComponent).join("/");
+}
+
+// Returns a verified local copy of a game file, downloading it from the CDN once.
+// The cache is keyed by content hash, so releases can share it and it never goes stale.
+export async function gameFile(name: string): Promise<string | undefined> {
+  const entry = gameAsset(name);
+  if (!entry) return;
+  const file = path.join(gameCacheRoot, entry.sha256, basename(name));
+  const info = await stat(file).catch(() => undefined);
+  if (info?.size === entry.size) return file;
+  let pending = downloads.get(file);
+  if (!pending) {
+    pending = (async () => {
+      const response = await fetch(objectUrl(entry.object), { redirect: "error", signal: AbortSignal.timeout(60_000) });
+      if (!response.ok) throw new Error(`CDN answered ${response.status} for ${name}`);
+      const body = Buffer.from(await response.arrayBuffer());
+      if (body.length !== entry.size || createHash("sha256").update(body).digest("base64url") !== entry.sha256) {
+        throw new Error("CDN copy does not match game-assets.json: " + name);
+      }
+      await mkdir(path.dirname(file), { recursive: true });
+      const temp = `${file}.${randomUUID()}.part`;
+      try {
+        await writeFile(temp, body);
+        await rename(temp, file);
+      } finally {
+        await rm(temp, { force: true });
+      }
+      return file;
+    })().finally(() => downloads.delete(file));
+    downloads.set(file, pending);
+  }
+  return pending;
+}
+
+export interface GameAssetOptions {
+  // Serve files that exist in this local static/games tree before the CDN copy, so edits
+  // show up before `pnpm games push`. Only for development.
+  localGames?: string;
+}
+
+export function registerGameAssets(app: FastifyInstance, cdn: string, options: GameAssetOptions = {}) {
+  gameCdn = cdn.replace(/\/+$/, "");
   app.addHook("onRequest", async (request, reply) => {
     if (!["GET", "HEAD"].includes(request.method) || !request.url.startsWith("/games/")) return;
     let name: string;
@@ -37,7 +98,21 @@ export function registerGameAssets(app: FastifyInstance, cdn: string) {
     }
     const entry = gameAsset(name);
     if (!entry) return;
-    const url = cdn + "/games/" + entry.object.split("/").map(encodeURIComponent).join("/");
+    if (options.localGames && existsSync(path.join(options.localGames, name.slice(7)))) return;
+    if (entry.proxied) {
+      // Pages go through handleMainRequest, which reads them with gameFile().
+      if (/\.html?$/i.test(name)) return;
+      let file: string | undefined;
+      try {
+        file = await gameFile(name);
+      } catch (error) {
+        request.log.warn({ err: error, name }, "Couldn't fetch a game file from the CDN");
+        return reply.code(502).header("Cache-Control", "no-store").send("Game file unavailable.");
+      }
+      if (file) return reply.sendFile(path.relative(gameCacheRoot, file), gameCacheRoot);
+      return;
+    }
+    const url = objectUrl(entry.object);
     const mode = request.headers["sec-fetch-mode"];
     reply.header("Vary", "Sec-Fetch-Mode");
     if (mode !== "no-cors" && mode !== "same-origin") {

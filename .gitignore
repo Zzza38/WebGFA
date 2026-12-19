@@ -42,12 +42,8 @@ config.json
 dist/*
 dist
 
-# Large downloaded game libraries (~118 GB). Synced to the server with rsync, not git.
-# No trailing slash, so these also match when the server symlinks them to ~/webgfa-games.
-/static/games/bundle-files
-/static/games/downloaded
-/static/games/recovered-gn
-/static/games/recovered-lfg
-/static/games/standalone
-/static/games/vendor-gn
-/static/games/vendor-weblfg
+# Game files live on cdn.ziona.dev, pinned by game-assets.json. `pnpm games pull <game>`
+# copies some here to edit and `pnpm games push` uploads them. No trailing slash, so
+# this also matches when static/games is a symlink.
+/static/games
+/.game-cache/

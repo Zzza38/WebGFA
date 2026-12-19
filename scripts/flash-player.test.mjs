@@ -1,10 +1,10 @@
 // The Flash page with a stand-in Ruffle that records how each game is loaded.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { readGameFile } from './games.mjs';
 
-const file = path => readFile(new URL('../static/games/flash/' + path, import.meta.url), 'utf8');
+const file = path => readGameFile('flash/' + path);
 
 test('Bloons TD 5 cannot open ninjakiwi.com tabs, other Flash games load as before', async t => {
   const [html, offline] = await Promise.all([file('index.html'), file('offline-apis.js')]);

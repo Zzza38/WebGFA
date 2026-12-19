@@ -49,7 +49,7 @@ import { QUASAR_TOOLBAR, registerQuasar } from "./quasar.js";
 import { registerLauncher } from "./launcher.js";
 import { registerP2P } from "./p2p.js";
 import { registerDebugReports } from "./debug-reports.js";
-import { registerGameAssets } from "./game-assets.js";
+import { gameAsset, gameFile, registerGameAssets } from "./game-assets.js";
 import { isOfflineAsset, registerOffline } from "./offline.js";
 import { generateUID, SESSION_COOKIE } from "./session-cookie.js";
 import { registerYouTube } from "./youtube.js";
@@ -208,8 +208,8 @@ const run3ImageFallbacks = [
 ];
 for (const [image, fallback] of run3ImageFallbacks) {
   const original = `${run3Images}/${image}`;
-  if (!fs.existsSync(path.join(staticRoot, original))) {
-    fastify.get(`/${original}`, (_, reply) => reply.sendFile(`${run3Images}/${fallback}`));
+  if (!gameAsset(`/${original}`) && !fs.existsSync(path.join(staticRoot, original))) {
+    fastify.get(`/${original}`, (_, reply) => reply.redirect(`/${run3Images}/${fallback}`, 302));
   }
 }
 
@@ -224,7 +224,11 @@ for (const [image, fallback] of run3ImageFallbacks) {
 // browsers won't start workers from another origin, and the S3 launcher's service
 // worker only proxies this site's own paths.
 const GAME_CDN = (process.env.WEBGFA_GAME_CDN || "https://cdn.ziona.dev").replace(/\/+$/, "");
-registerGameAssets(fastify, GAME_CDN);
+// Game files aren't in Git (see game-assets.json). WEBGFA_LOCAL_GAMES=1 or --dev serves
+// edits in static/games before they're pushed to the CDN.
+registerGameAssets(fastify, GAME_CDN, {
+  localGames: dev || process.env.WEBGFA_LOCAL_GAMES === "1" ? path.join(staticRoot, "games") : undefined,
+});
 interface BundleCdnEntry { base: string; keep: string[] }
 interface BundleSource { owner: string; repo: string; rev: string; keep: Set<string> }
 const bundleCdnFile = path.join(staticRoot, "assets/json/bundle-cdn.json");
@@ -437,7 +441,8 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
         } catch {
           return reply.code(400).send();
         }
-        if (assetPath.startsWith(assetRoot + path.sep) && fs.statSync(assetPath, { throwIfNoEntry: false })?.isFile()) {
+        if (assetPath.startsWith(assetRoot + path.sep) &&
+            (gameAsset(assetPath.slice(staticRoot.length)) || fs.statSync(assetPath, { throwIfNoEntry: false })?.isFile())) {
           return;
         }
       }
@@ -464,7 +469,7 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
       }
       return reply.header("Cache-Control", "private, no-store").redirect(visible[title]);
     }
-    serveHtmlFile(reqPath, request, reply, player, user, admin);
+    await serveHtmlFile(reqPath, request, reply, player, user, admin);
     // The admin panel's request log is analytics too, so test accounts stay out of it.
     if (!isTestAccount(account)) await handleStatistics(request, user ?? "guest", sessionId);
     return reply;
@@ -721,7 +726,7 @@ function versionAssets(html: string, pagePath: string, staticDir: string): strin
   });
 }
 
-function serveHtmlFile(
+async function serveHtmlFile(
   reqPath: string,
   request: FastifyRequest,
   reply: FastifyReply,
@@ -758,7 +763,12 @@ function serveHtmlFile(
       }
     }
 
-    let html = fs.readFileSync(fullPath, "utf8");
+    // Game pages come from the CDN through a local cache unless a dev copy is on disk.
+    const localGames = dev || process.env.WEBGFA_LOCAL_GAMES === "1";
+    if (normalizedPath.startsWith("/games/") && gameAsset(normalizedPath) && !(localGames && fs.existsSync(fullPath))) {
+      fullPath = (await gameFile(normalizedPath))!;
+    }
+    let html = await fs.promises.readFile(fullPath, "utf8");
     // Game pages: ad SDKs are stubbed and ad scripts from known ad hosts never load (src/ad-shield.ts).
     // WEBGFA_AD_SHIELD=off turns it off without a code change.
     if (normalizedPath.startsWith("/games/") && process.env.WEBGFA_AD_SHIELD !== "off") html = shieldGamePage(html);

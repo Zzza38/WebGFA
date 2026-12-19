@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { readGameFile } from './games.mjs';
 import Fastify from 'fastify';
 import { chromium } from 'playwright';
 
@@ -65,13 +66,13 @@ test('GameMaker games read their data files correctly through the S3 launcher', 
   assert.equal(await site.evaluate(() => exists('html5game/optiondata.dat')), true, 'the route above still answers 403 here');
 });
 
-test('each launcher-affected GameMaker game loads the shared file loader with its files', () => {
+test('each launcher-affected GameMaker game loads the shared file loader with its files', async () => {
   const pages = {
     'retro-bowl': 'html5game/Teams.txt', 'retro-bowl-old': 'html5game/LanguageUS.txt', 'tiny-fishing': 'html5game/trads.csv',
     'amidst-the-sky': 'Clouds/Save.ini', 'idle-breakout': 'assets/save.dat',
   };
   for (const [game, file] of Object.entries(pages)) {
-    const html = readFileSync(resolve(root, `static/games/${game}/index.html`), 'utf8');
+    const html = await readGameFile(`${game}/index.html`);
     const tag = /<script src="\/assets\/js\/gamemaker-files\.js" data-files="([^"]+)"><\/script>/.exec(html);
     assert.ok(tag, game);
     assert.ok(tag[1].split(',').includes(file), `${game} lists ${file}`);

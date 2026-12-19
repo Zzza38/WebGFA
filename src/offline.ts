@@ -185,7 +185,9 @@ export function registerOffline(fastify: FastifyInstance, staticRoot: string, re
     const asset = gameAsset(name);
     if (asset) {
       const { size, sha256 } = asset;
-      return { size, sha256, type: mime.getType(name) || mime.default_type };
+      const type = mime.getType(name) || mime.default_type;
+      // Proxied files are served from this site like local files were, with a charset.
+      return { size, sha256, type: type + (asset.proxied && isUtf8MimeType(type) ? "; charset=utf-8" : "") };
     }
     const file = await publicFile(name);
     if (!file) return;
@@ -206,7 +208,7 @@ export function registerOffline(fastify: FastifyInstance, staticRoot: string, re
       if (files.length >= limit || /\.(?:part|localizing)$/i.test(name)) return;
       const asset = gameAsset(name);
       if (asset) {
-        files.push({ path: canonical(name), size: asset.size });
+        files.push({ path: canonical(name), size: asset.size, ...(/\.html?$/i.test(name) ? { page: true } : {}) });
         return;
       }
       const file = await publicFile(name);

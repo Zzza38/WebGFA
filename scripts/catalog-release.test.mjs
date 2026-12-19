@@ -1,6 +1,7 @@
+// The player catalog hides games it shouldn't list, and the newest changelog entry is well formed.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { adminOnlyGames, gamesPayload } from '../dist/catalog.js';
+import { adminOnlyGames, gamesPayload } from '../src/catalog.ts';
 import unavailable from '../data/unavailable-games.json' with { type: 'json' };
 import releases from '../static/changeLog/releases.json' with { type: 'json' };
 

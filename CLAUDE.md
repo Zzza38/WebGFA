@@ -130,7 +130,11 @@ Set `GITHUB_WEBHOOK_SECRET` and enable auto-pull to accept signed push events at
 
 ## File Structure Notes
 
-- **Static files**: All served from `static/` directory (games, assets, HTML pages)
+- **Static files**: Served from `static/` (assets, HTML pages). Games are the exception, see below.
+- **Game files**: Not in Git. They live in the `webgfa-cdn` R2 bucket behind cdn.ziona.dev, and `game-assets.json` pins each path under `/games/` to its exact bytes. Pages, scripts, styles and small data files keep the site's URL: the server copies them from the CDN into `.game-cache/` (checked against the manifest's sha256) and serves them, with tags injected into pages. Everything else redirects to the CDN.
+  - Edit a game: `pnpm games pull <game>` copies it into `static/games/` (gitignored), `pnpm run dev` serves local copies first, `pnpm games push <game>` uploads changes and updates `game-assets.json`. Commit the manifest.
+  - `pnpm games status` lists local files that differ from the manifest. `pnpm games rm <path>` drops entries. Push reads R2 keys from `~/.config/webgfa/r2.env`.
+  - Tests read game files with `readGameFile()` from `scripts/games.mjs`.
 - **TypeScript config**: Strict mode enabled, targets ES2022 with NodeNext resolution
 - **Logs**: Output to `logs/` directory (created automatically)
 - **Data persistence**: `data/webgfa.db` (SQLite, auto-created on first run)
