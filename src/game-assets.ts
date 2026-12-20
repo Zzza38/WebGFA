@@ -139,7 +139,13 @@ export function registerGameAssets(app: FastifyInstance, cdn: string, options: G
     // An image loaded without CORS would taint WebGL canvases after a redirect.
     // Stream these requests from the CDN without a local file or a disk cache.
     const controller = new AbortController();
-    reply.raw.once("close", () => controller.abort());
+    reply.raw.once("close", () => {
+      if (reply.raw.writableEnded) return;
+      // A canceled media request resolves Fastify's reply without marking it sent.
+      // Stop the remaining hooks and static handler from replying on the closed socket.
+      reply.hijack();
+      controller.abort();
+    });
     const headers: Record<string, string> = { "accept-encoding": "identity" };
     if (request.headers.range) headers.range = request.headers.range;
     try {
@@ -160,6 +166,7 @@ export function registerGameAssets(app: FastifyInstance, cdn: string, options: G
       reply.code(response.status).header("Cache-Control", "public, max-age=300").header("X-WebGFA-Offline", "asset");
       return response.body ? reply.send(response.body) : reply.send();
     } catch {
+      if (controller.signal.aborted) return;
       return reply.code(502).send("Game file unavailable.");
     }
   });
