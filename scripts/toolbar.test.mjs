@@ -133,13 +133,15 @@ test('the trophy opens scores without unloading a supported game and disappears 
     await scores.getByText('Scores').click();
     await page.keyboard.press('Escape');
     await page.locator('#leaderboard-panel').waitFor({ state: 'hidden' });
-    assert.equal(await board.count(), 0, 'closing the panel removes the scores frame');
+    // The dialog hides before its close event removes the scores frame.
+    await board.waitFor({ state: 'detached' });
     assert.equal(await input.inputValue(), 'still playing');
     await page.setViewportSize({ width: 320, height: 620 });
     await button.click();
     await scores.getByText('Scores').waitFor();
     assert.equal(await board.count(), 1, 'reopening makes one frame, not a second');
     await page.getByRole('button', { name: 'Close leaderboard' }).click();
+    await board.waitFor({ state: 'detached' });
     await frame.evaluate(el => el.src = '/');
     await button.waitFor({ state: 'hidden' });
 });
