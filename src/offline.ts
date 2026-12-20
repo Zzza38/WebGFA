@@ -296,7 +296,7 @@ export function registerOffline(fastify: FastifyInstance, staticRoot: string, re
     const name = htmlName(parsed.name);
     const scope = gameScope(name);
     if (name !== "/index.html" && name !== "/toolbar.html" && !scope) return reply.code(404).send();
-    if (!/\.html?$/i.test(name) || !await publicFile(name)) return reply.code(404).send();
+    if (!/\.html?$/i.test(name) || (!gameAsset(name) && !await publicFile(name))) return reply.code(404).send();
     const key = name + parsed.url.search;
     const game = scope && Object.entries(gamesFor(false)).find(([, url]) => comparableUrl(url) === key)?.[0];
     return renderPage(canonical(name), request, reply, game || undefined);

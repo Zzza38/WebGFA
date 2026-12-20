@@ -1,9 +1,45 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
+import { once } from 'node:events';
+import { setImmediate } from 'node:timers/promises';
 import { test } from 'node:test';
 import Fastify from 'fastify';
 import { gameAssetsIn, registerGameAssets } from '../src/game-assets.ts';
 import { LAUNCHER_ORIGIN, registerLauncher } from '../src/launcher.ts';
+
+test('canceling a game audio stream does not run the static file handler a second time', { timeout: 5000 }, async t => {
+  const path = gameAssetsIn('/games/fnatp/').find(name => name.endsWith('.mp3'));
+  assert.ok(path);
+  const cdn = createServer((req, res) => {
+    res.writeHead(206, { 'content-type': 'audio/mpeg', 'content-range': 'bytes 0-999/1000' });
+    res.write('partial audio');
+  });
+  cdn.listen(0, '127.0.0.1');
+  await once(cdn, 'listening');
+  t.after(() => cdn.close());
+
+  const app = Fastify();
+  t.after(() => app.close());
+  const closed = Promise.withResolvers();
+  app.addHook('onRequest', async (_, reply) => {
+    reply.raw.once('close', closed.resolve);
+  });
+  registerGameAssets(app, 'http://127.0.0.1:' + cdn.address().port);
+  let fellThrough = false;
+  app.get(path, (_, reply) => {
+    fellThrough = true;
+    reply.hijack();
+  });
+  const origin = await app.listen({ host: '127.0.0.1', port: 0 });
+  const request = get(origin + path, { headers: { 'sec-fetch-mode': 'no-cors', range: 'bytes=0-' } });
+  const [response] = await once(request, 'response');
+  assert.equal(response.statusCode, 206);
+  await once(response, 'data');
+  response.destroy();
+  await closed.promise;
+  await setImmediate();
+  assert.equal(fellThrough, false);
+});
 
 test('only game bytes can enter the shared cache, even when it ignores Vary', async t => {
   const path = gameAssetsIn('/games/10-minutes-till-dawn/').find(name => name.endsWith('.png'));
