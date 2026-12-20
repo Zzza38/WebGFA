@@ -642,7 +642,6 @@ a:is(.primary-btn, .secondary-btn, .cancel-btn, .danger-btn, .small-btn) {
 #sp-bars .sp-col:focus-visible .analytics-track { outline: 2px solid var(--accent-2); outline-offset: 1px; }
 #sp-bars .analytics-tick { overflow: visible; width: 0; }
 #sp-bars.quiet .analytics-track { background: transparent; }
-#sp-tip { margin: 10px 0 0; min-height: 1.4em; }
 .sp-toggle { display: flex; padding: 3px; margin: 0; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); }
 .sp-toggle input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .sp-toggle span { display: block; padding: 8px 12px; color: var(--ink-2); cursor: pointer; font: 600 13px/1 var(--font-display); border-radius: 6px; }

@@ -72,6 +72,8 @@
 .in-spark-on { fill: var(--accent); }
 .in-spark-zero { fill: var(--line-2); }
 .in-spark-off { fill: var(--line); }
+.in-spark-hit { cursor: crosshair; }
+.in-spark-hover { fill: var(--ink); }
 
 /* Tooltip */
 .in-tip { position: fixed; z-index: 2000; min-width: 120px; max-width: 260px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg-3); box-shadow: var(--shadow); pointer-events: none; font-size: 12.5px; }
@@ -80,6 +82,8 @@
 .in-tip-row i { width: 10px; height: 2px; border-radius: 2px; }
 .in-tip-row strong { font-variant-numeric: tabular-nums; }
 .in-tip-row span { color: var(--ink-2); }
+.in-tip-note { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 11.5px; }
+.in-dot { stroke: var(--bg-3); stroke-width: 2; pointer-events: none; }
 
 /* Tables */
 .in-table-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }

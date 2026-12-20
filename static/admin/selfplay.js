@@ -1,4 +1,6 @@
 // Admin "Self-play" tab: Rookery chess self-play run in visitors' browsers (see src/selfplay-stats.ts).
+import { showTip, hideTip } from "./chart-tip.js";
+
 const $ = id => document.getElementById("sp-" + id);
 const tab = document.getElementById("selfplay-tab");
 let report;
@@ -16,6 +18,12 @@ const plural = (n, word) => `${whole(n)} ${word}${n === 1 ? "" : "s"}`;
 const rate = n => n >= 100 ? whole(n) : n.toFixed(n >= 10 ? 1 : 2);
 const percent = n => (n * 100).toFixed(n && n < 0.01 ? 2 : 1) + "%";
 const hourLabel = t => new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+// "Sun, Dec 20, 2026 · 14:00–15:00 EST"
+function hourSpan(t) {
+    const clock = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+    return new Date(t).toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" }) + " · "
+        + new Date(t).toLocaleTimeString(undefined, clock) + "–" + new Date(t + 3600000).toLocaleTimeString(undefined, { ...clock, timeZoneName: "short" });
+}
 function bytes(n) {
     const units = ["B", "KB", "MB", "GB", "TB"];
     let i = 0;
@@ -50,12 +58,13 @@ function chart(hourly) {
     $("axis").firstElementChild.textContent = peak ? short(peak) : "";
     bars.classList.toggle("quiet", !peak);
     bars.setAttribute("aria-label", `Positions per hour over the last 48 hours, peak ${whole(peak)}`);
+    hideTip();
     bars.replaceChildren(...hourly.map((h, index) => {
         const column = document.createElement("div");
         column.className = "sp-col";
         column.tabIndex = 0;
         const text = `${hourLabel(h.start)} · ${whole(h.positions)} positions · ${whole(h.games)} games · ${h.runners} runner${h.runners === 1 ? "" : "s"}`;
-        column.title = text;
+        column.setAttribute("aria-label", text);
         const track = document.createElement("span");
         track.className = "analytics-track";
         const bar = document.createElement("i");
@@ -65,9 +74,16 @@ function chart(hourly) {
         tick.className = "analytics-tick";
         if (index % 12 === 0) tick.textContent = new Date(h.start).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
         column.append(track, tick);
-        const show = () => { $("tip").textContent = text; };
-        column.addEventListener("mouseenter", show);
+        const show = event => showTip(event, hourSpan(h.start), [
+            { value: whole(h.positions), label: h.positions === 1 ? "position" : "positions" },
+            { value: whole(h.games), label: h.games === 1 ? "game" : "games" },
+            { value: whole(h.runners), label: h.runners === 1 ? "runner" : "runners" },
+            { value: rate(h.positions / 3600), label: "positions/s average" },
+        ], h.games ? rate(h.positions / h.games) + " positions per game" : null);
+        column.addEventListener("pointermove", show);
         column.addEventListener("focus", show);
+        column.addEventListener("pointerleave", hideTip);
+        column.addEventListener("blur", hideTip);
         return column;
     }));
 }
