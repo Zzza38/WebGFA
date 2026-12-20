@@ -5,8 +5,6 @@ import { domainToASCII, fileURLToPath } from "node:url";
 
 interface MailDns {
   resolveMx(domain: string): Promise<{ exchange: string; priority: number }[]>;
-  resolve4(domain: string): Promise<string[]>;
-  resolve6(domain: string): Promise<string[]>;
 }
 
 const resolver = new Resolver({ timeout: 3000, tries: 2 });
@@ -14,8 +12,10 @@ const deliverableCache = new Map<string, { ok: boolean; expires: number }>();
 const missing = (error: unknown) => ["ENOTFOUND", "ENODATA"].includes((error as NodeJS.ErrnoException)?.code ?? "");
 
 // Checks the address before any mail goes out: the shape has to be a real mailbox, and the domain has to
-// publish MX records (or an A/AAAA record, which mail servers fall back to). A "null MX" means the domain
-// says it takes no mail. DNS outages and timeouts let the address through, so a slow resolver never blocks signups.
+// publish MX records. Mail servers may fall back to a bare A/AAAA record, but in practice those are parked or
+// web-only domains whose server never answers, so the mail sits in a retry queue for days and then bounces.
+// A "null MX" means the domain says it takes no mail. DNS outages and timeouts let the address through,
+// so a slow resolver never blocks signups.
 export async function emailDeliverable(address: string, dns: MailDns = resolver) {
   if (address.length > 254 || !/^[^\s@,;<>:"()\\[\]]+@[^\s@,;<>:"()\\[\]]+$/.test(address)) return false;
   const at = address.lastIndexOf("@");
@@ -36,9 +36,7 @@ export async function emailDeliverable(address: string, dns: MailDns = resolver)
     ok = records.some(record => record.exchange && record.exchange !== ".");
   } catch (error) {
     if (!missing(error)) return true;
-    const found = await Promise.allSettled([dns.resolve4(domain), dns.resolve6(domain)]);
-    ok = found.some(result => result.status === "fulfilled" && result.value.length > 0);
-    if (!ok && found.some(result => result.status === "rejected" && !missing(result.reason))) return true;
+    ok = false;
   }
   if (cache.size > 5000) cache.clear();
   cache.set(domain, { ok, expires: Date.now() + 10 * 60 * 1000 });
