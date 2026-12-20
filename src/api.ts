@@ -13,7 +13,7 @@ import { activeAnnouncements, allAnnouncements, endAnnouncement, postAnnouncemen
 
 import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { sendQuasarCode, emailAvailable, sendEmailChangeCode, sendEmailChangedNotice, sendPasswordResetCode, sendAccountLink, sendSignupCode } from "./account-email.js";
+import { sendQuasarCode, emailAvailable, emailDeliverable, sendEmailChangeCode, sendEmailChangedNotice, sendPasswordResetCode, sendAccountLink, sendSignupCode } from "./account-email.js";
 import path from "path";
 import fs from "fs";
 
@@ -303,6 +303,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
             typeof email !== "string" || email.length > 254 || !/^[^\s@,;<>:"()]+@[^\s@,;<>:"()]+\.[^\s@,;<>:"()]+$/.test(email)) {
           return reply.code(400).send("Invalid username or email.");
         }
+        if (!(await emailDeliverable(email))) return reply.code(400).send("That email can't get mail. Check the spelling.");
         if (!usernameAllowed(username)) return reply.code(400).send(NAME_NOT_ALLOWED);
         if (users.exists(username) || users.nameClash(username) || users.emailExists(email)) return reply.code(409).send("Username or email already in use.");
         const token = randomUUID();
@@ -330,6 +331,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         if (typeof password !== "string" || password.length < 6 || password.length > 100) {
           return reply.code(400).send("Passwords need 6 to 100 characters.");
         }
+        if (!(await emailDeliverable(email))) return reply.code(400).send("That email can't get mail. Check the spelling.");
 
         const now = Date.now();
         const session = hashSession(sessionId);
@@ -552,6 +554,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           return reply.code(400).send("That email doesn't look right.");
         }
         const newEmail = email.trim();
+        if (!(await emailDeliverable(newEmail))) return reply.code(400).send("That email can't get mail. Check the spelling.");
         if (account.email?.toLowerCase() === newEmail.toLowerCase()) return reply.code(400).send("That's already your email.");
         const holder = emailTakenBy(newEmail);
         if (holder && holder.username !== account.username) return reply.code(409).send("Another account already uses that email.");

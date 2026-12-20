@@ -1,6 +1,51 @@
 import nodemailer from "nodemailer";
+import { Resolver } from "node:dns/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { domainToASCII, fileURLToPath } from "node:url";
+
+interface MailDns {
+  resolveMx(domain: string): Promise<{ exchange: string; priority: number }[]>;
+  resolve4(domain: string): Promise<string[]>;
+  resolve6(domain: string): Promise<string[]>;
+}
+
+const resolver = new Resolver({ timeout: 3000, tries: 2 });
+const deliverableCache = new Map<string, { ok: boolean; expires: number }>();
+const missing = (error: unknown) => ["ENOTFOUND", "ENODATA"].includes((error as NodeJS.ErrnoException)?.code ?? "");
+
+// Checks the address before any mail goes out: the shape has to be a real mailbox, and the domain has to
+// publish MX records (or an A/AAAA record, which mail servers fall back to). A "null MX" means the domain
+// says it takes no mail. DNS outages and timeouts let the address through, so a slow resolver never blocks signups.
+export async function emailDeliverable(address: string, dns: MailDns = resolver) {
+  if (address.length > 254 || !/^[^\s@,;<>:"()\\[\]]+@[^\s@,;<>:"()\\[\]]+$/.test(address)) return false;
+  const at = address.lastIndexOf("@");
+  const local = address.slice(0, at);
+  if (local.length > 64 || local.startsWith(".") || local.endsWith(".") || local.includes("..")) return false;
+  const domain = domainToASCII(address.slice(at + 1).toLowerCase().replace(/\.$/, ""));
+  const labels = domain.split(".");
+  if (!domain || domain.length > 253 || labels.length < 2) return false;
+  if (!labels.every(label => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return false;
+  if (!/^([a-z]{2,63}|xn--[a-z0-9-]{1,59})$/.test(labels.at(-1)!)) return false;
+
+  const cache = dns === resolver ? deliverableCache : new Map<string, { ok: boolean; expires: number }>();
+  const cached = cache.get(domain);
+  if (cached && cached.expires > Date.now()) return cached.ok;
+  let ok = true;
+  try {
+    const records = await dns.resolveMx(domain);
+    ok = records.some(record => record.exchange && record.exchange !== ".");
+  } catch (error) {
+    if (!missing(error)) return true;
+    const found = await Promise.allSettled([dns.resolve4(domain), dns.resolve6(domain)]);
+    ok = found.some(result => result.status === "fulfilled" && result.value.length > 0);
+    if (!ok && found.some(result => result.status === "rejected" && !missing(result.reason))) return true;
+  }
+  if (cache.size > 5000) cache.clear();
+  cache.set(domain, { ok, expires: Date.now() + 10 * 60 * 1000 });
+  return ok;
+}
+
+export class UndeliverableEmailError extends Error {}
 
 // The logo rides along as an inline attachment instead of a link to the site, so it shows without the mail app
 // fetching anything from a domain school filters may block, and without "load images" prompts.
@@ -91,6 +136,7 @@ ${paragraph(escapeHtml(message.outro))}
 }
 
 async function send(settings: MailSettings, recipient: string, message: Message) {
+  if (!(await emailDeliverable(recipient))) throw new UndeliverableEmailError("Email address can't receive mail");
   await getTransport().sendMail({ ...render(settings, message), to: recipient });
 }
 
