@@ -1,3 +1,5 @@
+import { showTip, hideTip } from "./chart-tip.js";
+
 const el = id => document.getElementById("analytics-" + id);
 const unit = el("unit");
 const bars = el("bars");
@@ -15,6 +17,32 @@ function title(time) {
     const options = {month: "short", day: "numeric"};
     if (unit.querySelector("input:checked").value === "hour") Object.assign(options, {hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
     return (unit.querySelector("input:checked").value === "week" ? "Week of " : "") + new Date(time).toLocaleString(undefined, options);
+}
+
+// Exact span of one bar, e.g. "Sun, Dec 20, 2026 · 14:00–15:00" or "Mon, Dec 14 – Sun, Dec 20, 2026".
+function span(bucket) {
+    const kind = unit.querySelector("input:checked").value;
+    const day = {weekday: "short", year: "numeric", month: "short", day: "numeric"};
+    const clock = {hour: "2-digit", minute: "2-digit", hourCycle: "h23"};
+    if (kind === "hour") return new Date(bucket.start).toLocaleDateString(undefined, day) + " · "
+        + new Date(bucket.start).toLocaleTimeString(undefined, clock) + "–" + new Date(bucket.end).toLocaleTimeString(undefined, clock) + " " + zoneLabel;
+    if (kind === "day") return new Date(bucket.start).toLocaleDateString(undefined, day);
+    return new Date(bucket.start).toLocaleDateString(undefined, {weekday: "short", month: "short", day: "numeric"}) + " – "
+        + new Date(bucket.end - 1).toLocaleDateString(undefined, day);
+}
+
+function bucketTip(event, bucket) {
+    const plays = bucket.games.reduce((sum, game) => sum + (game.plays ?? 0), 0);
+    const ms = bucket.games.reduce((sum, game) => sum + (game.playtimeMs ?? 0), 0);
+    const rows = [
+        {value: bucket.players.toLocaleString(), label: bucket.players === 1 ? "unique player" : "unique players"},
+        {value: plays.toLocaleString(), label: plays === 1 ? "play" : "plays"},
+        {value: duration(ms), label: "played"},
+        {value: bucket.games.length.toLocaleString(), label: bucket.games.length === 1 ? "game" : "games"},
+    ];
+    if (bucket.tools.length) rows.push({value: bucket.tools.length.toLocaleString(), label: bucket.tools.length === 1 ? "tool opened" : "tools opened"});
+    const top = bucket.games[0];
+    showTip(event, span(bucket), rows, top ? "Top game: " + top.name.replaceAll("**", "") + " (" + top.players + ")" : null);
 }
 
 function duration(ms) {
@@ -68,6 +96,7 @@ async function load() {
     const request = ++batch;
     const previous = selected?.start;
     report = selected = undefined;
+    hideTip();
     bars.replaceChildren();
     el("axis").hidden = true;
     rows.replaceChildren();
@@ -92,8 +121,11 @@ async function load() {
             const b = document.createElement("button");
             b.type = "button";
             b.dataset.time = bucket.start;
-            b.title = title(bucket.start) + " " + zoneLabel + " · " + bucket.players + " unique players";
-            b.setAttribute("aria-label", b.title);
+            b.setAttribute("aria-label", title(bucket.start) + " " + zoneLabel + " · " + bucket.players + " unique players");
+            b.addEventListener("pointermove", event => bucketTip(event, bucket));
+            b.addEventListener("focus", event => bucketTip(event, bucket));
+            b.addEventListener("pointerleave", hideTip);
+            b.addEventListener("blur", hideTip);
             const bar = document.createElement("i");
             bar.style.setProperty("--height", Math.max(2, 100 * bucket.players / peak) + "%");
             const track = document.createElement("span");

@@ -1,6 +1,8 @@
 // Admin analytics: dashboard, game stats, and player/game detail panels.
 // All numbers come from /api/admin-insights-*; charts are plain SVG so they work offline and in the cloak.
 
+import { showTip, hideTip } from "./chart-tip.js";
+
 // Every boundary and label uses the viewer's zone; the server cuts days at local midnight in it.
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const zoneFormat = new Intl.DateTimeFormat(undefined, { timeZone: tz, timeZoneName: "short" });
@@ -48,6 +50,7 @@ const fmt = {
     axisDur(ms, max) { return max >= 2 * 3600000 ? +(ms / 3600000).toFixed(1) + "h" : Math.round(ms / 60000) + "m"; },
     day: t => new Date(t).toLocaleDateString(undefined, { timeZone: tz, month: "short", day: "numeric" }),
     weekday: t => new Date(t).toLocaleDateString(undefined, { timeZone: tz, weekday: "short", month: "short", day: "numeric" }),
+    fullDay: t => new Date(t).toLocaleDateString(undefined, { timeZone: tz, weekday: "short", year: "numeric", month: "short", day: "numeric" }),
     date: t => t ? new Date(t).toLocaleDateString(undefined, { timeZone: tz, year: "numeric", month: "short", day: "numeric" }) : "—",
     time: t => new Date(t).toLocaleTimeString(undefined, { timeZone: tz, hour: "numeric", minute: "2-digit", timeZoneName: "short" }),
     dateTime: t => t ? new Date(t).toLocaleString(undefined, { timeZone: tz, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : "—",
@@ -111,24 +114,6 @@ function playerButton(row) {
 function gameButton(name) {
     return h("button", { type: "button", class: "in-link", dataset: { game: name } }, plain(name));
 }
-
-// ---------- tooltip ----------
-
-const tip = h("div", { class: "in-tip", role: "status", hidden: true });
-document.body.append(tip);
-function showTip(event, title, rows) {
-    tip.replaceChildren(h("div", { class: "in-tip-title" }, title), ...rows.map(r => h("div", { class: "in-tip-row" },
-        r.color ? h("i", { style: "background:" + r.color }) : null, h("strong", {}, r.value), h("span", {}, r.label))));
-    tip.hidden = false;
-    const rect = event.currentTarget?.getBoundingClientRect?.();
-    const x = event.clientX ?? (rect ? rect.left + rect.width / 2 : 0);
-    const y = event.clientY ?? (rect ? rect.top : 0);
-    const { width, height } = tip.getBoundingClientRect();
-    tip.style.left = Math.max(8, Math.min(innerWidth - width - 8, x - width / 2)) + "px";
-    tip.style.top = (y - height - 14 < 8 ? y + 18 : y - height - 14) + "px";
-}
-const hideTip = () => { tip.hidden = true; };
-addEventListener("scroll", hideTip, { passive: true, capture: true });
 
 // ---------- charts ----------
 
@@ -227,7 +212,19 @@ function timeChart(el, { slots, series, kind = "bar", duration = false, height =
             });
         }
         const marker = s("line", { y1: pad.t, y2: pad.t + plotH, class: "in-cross", visibility: "hidden" });
-        svg.append(marker);
+        const dot = s("circle", { r: 4, fill: series[0].color, class: "in-dot", visibility: "hidden" });
+        svg.append(marker, dot);
+        const valueOf = v => duration ? fmt.dur(v) : fmt.n(v);
+        const sum = slot => kind === "line" ? slot[series[0].key] ?? 0 : total(slot);
+        const change = i => {
+            const before = slots[i - 1];
+            if (!before?.available) return null;
+            const diff = sum(slots[i]) - sum(before);
+            if (!diff) return "Same as the day before";
+            const amount = duration ? fmt.dur(Math.abs(diff)) : fmt.n(Math.abs(diff));
+            const pct = sum(before) ? " (" + (diff > 0 ? "+" : "−") + fmt.pct(Math.abs(diff) / sum(before)) + ")" : "";
+            return (diff > 0 ? "▲ " : "▼ ") + amount + pct + " vs the day before";
+        };
         const ticks = Math.max(2, Math.min(6, Math.floor(plotW / 70)));
         const every = Math.ceil(slots.length / ticks);
         slots.forEach((slot, i) => {
@@ -238,15 +235,22 @@ function timeChart(el, { slots, series, kind = "bar", duration = false, height =
             }
             const hit = s("rect", { x: pad.l + i * bw, y: pad.t, width: bw, height: plotH, fill: "transparent", class: "in-hit" });
             hit.addEventListener("pointermove", event => {
-                marker.setAttribute("x1", pad.l + i * bw + bw / 2);
-                marker.setAttribute("x2", pad.l + i * bw + bw / 2);
+                const cx = pad.l + i * bw + bw / 2;
+                marker.setAttribute("x1", cx);
+                marker.setAttribute("x2", cx);
                 marker.setAttribute("visibility", "visible");
+                if (kind === "line" && slot.available) {
+                    dot.setAttribute("cx", cx);
+                    dot.setAttribute("cy", y(slot[series[0].key] ?? 0));
+                    dot.setAttribute("visibility", "visible");
+                }
                 const rows = slot.available
-                    ? series.map(ser => ({ label: ser.label, value: duration ? fmt.dur(slot[ser.key]) : fmt.n(slot[ser.key]), color: series.length > 1 ? ser.color : null }))
+                    ? series.map(ser => ({ label: ser.label, value: valueOf(slot[ser.key] ?? 0), color: series.length > 1 ? ser.color : null }))
                     : [{ label: "Daily history wasn't recorded yet", value: "—" }];
-                showTip(event, fmt.weekday(slot.start), rows);
+                if (slot.available && series.length > 1) rows.push({ label: "total", value: valueOf(total(slot)) });
+                showTip(event, fmt.fullDay(slot.start), rows, slot.available ? change(i) : null);
             });
-            hit.addEventListener("pointerleave", () => { marker.setAttribute("visibility", "hidden"); hideTip(); });
+            hit.addEventListener("pointerleave", () => { marker.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); hideTip(); });
             svg.append(hit);
         });
         el.replaceChildren(svg);
@@ -299,12 +303,21 @@ function sparkline(values, slots) {
     const max = Math.max(1, ...values);
     const bw = W / values.length;
     values.forEach((v, i) => {
-        if (slots && !slots[i].available) {
-            svg.append(s("rect", { x: i * bw, y: H - 2, width: Math.max(0.6, bw - 0.6), height: 2, class: "in-spark-off" }));
-            return;
-        }
-        const hgt = v ? Math.max(1.5, (v / max) * (H - 2)) : 1;
-        svg.append(s("rect", { x: i * bw, y: H - hgt, width: Math.max(0.6, bw - (bw > 2 ? 0.8 : 0.2)), height: hgt, class: v ? "in-spark-on" : "in-spark-zero" }));
+        const off = slots && !slots[i].available;
+        const hgt = off ? 2 : v ? Math.max(1.5, (v / max) * (H - 2)) : 1;
+        const bar = s("rect", { x: i * bw, y: H - hgt, width: Math.max(0.6, bw - (off ? 0.6 : bw > 2 ? 0.8 : 0.2)), height: hgt, class: off ? "in-spark-off" : v ? "in-spark-on" : "in-spark-zero" });
+        svg.append(bar);
+        if (!slots?.[i]) return;
+        // Full-height strip so thin days are still easy to hover.
+        const hit = s("rect", { x: i * bw, y: 0, width: bw, height: H, fill: "transparent", class: "in-spark-hit" });
+        hit.addEventListener("pointermove", event => {
+            bar.classList.add("in-spark-hover");
+            showTip(event, fmt.fullDay(slots[i].start), off
+                ? [{ label: "Daily history wasn't recorded yet", value: "—" }]
+                : [{ label: "played", value: fmt.dur(v) }]);
+        });
+        hit.addEventListener("pointerleave", () => { bar.classList.remove("in-spark-hover"); hideTip(); });
+        svg.append(hit);
     });
     return svg;
 }
