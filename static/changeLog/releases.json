@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.180",
+    "date": "2026-12-23",
+    "note": "Closing a big game while it's still loading, or sending a strange debug report, can't take the site down anymore."
+  },
+  {
     "version": "2.0.179",
     "date": "2026-12-23",
     "notes": [

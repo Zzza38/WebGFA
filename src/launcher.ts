@@ -55,6 +55,9 @@ export function registerLauncher(fastify: FastifyInstance) {
   fastify.addHook('onRequest', async (request, reply) => {
     const res = reply.raw;
     setCors(res);
+    // Someone left before the response was finished. Fastify would take that as unanswered and run the next handler,
+    // which then fails on the headers already sent and ends the process.
+    res.once('close', () => { if (!res.writableEnded) reply.hijack(); });
     if (request.headers.origin !== LAUNCHER_ORIGIN) return;
 
     if (request.method === 'OPTIONS' && request.headers['access-control-request-method']) {

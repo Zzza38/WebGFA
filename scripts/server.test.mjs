@@ -2,7 +2,7 @@
 // Starts the real server on a scratch copy and database, with a stand-in for Messages.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
@@ -20,12 +20,12 @@ const file = join(dir, 'synthetic.db');
 const large = {};
 let db, port, origin, child, output = '';
 
-/** A made-up single-file game, stored the way the CDN cache stores it. */
+/** A made-up game file, stored the way the CDN cache stores it. */
 function addPage(assets, key, text) {
   const bytes = Buffer.from(text);
   const hash = createHash('sha256').update(bytes).digest('base64url');
   mkdirSync(join(dir, 'cache', hash), { recursive: true });
-  writeFileSync(join(dir, 'cache', hash, 'index.html'), bytes);
+  writeFileSync(join(dir, 'cache', hash, key.split('/').pop()), bytes);
   assets[key] = [bytes.length, hash];
   large['/games/' + key.replace('index.html', '')] = bytes;
 }
@@ -88,6 +88,7 @@ test.before(async () => {
   addPage(assets, 'downloaded/test-even/index.html', `<!doctype html><html><head><title>Big</title></head><body class="x"><script>${script}</script></body></html>`);
   addPage(assets, 'downloaded/test-odd/index.html', `<!doctype html><html><head><title>Big!</title></head><body class="x"><script>${script}</script></body></html>`);
   addPage(assets, 'downloaded/test-ads/index.html', `<!doctype html><html><head></head><body class="x">${'é'.repeat(300_000)}<script src="https://api.gamemonetize.com/sdk.js"></script>${'é'.repeat(300_000)}</body></html>`);
+  addPage(assets, 'downloaded/test-even/main.js', '// ' + randomBytes(4_000_000).toString('hex'));
   addPage(assets, 'roblox/index.html', '<!doctype html><html><head><title>Roblox</title></head><body></body></html>');
   writeFileSync(join(dir, 'game-assets.json'), JSON.stringify(assets));
   const probe = createServer().listen(0, '127.0.0.1');
@@ -180,6 +181,23 @@ test('bad websocket requests are refused and never stop the server', async () =>
   await alive();
   // A bad cookie counts as no session on the self-play routes too.
   assert.notEqual((await get('/sdk/rookery.mjs', 'uid=%')).status, 500);
+});
+
+test('leaving in the middle of a big game file never stops the server', async () => {
+  for (const path of ['/games/downloaded/test-even/main.js', '/games/downloaded/test-even/', '/games/downloaded/test-odd/']) {
+    for (const encoding of ['identity', 'br']) {
+      await Promise.all(Array.from({ length: 6 }, async () => {
+        const req = request({ host: '127.0.0.1', port, path, headers: { 'accept-encoding': encoding } }).on('error', () => {}).end();
+        const [response] = await once(req, 'response');
+        assert.equal(response.statusCode, 200);
+        response.on('error', () => {});
+        await once(response, 'data');
+        response.destroy();
+      }));
+    }
+  }
+  await sleep(300);
+  await alive();
 });
 
 test('a restart is quick with sockets and a chat stream open', async () => {
