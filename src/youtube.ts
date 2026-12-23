@@ -2,7 +2,7 @@
 // with ffmpeg, and hands the file to the page once. The page keeps it in the browser's Cache Storage, so a
 // replay never touches this server. Files here are short-lived: they are deleted after FILE_TTL_MS unused.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -75,13 +75,27 @@ export function ytDlp(): Promise<string> {
   return binaryReady;
 }
 
+// yt-dlp's Linux release is a parent that starts the real worker, so a timeout has to stop the whole process group.
+// Killing only the parent leaves the worker running with our pipes open, and run() would wait for it.
+const running = new Set<ChildProcess>();
+function killTree(child: ChildProcess) {
+  try {
+    if (process.platform === "win32") child.kill("SIGKILL");
+    else if (child.pid) process.kill(-child.pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
+process.on("exit", () => running.forEach(killTree));
+
 export function run(cmd: string, args: string[], timeoutMs: number, onLine?: (line: string) => void) {
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+    running.add(child);
     const out: Buffer[] = [];
     let err = "";
     let partial = "";
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    const timer = setTimeout(() => killTree(child), timeoutMs);
     child.stdout.on("data", (chunk: Buffer) => {
       if (!onLine) return void out.push(chunk);
       partial += chunk.toString("utf8");
@@ -90,8 +104,8 @@ export function run(cmd: string, args: string[], timeoutMs: number, onLine?: (li
       lines.forEach(onLine);
     });
     child.stderr.on("data", (chunk: Buffer) => { err = (err + chunk.toString("utf8")).slice(-8000); });
-    child.on("error", error => { clearTimeout(timer); reject(error); });
-    child.on("close", code => { clearTimeout(timer); resolve({ code, stdout: Buffer.concat(out).toString("utf8"), stderr: err }); });
+    child.on("error", error => { clearTimeout(timer); running.delete(child); reject(error); });
+    child.on("close", code => { clearTimeout(timer); running.delete(child); resolve({ code, stdout: Buffer.concat(out).toString("utf8"), stderr: err }); });
   });
 }
 
@@ -102,7 +116,8 @@ export async function runYtDlp(args: string[], timeoutMs: number, onLine?: (line
 
 // yt-dlp's errors are long; the page only needs to know why a video won't play.
 export function explain(stderr: string): UserError {
-  const text = stderr.toLowerCase();
+  // YouTube writes "you’re" with a curly apostrophe.
+  const text = stderr.toLowerCase().replace(/’/g, "'");
   if (text.includes("confirm your age") || text.includes("age-restricted")) return new UserError("This video is age-restricted, so it can't be played here.", 403);
   if (text.includes("private video")) return new UserError("This video is private.", 403);
   if (text.includes("members-only") || text.includes("join this channel")) return new UserError("This video is for channel members only.", 403);
@@ -260,16 +275,25 @@ async function download(job: Job) {
   }
 }
 
-async function prepare(id: string, height: number, owner: string) {
-  const key = `${id}-${height}`;
+// The job already running or finished for this video, or undefined when this user may start one.
+function currentJob(key: string, owner: string) {
   const existing = jobs.get(key);
   if (existing && existing.state !== "error") {
     existing.lastUsed = Date.now();
-    return jobView(existing);
+    return existing;
   }
   const busy = [...jobs.values()].filter(job => job.owner === owner && (job.state === "queued" || job.state === "fetching" || job.state === "muxing"));
   if (busy.length >= MAX_JOBS_PER_USER) throw new UserError("You already have a few videos loading. Wait for one to finish.", 429);
+}
+
+async function prepare(id: string, height: number, owner: string) {
+  const key = `${id}-${height}`;
+  let existing = currentJob(key, owner);
+  if (existing) return jobView(existing);
   const { info } = await videoInfo(id);
+  // Look again: other requests ran during that wait. Nothing below waits, so only one of them starts the download.
+  existing = currentJob(key, owner);
+  if (existing) return jobView(existing);
   if (info.live_status === "is_live" || info.live_status === "is_upcoming") throw new UserError("Live streams can't be saved.", 409);
   if ((info.duration ?? 0) > MAX_DURATION_S) throw new UserError("Videos longer than 3 hours aren't supported.", 413);
   const job: Job = {

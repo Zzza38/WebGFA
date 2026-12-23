@@ -49,6 +49,9 @@ db.exec(`
     FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS idx_save_states_user_game ON save_states(username, game);
+  -- Everything the save lists and the space total read, so they never walk through the saves themselves.
+  CREATE INDEX IF NOT EXISTS game_saves_summary ON game_saves(username, game, hash, size, updated_at, uploaded_at, source);
+  CREATE INDEX IF NOT EXISTS save_states_summary ON save_states(username, created_at DESC, id DESC, game, name, hash, size, auto, source);
 
   CREATE TABLE IF NOT EXISTS save_owners (
     username TEXT NOT NULL,
@@ -212,18 +215,18 @@ function splitLegacyBlob(text: string): Map<string, SaveData> {
 export function migrateUser(username: string) {
   const flag = `saves_migrated:${username}`;
   if (metadata.get(flag)) return;
-  const user = users.get(username);
-  if (!user) return;
+  if (!users.exists(username)) return;
   db.transaction(() => {
     if (metadata.get(flag)) return;
+    const backup = users.getSaveData(username) || "{}";
     let savedAt = Date.now();
     try {
-      const parsed = JSON.parse(user.save_data || "{}");
+      const parsed = JSON.parse(backup);
       const time = Date.parse(parsed?.savedAt);
       if (Number.isFinite(time)) savedAt = time;
     } catch { /* unreadable blob: nothing to move */ }
     const source = JSON.stringify({ site: "Old account backup", device: "" });
-    for (const [game, data] of splitLegacyBlob(user.save_data || "{}")) {
+    for (const [game, data] of splitLegacyBlob(backup)) {
       if (sql.getSave.get(username, game)) continue;
       const text = JSON.stringify(data);
       const size = Buffer.byteLength(text);
@@ -242,6 +245,28 @@ export function migrateAllUsers() {
       console.error(`Couldn't move saves for ${username}:`, error);
     }
   }
+}
+
+// Emulator downloads used to be stored as part of a save. Browsers leave them out now (emulatorDownloads in
+// save-units.js), so a stored copy that still has one would never match a browser's copy of the same save. Runs once.
+// A copy with nothing else in it stays as it is.
+export function dropEmulatorDownloads() {
+  const flag = "saves_without_emulator_downloads";
+  if (metadata.get(flag)) return;
+  const holders = db.prepare(`SELECT username, game FROM game_saves
+    WHERE data LIKE '%"name":"ejs-%' OR data LIKE '%"name":"EmulatorJS-%'`).all() as { username: string; game: string }[];
+  const store = db.prepare("UPDATE game_saves SET data = ?, hash = ?, size = ? WHERE username = ? AND game = ?");
+  db.transaction(() => {
+    for (const { username, game } of holders) {
+      const row = sql.getSave.get(username, game) as GameSaveRow;
+      const data = cleanData(row.data);
+      const hash = hashData(data);
+      if (!hash || hash === row.hash) continue;
+      const text = JSON.stringify(data);
+      store.run(text, hash, Buffer.byteLength(text), username, game);
+    }
+    metadata.set(flag, new Date().toISOString());
+  }).immediate();
 }
 
 // Old GET /api/get-save: every per-game save merged back into one blob.
@@ -317,6 +342,7 @@ function overview(username: string) {
 const howRank: Record<string, number> = { manual: 3, seen: 2, guess: 1 };
 
 export function registerSaves(fastify: FastifyInstance) {
+  dropEmulatorDownloads();
   setImmediate(() => migrateAllUsers());
 
   fastify.get("/api/saves", async (request, reply) => {

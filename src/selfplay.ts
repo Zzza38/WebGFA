@@ -24,6 +24,12 @@ const PATHS = new Set([
 // Only these request headers are forwarded upstream; nothing identifying WebGFA or its cookies goes along.
 const FORWARD = new Set(['authorization', 'content-type', 'content-length', 'accept', 'accept-encoding', 'range', 'if-none-match', 'if-modified-since']);
 
+// This site's own session cookie. One that can't be decoded counts as no session.
+function sessionCookie(req: FastifyRequest): string | undefined {
+  const uid = /(?:^|;\s*)uid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
+  try { return uid && decodeURIComponent(uid); } catch { return undefined; }
+}
+
 // Reads the small JSON result of an accepted upload as it streams past, for the admin panel's stats.
 // The WebGFA account comes from this site's own session cookie, which is never sent upstream.
 function tapUpload(req: FastifyRequest, res: IncomingMessage) {
@@ -37,8 +43,8 @@ function tapUpload(req: FastifyRequest, res: IncomingMessage) {
     if (size > 65_536 || /gzip|br|deflate/i.test(String(res.headers['content-encoding'] ?? ''))) return;
     try {
       const result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const uid = /(?:^|;\s*)uid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
-      const user = uid && !uid.startsWith('GUEST-ACCOUNT-') ? users.getBySessionId(decodeURIComponent(uid)) : undefined;
+      const uid = sessionCookie(req);
+      const user = uid && !uid.startsWith('GUEST-ACCOUNT-') ? users.getBySessionId(uid) : undefined;
       if (isTestAccount(user)) return;
       const account = user?.username;
       recordBatch(runnerId(req.headers.authorization), account ?? 'guest', result);
@@ -53,8 +59,8 @@ export function registerSelfplay(app: FastifyInstance) {
     const path = req.url.split('?')[0];
     if (!PATHS.has(path)) return;
     // An admin took this account out of self-play (src/selfplay-optout.ts). Block uploads even before the next status check.
-    const uid = /(?:^|;\s*)uid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
-    if (selfplayDisabled() || (uid && selfplayOptedOutSession(decodeURIComponent(uid)))) return reply.code(403).header('cache-control', 'no-store').send('Self-play is off for this account.');
+    const uid = sessionCookie(req);
+    if (selfplayDisabled() || (uid && selfplayOptedOutSession(uid))) return reply.code(403).header('cache-control', 'no-store').send('Self-play is off for this account.');
 
     const headers: OutgoingHttpHeaders = {};
     for (const [name, value] of Object.entries(req.headers)) {

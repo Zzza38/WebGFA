@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -45,4 +46,30 @@ test('backup includes committed WAL data, protects the previous copy on failure 
     assert.deepEqual(readFileSync(latest), previous);
     assert.deepEqual(readdirSync(dir).sort(), before);
   }
+});
+
+test('backup finishes while another process keeps writing', { timeout: 60_000 }, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'webgfa-db-busy-'));
+  const source = join(root, 'source.db');
+  const db = new Database(source);
+  let writer;
+  t.after(() => { writer?.kill('SIGKILL'); db.close(); rmSync(root, { recursive: true, force: true }); });
+  db.pragma('journal_mode = WAL');
+  db.exec("CREATE TABLE users(username TEXT); CREATE TABLE user_sessions(session_id TEXT); INSERT INTO users VALUES ('sample'); CREATE TABLE big(data BLOB)");
+  const add = db.prepare('INSERT INTO big VALUES (zeroblob(1048576))');
+  for (let i = 0; i < 40; i++) add.run();
+  writer = spawn(process.execPath, ['--input-type=module', '-e', `
+    import Database from 'better-sqlite3';
+    const db = new Database(${JSON.stringify(source)});
+    db.pragma('busy_timeout = 5000');
+    db.pragma('synchronous = OFF');
+    const write = db.prepare("INSERT INTO user_sessions VALUES ('x')");
+    setInterval(() => write.run(), 3);
+    console.log('writing');`], { cwd: join(import.meta.dirname, '..'), stdio: ['ignore', 'pipe', 'inherit'] });
+  await once(writer.stdout, 'data');
+  const backup = spawnSync(process.execPath, [join(import.meta.dirname, 'backup-db.mjs')], {
+    env: { ...process.env, WEBGFA_DB: source, WEBGFA_BACKUP_DIR: join(root, 'backups') }, encoding: 'utf8', timeout: 20_000,
+  });
+  assert.equal(writer.exitCode, null, 'still writing');
+  assert.equal(backup.status, 0, backup.stderr || 'timed out');
 });

@@ -38,6 +38,11 @@ interface UpstreamRoute {
   path: string;
 }
 
+/** Everything the proxy answers: the prefix itself and any path below it. */
+export function isRobloxProxyUrl(url: string): boolean {
+  return url === ROBLOX_PREFIX || url.startsWith(`${ROBLOX_PREFIX}/`);
+}
+
 function isAllowedHost(host: string): boolean {
   const lower = host.toLowerCase().replace(/\.$/, '');
   return ALLOWED_SUFFIXES.some(suffix => lower === suffix || lower.endsWith(`.${suffix}`)) &&
@@ -610,8 +615,7 @@ function rewriteHtml(html: string, route: UpstreamRoute): string {
 
 export function registerRobloxWebPlay(app: FastifyInstance) {
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
-    const routeWhole = req.url === ROBLOX_PREFIX || req.url === `${ROBLOX_PREFIX}/` || req.url.startsWith(`${ROBLOX_PREFIX}/`);
-    if (!routeWhole) return;
+    if (!isRobloxProxyUrl(req.url)) return;
     if (!isAdminSession(req.cookies.uid)) return deny(reply);
 
     if (req.url.split('?')[0] === SERVICE_WORKER_PATH) {
@@ -693,7 +697,7 @@ export function registerRobloxWebPlay(app: FastifyInstance) {
 
   app.server.on('upgrade', (req, socket: Duplex, head: Buffer) => {
     const url = req.url ?? '';
-    if (url !== ROBLOX_PREFIX && !url.startsWith(`${ROBLOX_PREFIX}/`)) return;
+    if (!isRobloxProxyUrl(url)) return;
     if (!isAdminSession(cookieSession(req.headers.cookie))) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;

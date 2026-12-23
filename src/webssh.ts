@@ -7,12 +7,14 @@ import { users } from './database.js';
 
 // WebSSH2 runs as its own service bound to 127.0.0.1 (see ~/webssh2 and webgfa-webssh.service on the server).
 // Everything under /ssh, including its Socket.IO websocket, goes through here, and only admin sessions get through.
-const prefix = /^\/ssh(?:\/|$|\?)/;
+export const SSH_PREFIX = /^\/ssh(?:\/|$|\?)/;
 
 function sessionFromCookie(header: string | undefined) {
   for (const part of (header ?? '').split(';')) {
     const [name, ...value] = part.trim().split('=');
-    if (name === 'uid') return decodeURIComponent(value.join('='));
+    if (name !== 'uid') continue;
+    // This runs in the server's upgrade event, where a thrown error would end the whole process.
+    try { return decodeURIComponent(value.join('=')); } catch { return undefined; }
   }
   return undefined;
 }
@@ -24,7 +26,7 @@ function isAdmin(session: string | undefined) {
 
 export function registerWebSsh(app: FastifyInstance, port: number, onOpen: (req: FastifyRequest) => void) {
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
-    if (!prefix.test(req.url)) return;
+    if (!SSH_PREFIX.test(req.url)) return;
     if (!isAdmin(req.cookies.uid)) {
       return reply.code(403).header('Cache-Control', 'private, no-store').type('text/html')
         .send(noticePage('Admins only', 'Web SSH is only available to WebGFA admins.',
@@ -63,7 +65,7 @@ export function registerWebSsh(app: FastifyInstance, port: number, onOpen: (req:
 
   // Websocket upgrades skip Fastify's hooks, so check the admin session again here.
   app.server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    if (!prefix.test(req.url ?? '')) return;
+    if (!SSH_PREFIX.test(req.url ?? '')) return;
     if (!isAdmin(sessionFromCookie(req.headers.cookie))) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;

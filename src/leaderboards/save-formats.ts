@@ -241,7 +241,11 @@ class Reader {
     this.bytes = bytes;
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
-  u8() { return this.bytes[this.at++]; }
+  // Throws at the end like the DataView reads do. Otherwise a short file could claim millions of empty properties.
+  u8() {
+    if (this.at >= this.bytes.length) throw new RangeError("The file ended early");
+    return this.bytes[this.at++];
+  }
   u16() { const v = this.view.getUint16(this.at); this.at += 2; return v; }
   u32() { const v = this.view.getUint32(this.at); this.at += 4; return v; }
   f64() { const v = this.view.getFloat64(this.at); this.at += 8; return v; }

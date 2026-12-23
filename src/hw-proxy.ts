@@ -36,13 +36,14 @@ function cacheKey(path: string, body: Uint8Array | undefined): string | null {
 
 function remember(key: string, entry: Cached) {
   const old = cache.get(key);
-  if (old) { cacheBytes -= old.body.length; cache.delete(key); }
+  if (old) { cacheBytes -= key.length + old.body.length; cache.delete(key); }
   cache.set(key, entry);
-  cacheBytes += entry.body.length;
+  // The key holds the whole form body, so it can be far bigger than the answer.
+  cacheBytes += key.length + entry.body.length;
   for (const [oldest, value] of cache) {
     if (cacheBytes <= MAX_CACHE_BYTES) break;
     cache.delete(oldest);
-    cacheBytes -= value.body.length;
+    cacheBytes -= oldest.length + value.body.length;
   }
 }
 

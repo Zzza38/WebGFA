@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer, get } from 'node:http';
 import { once } from 'node:events';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import Fastify from 'fastify';
 import { gameAssetsIn, registerGameAssets } from '../src/game-assets.ts';
@@ -78,4 +78,26 @@ test('only game bytes can enter the shared cache, even when it ignores Vary', as
       assert.equal(image.body, method === 'GET' ? 'image bytes' : '');
     }
   }
+});
+
+test('a slow download is not cut off, but a CDN that never answers is', { timeout: 10_000 }, async t => {
+  const path = gameAssetsIn('/games/fnatp/').find(name => name.endsWith('.mp3'));
+  let answer = true;
+  const cdn = createServer(async (_, res) => {
+    if (!answer) return;
+    res.writeHead(200, { 'content-type': 'audio/mpeg', 'content-length': 6 });
+    for (const byte of 'slowly') { res.write(byte); await sleep(100); }
+    res.end();
+  });
+  cdn.listen(0, '127.0.0.1');
+  await once(cdn, 'listening');
+  t.after(() => { cdn.closeAllConnections(); cdn.close(); });
+  const app = Fastify();
+  t.after(() => app.close());
+  registerGameAssets(app, 'http://127.0.0.1:' + cdn.address().port, { headerTimeoutMs: 200 });
+  const slow = await app.inject({ url: path, headers: { 'sec-fetch-mode': 'no-cors' } });
+  assert.equal(slow.statusCode, 200);
+  assert.equal(slow.body, 'slowly');
+  answer = false;
+  assert.equal((await app.inject({ url: path, headers: { 'sec-fetch-mode': 'no-cors' } })).statusCode, 502);
 });

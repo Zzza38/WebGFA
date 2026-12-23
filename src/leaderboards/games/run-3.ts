@@ -78,8 +78,13 @@ export function haxeUnserialize(text: string): unknown {
         cache.push(list);
         while (text[at] !== "h") {
           if (at >= text.length) throw new Error("Haxe: unterminated array");
-          if (text[at] === "u") { at++; list.push(...new Array(readInt()).fill(null)); }
-          else list.push(value());
+          if (text[at] === "u") {
+            // A run of nulls. The count comes from the save, so a made-up one could ask for more memory than there is.
+            at++;
+            const nulls = readInt();
+            if (nulls < 0 || list.length + nulls > 100_000) throw new Error("Haxe: bad null run");
+            for (let i = 0; i < nulls; i++) list.push(null);
+          } else list.push(value());
         }
         at++;
         return list;

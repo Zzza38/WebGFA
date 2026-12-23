@@ -21,7 +21,8 @@ const ACTIVE_KEY = "webgfa.saves.active";
 const STATE_KEY = "webgfa.saves";
 const UPLOAD_INTERVAL_MS = engine.UPLOAD_INTERVAL_MS;
 const HIDDEN_TICK_MS = 250;
-const QUICK_COALESCE_MS = 100;
+// Each flush reads and hashes every game's localStorage. Change times are kept per key, so it can wait.
+const QUICK_COALESCE_MS = 1000;
 const WRITES_PERSIST_MS = 50;
 const DB_COALESCE_MS = 50;
 const DB_MAX_COALESCE_MS = 250;
@@ -75,6 +76,8 @@ let lastRawCookie = null;
 let lastWriteSeq = 0;
 
 const pendingQuickTimes = new Map();
+// Games behind pending changes that other pages made, from the storage event that announced them.
+const pendingQuickGames = new Map();
 let quickFlushTimer = 0;
 let quickFlushQueued = false;
 let quickFlushing = false;
@@ -120,6 +123,7 @@ function refreshQuickSnapshot() {
 
 function recordQuickDelta(id, at) {
     pendingQuickTimes.set(id, at);
+    pendingQuickGames.delete(id);
     noteWrite(id, at);
     scheduleQuickFlush();
 }
@@ -159,12 +163,14 @@ async function runQuickFlush() {
     lastQuickFlushAt = Date.now();
     try {
         const unitTimes = new Map(pendingQuickTimes);
+        const games = new Map(pendingQuickGames);
         pendingQuickTimes.clear();
+        pendingQuickGames.clear();
         const capturedSeq = engine.readState().writeSeq ?? 0;
         const data = engine.captureQuick();
         let detectedAt = 0;
         for (const at of unitTimes.values()) if (at > detectedAt) detectedAt = at;
-        const changed = await engine.recordChanges(data, attribute, {
+        const changed = await engine.recordChanges(data, (unit, recent) => games.get(unit.id) ?? attribute(unit, recent), {
             scope: "quick",
             unitTimes: unitTimes.size ? unitTimes : null,
             detectedAt: detectedAt || Date.now(),
@@ -321,31 +327,18 @@ async function flushDatabase(dbName) {
     activeDbCaptures.add(dbName);
     try {
         const capturedSeq = engine.readState().writeSeq ?? 0;
-        const captured = await engine.captureGameDatabase(dbName);
+        // Null means the database is gone. One that can't be read throws, unless this page just deleted it.
+        const captured = await engine.captureGameDatabase(dbName).catch(error => {
+            if (!entry.deleted) throw error;
+            return null;
+        });
         if (engine.isWriteSuppressed()) return;
-        if (captured) {
-            const changed = await engine.recordChanges(
-                cleanData({ localStorage: {}, cookies: {}, databases: [captured] }),
-                attribute,
-                { scope: { db: dbName }, detectedAt: entry.at, capturedSeq },
-            );
-            if (changed.length) scheduleUploadCycle();
-        } else {
-            let exists = false;
-            if (!entry.deleted && typeof indexedDB?.databases === "function") {
-                try {
-                    exists = (await indexedDB.databases()).some(item => item?.name === dbName);
-                } catch { exists = true; }
-            }
-            if (!exists) {
-                const changed = await engine.recordChanges(
-                    { localStorage: {}, cookies: {}, databases: [] },
-                    attribute,
-                    { scope: { db: dbName }, detectedAt: entry.at, capturedSeq },
-                );
-                if (changed.length) scheduleUploadCycle();
-            }
-        }
+        const changed = await engine.recordChanges(
+            cleanData({ localStorage: {}, cookies: {}, databases: captured ? [captured] : [] }),
+            attribute,
+            { scope: { db: dbName }, detectedAt: entry.at, capturedSeq },
+        );
+        if (changed.length) scheduleUploadCycle();
     } catch (error) {
         console.warn(`IndexedDB scan failed for "${dbName}"`, error);
     } finally {
@@ -361,6 +354,7 @@ async function flushDatabase(dbName) {
 function onSuppressedEnd() {
     if (quickFlushTimer) { clearTimeout(quickFlushTimer); quickFlushTimer = 0; }
     pendingQuickTimes.clear();
+    pendingQuickGames.clear();
     pendingWriteNotes.clear();
     if (writesPersistTimer) { clearTimeout(writesPersistTimer); writesPersistTimer = 0; }
     for (const entry of dirtyDbs.values()) clearTimeout(entry.timer);
@@ -582,13 +576,14 @@ async function fullScan() {
     const t0 = performance.now();
     try {
         const capturedSeq = engine.readState().writeSeq ?? 0;
-        const data = await engine.captureData();
+        const { data, unreadable } = await engine.captureAll();
         lastFullScanMs = performance.now() - t0;
         if (engine.isWriteSuppressed()) return false;
         const changed = await engine.recordChanges(data, attribute, {
             scope: "full",
             detectedAt: Date.now(),
             capturedSeq,
+            unreadable,
         });
         if (changed.length) scheduleUploadCycle();
         return changed.length > 0;
@@ -729,7 +724,7 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
 
     syncing = true;
     try {
-        const { state, groups, account } = await engine.snapshotOverview(user, { attribute });
+        const { state, groups, account, incomplete } = await engine.snapshotOverview(user, { attribute });
         if (state.ownersDirty) await engine.pushOwners(user).catch(() => {});
 
         const accountGames = new Map(account.games.map(entry => [entry.game, entry]));
@@ -740,23 +735,25 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
         const offer = { accountOnly: [], localOnly: [], updates: [], conflicts: [] };
 
         for (const [game, data] of groups) {
+            // Part of this game's save couldn't be read. Leave it until a scan sees all of it.
+            if (incomplete.has(game)) continue;
             const local = engine.localInfo(state, data, game);
             const remote = accountGames.get(game);
             const verdict = engine.compareGame({ local, account: remote, base: base[game] });
             if (verdict === "same") same[game] = local.hash;
-            else if (verdict === "upload") uploads.push({ game, data, updatedAt: local.updatedAt });
+            else if (verdict === "upload") uploads.push({ game, data, updatedAt: local.updatedAt, baseHash: base[game] ?? "" });
             else if (verdict === "download") offer.updates.push({ game, remote });
             else if (verdict === "conflict") offer.conflicts.push({ game, local, remote });
             else if (verdict === "local-only") {
                 // The account has no copy, so uploading can't overwrite anything. Progress made since
                 // tracking started goes up on its own, unless it's the same copy the account deleted on purpose.
                 // Older saves that were here before tracking are offered instead.
-                if (local.updatedAt > 0 && local.hash !== base[game]) uploads.push({ game, data, updatedAt: local.updatedAt });
+                if (local.updatedAt > 0 && local.hash !== base[game]) uploads.push({ game, data, updatedAt: local.updatedAt, baseHash: base[game] ?? "" });
                 else if (!base[game] && !local.updatedAt) offer.localOnly.push({ game, local, data });
             }
         }
         for (const [game, remote] of accountGames) {
-            if (!groups.has(game) && base[game] !== remote.hash) offer.accountOnly.push({ game, remote });
+            if (!groups.has(game) && !incomplete.has(game) && base[game] !== remote.hash) offer.accountOnly.push({ game, remote });
         }
 
         if (uploads.length) {
@@ -976,6 +973,7 @@ async function showOffer(user, offer) {
         await engine.updateState(state => { state.linked[user] = Date.now(); });
     };
     const run = async all => {
+        const tooBig = [];
         actions.querySelectorAll("button").forEach(element => { element.disabled = true; });
         try {
             for (const { list, kind } of sections) {
@@ -991,11 +989,14 @@ async function showOffer(user, offer) {
                     status.textContent = `Saving ${count(games.length)} to your account…`;
                     const entries = offer.localOnly.filter(item => games.includes(item.game))
                         .map(item => ({ game: item.game, data: item.data, updatedAt: item.local.updatedAt }));
-                    await engine.uploadGames(entries, user);
+                    const results = await engine.uploadGames(entries, user);
+                    tooBig.push(...Object.keys(results).filter(game => results[game].status === "too-large"));
                 }
             }
             await finish();
-            status.textContent = "Done. Reopen a game to see its save.";
+            status.textContent = tooBig.length
+                ? `${tooBig.map(engine.gameLabel).join(", ")} ${tooBig.length === 1 ? "is" : "are"} over 10 MB, too big to upload. Export from the Save Data Manager instead.`
+                : "Done. Reopen a game to see its save.";
             actions.replaceChildren(button("Close", true, () => box.remove()));
         } catch (error) {
             status.textContent = error.message || "Something went wrong. Try the Save Data Manager.";
@@ -1157,22 +1158,24 @@ function start() {
         }
         if (!event.key || !isGameStorageKey(event.key)) return;
         const eventAt = Date.now();
-        const capturedSeq = engine.readState().writeSeq ?? 0;
+        let state = engine.readState();
+        const capturedSeq = state.writeSeq ?? 0;
         let game = null;
         try {
             const wrapped = isWrapper && pageFrame()?.contentDocument?.location.href === event.url ? frameGame() : null;
             game = wrapped ?? await engine.gameForUrl(event.url);
         } catch { /* unknown page */ }
-        if (game) {
-            const id = "ls:" + event.key;
-            await engine.updateState(state => {
-                const known = state.owners[id];
-                if (known?.how === "manual" || known?.game === game) return;
-                state.owners[id] = { game, how: "seen", at: eventAt };
-                state.ownersDirty = true;
+        const id = "ls:" + event.key;
+        const ownerChanges = known => game && known?.how !== "manual" && known?.game !== game;
+        if (ownerChanges(state.owners[id])) {
+            await engine.updateState(next => {
+                if (!ownerChanges(next.owners[id])) return;
+                next.owners[id] = { game, how: "seen", at: eventAt };
+                next.ownersDirty = true;
             });
         }
-        const nowSeq = engine.readState().writeSeq ?? 0;
+        state = engine.readState();
+        const nowSeq = state.writeSeq ?? 0;
         if (nowSeq !== capturedSeq || nowSeq !== lastWriteSeq) {
             refreshQuickSnapshot();
             scheduleUploadCycle();
@@ -1180,11 +1183,10 @@ function start() {
         }
         if (event.newValue === null) lsSnapshot.delete(event.key);
         else lsSnapshot.set(event.key, event.newValue);
-        await engine.recordChanges(engine.captureQuick(), (unit, recent) => {
-            if (unit.kind === "ls" && unit.name === event.key && game) return game;
-            return recent;
-        }, { scope: "quick", unitTimes: new Map([["ls:" + event.key, eventAt]]), detectedAt: eventAt, capturedSeq }).catch(() => {});
-        scheduleUploadCycle();
+        pendingQuickTimes.set(id, eventAt);
+        if (game) pendingQuickGames.set(id, game);
+        else pendingQuickGames.delete(id);
+        scheduleQuickFlush();
     });
 }
 

@@ -11,6 +11,21 @@ test('routine saves retain bounded history without blocking uploads or displacin
   process.env.WEBGFA_DB = join(dir, 'test.db');
   const { registerSaves, ACCOUNT_SAVE_LIMIT } = await import('../src/saves.ts');
   const { db, users } = await import('../src/database.ts');
+  const { canonicalData, hashData, hashString } = await import('../static/assets/js/save-units.js');
+  // Copies stored back when emulator downloads counted as part of a save.
+  const encoded = root => ({ nodes: [], root });
+  const database = name => ({ name, version: 1, stores: [{ name: 'files', keyPath: null, autoIncrement: false, indexes: [],
+    records: [{ key: encoded('save'), value: encoded('x') }] }] });
+  users.create({ username: 'old', password: 'unused' });
+  const putOld = (game, data) => {
+    const text = JSON.stringify(data);
+    db.prepare("INSERT INTO game_saves (username, game, data, hash, size, updated_at, uploaded_at) VALUES ('old', ?, ?, ?, ?, 7, 8)")
+      .run(game, text, hashString(canonicalData(data)), text.length);
+  };
+  const progress = { localStorage: { level: '50' }, cookies: {}, databases: [database('ejs-states')] };
+  putOld('Emulated', { ...progress, databases: [database('ejs-roms'), database('EmulatorJS-core'), ...progress.databases] });
+  putOld('Only a cartridge', { localStorage: {}, cookies: {}, databases: [database('ejs-roms')] });
+  putOld('Other', progress);
   const app = Fastify();
   t.after(async () => {
     await app.close();
@@ -20,7 +35,26 @@ test('routine saves retain bounded history without blocking uploads or displacin
   await app.register(cookie);
   registerSaves(app);
   await new Promise(resolve => setImmediate(resolve));
+  const old = Object.fromEntries(db.prepare("SELECT * FROM game_saves WHERE username = 'old'").all().map(row => [row.game, row]));
+  assert.deepEqual(JSON.parse(old.Emulated.data), progress);
+  assert.equal(old.Emulated.hash, hashData(progress));
+  assert.equal(old.Emulated.size, JSON.stringify(progress).length);
+  assert.deepEqual([old.Emulated.updated_at, old.Emulated.uploaded_at], [7, 8]);
+  assert.equal(old.Other.hash, hashData(progress));
+  assert.equal(JSON.parse(old['Only a cartridge'].data).databases.length, 1, 'nothing is emptied');
+  users.delete('old');
   users.create({ username: 'player', password: 'unused', session_id: 'sample' });
+  // The lists and the space total come from an index alone, without reading through every stored save.
+  for (const query of [
+    "SELECT username, game, hash, size, updated_at, uploaded_at, source FROM game_saves WHERE username = 'x' ORDER BY game",
+    "SELECT id, game, name, hash, size, created_at, auto, source FROM save_states WHERE username = 'x' ORDER BY created_at DESC, id DESC",
+    "SELECT SUM(size) FROM game_saves WHERE username = 'x'",
+    "SELECT SUM(size) FROM save_states WHERE username = 'x'",
+  ]) {
+    const plan = db.prepare('EXPLAIN QUERY PLAN ' + query).all().map(row => row.detail);
+    assert.match(plan.join(), /COVERING INDEX/, query);
+    assert.doesNotMatch(plan.join(), /TEMP B-TREE/, query);
+  }
   const post = async (path, payload) => {
     const response = await app.inject({ method: 'POST', url: '/api/saves/' + path, cookies: { uid: 'sample' }, payload });
     assert.equal(response.statusCode, 200, response.body);

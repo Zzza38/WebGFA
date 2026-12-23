@@ -81,3 +81,16 @@ test('Unkrillion records settled rounds of daily and archive ascents', async () 
   observe('/api/puzzle/today', '', { puzzle: { id: 99, date: '2001-01-01' } });
   assert.equal(JSON.parse(db.prepare("SELECT value FROM metadata WHERE key = 'lb_unkrillion_today'").get().value).id, 28);
 });
+
+test('abandoned games never keep a finished one from counting', async () => {
+  const { finishStaleRuns } = krillion;
+  const old = Date.now() - 60 * 60_000;
+  const insert = db.prepare(`INSERT INTO krillion_runs (player, run_id, mode, puzzle, prompts, started_at, updated_at) VALUES (?, ?, 'unlimited', ?, ?, ?, ?)`);
+  const answers = count => JSON.stringify(Object.fromEntries(Array.from({ length: count }, (_, i) => ['p' + i, { t: 'rare', s: 60, n: 1 }])));
+  for (let i = 0; i < 500; i++) insert.run('guest:abandoned', 'left' + i, 'unlimited:' + i, answers(1), old, old);
+  insert.run('guest:abandoned', 'broken', 'unlimited:x', 'not json', old, old);
+  insert.run('guest:closed-tab', 'done', 'unlimited:1', answers(7), old, old);
+  finishStaleRuns();
+  assert.equal(rows('krillion', 'guest:closed-tab').games, 1);
+  assert.deepEqual(rows('krillion', 'guest:abandoned'), {});
+});

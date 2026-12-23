@@ -17,6 +17,9 @@ const siteKeys = new Set([
 // (static/assets/js/app-logins.js), so game saves must never copy them in plain text.
 const proxiedStorageKey = /^([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?@/i;
 const proxiedDatabase = /^https?:\/\/[^/@]+@/i;
+// EmulatorJS keeps downloaded cartridges, cores and BIOS files here, up to hundreds of MB. Its "states" database and
+// the /data/saves folder are the real saves.
+const emulatorDownloads = /^(?:ejs-(?:roms|system|bios)|EmulatorJS-(?:roms|core|bios))$/i;
 
 export function isGameStorageKey(key) {
     // Ad scripts and storage feature tests write these on every page; they aren't progress.
@@ -34,7 +37,7 @@ export function isGameDatabase(name) {
     // belong to the Scramjet proxy behind the Spotify and TikTok tools: proxy settings, not game progress, and a
     // restore into them fails because their stores are created by Scramjet, not by the backup.
     return typeof name === "string" && name !== "UnityCache" && !/^webgfa|^webgpt|^\$scramjet|^bare-?mux/i.test(name)
-        && !proxiedDatabase.test(name);
+        && !proxiedDatabase.test(name) && !emulatorDownloads.test(name);
 }
 
 export function emptyData() {

@@ -95,6 +95,8 @@ export interface GameAssetOptions {
   // pages with a dot in a folder name (/games/ovo/1.4.4/index.html) and .htm pages.
   // Without this, every .html page is left to it.
   servesPage?: (pathname: string) => boolean;
+  // How long the CDN may take to start answering a file streamed through the server.
+  headerTimeoutMs?: number;
 }
 
 export function registerGameAssets(app: FastifyInstance, cdn: string, options: GameAssetOptions = {}) {
@@ -148,11 +150,14 @@ export function registerGameAssets(app: FastifyInstance, cdn: string, options: G
     });
     const headers: Record<string, string> = { "accept-encoding": "identity" };
     if (request.headers.range) headers.range = request.headers.range;
+    // Only for the wait until the CDN answers. A long download on a slow connection must not be cut off.
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(), options.headerTimeoutMs ?? 120_000);
     try {
       const response = await fetch(url, {
         method: request.method, headers, redirect: "error",
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
-      });
+        signal: AbortSignal.any([controller.signal, late.signal]),
+      }).finally(() => clearTimeout(timer));
       if (!response.ok && response.status !== 416) {
         await response.body?.cancel();
         return reply.code(502).send("Game file unavailable.");

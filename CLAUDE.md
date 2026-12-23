@@ -52,7 +52,7 @@ Fastify-based server with several key systems:
 - `/games/slope` → `/games/slope/index.html`
 - `/about.html` → `/about.html` (unchanged)
 
-**HTML Injection**: The server automatically injects extra tags (particles, client config, cloaking scripts) into the `<body>` tag when serving HTML files.
+**HTML Injection**: The server automatically injects extra tags (client config, cloaking scripts) into the `<body>` tag when serving HTML files.
 
 ### Database System (data/webgfa.db)
 SQLite database using `better-sqlite3`. Schema defined in `src/database.ts`:
@@ -126,7 +126,7 @@ Flat key-value maps:
 ### GitHub Auto-Pull Webhook
 Set `GITHUB_WEBHOOK_SECRET` and enable auto-pull to accept signed push events at `/webhook/github`. The production default is off.
 - Executes `git pull --ff-only` in the checkout
-- Optionally runs `config.features.githubAutoPull.restartCommand` (e.g., `pnpm run deploy`)
+- Optionally runs `config.features.githubAutoPull.restartCommand` (e.g., `systemd-run --user --collect --same-dir pnpm run deploy`). Don't use a bare `pnpm run deploy`: it runs inside webgfa.service, so restarting the service stops the deploy and it rolls back. `systemd-run` returns at once, so check the result with `journalctl --user`.
 
 ## File Structure Notes
 

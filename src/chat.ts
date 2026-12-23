@@ -69,7 +69,8 @@ export function registerChat(app: FastifyInstance, root: string, pageTags: (requ
     return starting;
   }
 
-  app.addHook('onClose', async () => { child?.kill(); });
+  // Before the server waits for open requests: /api/chat/events stays open for as long as Messages runs.
+  app.addHook('preClose', async () => { child?.kill(); });
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
     const pathname = req.url.split('?')[0];
     if (pathname === '/tools/messages' || pathname === '/tools/messages/index.html') {

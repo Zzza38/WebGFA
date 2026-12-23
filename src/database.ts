@@ -78,6 +78,8 @@ db.exec(`
 
     CREATE INDEX IF NOT EXISTS idx_coin_history_username ON coin_history(username);
     CREATE INDEX IF NOT EXISTS idx_users_session_id ON users(session_id);
+    -- Not unique: older accounts can share an email or have an empty one.
+    CREATE INDEX IF NOT EXISTS idx_users_email_nocase ON users(email COLLATE NOCASE);
 
     -- One row per signed-in device, so logging in somewhere new keeps the others signed in.
     CREATE TABLE IF NOT EXISTS user_sessions (
@@ -144,18 +146,24 @@ export function emailVerified(username: string, email: string) {
     return !!db.prepare('SELECT 1 FROM verified_emails WHERE username=? AND email=?').get(username, email.trim().toLowerCase());
 }
 
+// Everything on a user except save_data, the old whole-account backup. It can be 10 MB, and every request from a
+// signed-in browser looks its account up, so only users.getSaveData() reads it.
+const userColumns = ['username', 'password', 'permissions', 'session_id', 'email', 'creation_date', 'creation_id', 'reset_id', 'coins']
+    .map(column => 'users.' + column).join(', ');
+
 // Prepared statements for common operations
 const statements = {
     // Users
-    getUserByUsername: db.prepare('SELECT * FROM users WHERE username = ?'),
-    getUsersByUsernameNoCase: db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE LIMIT 2'),
+    getUserByUsername: db.prepare(`SELECT ${userColumns} FROM users WHERE username = ?`),
+    getUsersByUsernameNoCase: db.prepare(`SELECT ${userColumns} FROM users WHERE username = ? COLLATE NOCASE LIMIT 2`),
     getUserBySessionId: db.prepare(`
-        SELECT users.* FROM user_sessions JOIN users ON users.username = user_sessions.username
+        SELECT ${userColumns} FROM user_sessions JOIN users ON users.username = user_sessions.username
         WHERE user_sessions.session_id = ?
     `),
     emailExists: db.prepare('SELECT 1 FROM users WHERE email = ? COLLATE NOCASE LIMIT 1'),
-    getUserByEmail: db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE LIMIT 1'),
-    getAllUsers: db.prepare('SELECT * FROM users'),
+    getUserByEmail: db.prepare(`SELECT ${userColumns} FROM users WHERE email = ? COLLATE NOCASE LIMIT 1`),
+    getAllUsers: db.prepare(`SELECT ${userColumns}, length(save_data) AS save_data_size FROM users`),
+    getSaveData: db.prepare('SELECT save_data FROM users WHERE username = ?'),
     insertUser: db.prepare(`
         INSERT INTO users (username, password, permissions, session_id, save_data, email, creation_date, creation_id, reset_id, coins)
         VALUES (@username, @password, @permissions, @session_id, @save_data, @email, @creation_date, @creation_id, @reset_id, @coins)
@@ -165,7 +173,6 @@ const statements = {
             password = @password,
             permissions = @permissions,
             session_id = @session_id,
-            save_data = @save_data,
             email = @email,
             creation_date = @creation_date,
             creation_id = @creation_id,
@@ -243,7 +250,6 @@ export interface DbUser {
     password: string;
     permissions: string;
     session_id: string;
-    save_data: string;
     email: string | null;
     creation_date: string | null;
     creation_id: string | null;
@@ -295,7 +301,10 @@ export function isTestPlayer(player: string): boolean {
 export const users = {
     get: (username: string): DbUser | undefined => statements.getUserByUsername.get(username) as DbUser | undefined,
     getBySessionId: (sessionId: string): DbUser | undefined => statements.getUserBySessionId.get(sessionId) as DbUser | undefined,
-    getAll: (): DbUser[] => statements.getAllUsers.all() as DbUser[],
+    getAll: () => statements.getAllUsers.all() as (DbUser & { save_data_size: number | null })[],
+    /** The old whole-account backup (see src/saves.ts). Not on DbUser, because it can be 10 MB. */
+    getSaveData: (username: string) =>
+        (statements.getSaveData.get(username) as { save_data: string | null } | undefined)?.save_data ?? undefined,
     /** Exact match first, then a case-insensitive one, but only if a single account matches ("sammy" finds "Sammy"). */
     findByName: (username: string): DbUser | undefined => {
         const exact = statements.getUserByUsername.get(username) as DbUser | undefined;
@@ -310,7 +319,7 @@ export const users = {
     emailExists: (email: string) => Boolean(statements.emailExists.get(email)),
     getByEmail: (email: string): DbUser | undefined => statements.getUserByEmail.get(email) as DbUser | undefined,
     sessionExists: (sessionId: string): boolean => !!statements.sessionExists.get(sessionId),
-    create: (user: Partial<DbUser> & { username: string; password: string }) => {
+    create: (user: Partial<DbUser> & { username: string; password: string; save_data?: string }) => {
         const fullUser = {
             username: user.username,
             password: user.password,

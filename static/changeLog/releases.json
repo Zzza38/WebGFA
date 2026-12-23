@@ -1,5 +1,18 @@
 [
   {
+    "version": "2.0.178",
+    "date": "2026-12-23",
+    "notes": [
+      "Fixed three bugs that could crash the whole site for everyone.",
+      "Minecraft 1.8.8 starts again, and huge single-file games no longer make the site stutter for other players.",
+      "Pages load faster when you're logged in, especially if you have a lot of saves.",
+      "Emulator games sync only your progress now, not the whole downloaded game.",
+      "One save that's too big no longer stops your other games from syncing, and a save your browser can't read is never treated as deleted.",
+      "Names like Clicker and Kicker are allowed, and old usernames stay reserved for their owners.",
+      "Missing pages show the 404 page again, and long game downloads aren't cut off after two minutes."
+    ]
+  },
+  {
     "version": "2.0.177",
     "date": "2026-12-22",
     "note": "Fixed a bug that could close the admin menu as soon as you opened it and run actions twice."

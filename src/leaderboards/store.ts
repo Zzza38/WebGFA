@@ -177,8 +177,9 @@ function flagIfNeeded(board: string, player: string, stat: StatDef, value: numbe
   const problem = boundsProblem(stat, value, previous);
   if (!problem) return;
   const existing = sql.flag.get(board, player, stat.id) as { status: string; value: number | null } | undefined;
-  // An admin approved this player's value; only something beyond it gets flagged again.
-  if (existing?.status === "approved" && existing.value !== null && Math.abs(value) <= Math.abs(existing.value)) return;
+  // An admin approved this player's value; only something beyond it (a faster time, a higher score) gets flagged again.
+  if (existing?.status === "approved" && existing.value !== null &&
+      (stat.sort === "asc" ? value >= existing.value : Math.abs(value) <= Math.abs(existing.value))) return;
   sql.putFlag.run(board, player, stat.id, "flagged", problem, value, at, null);
 }
 
@@ -307,8 +308,8 @@ export function removeEntry(board: string, player: string, by: string, reason = 
   touch();
 }
 
-/** Puts an entry back: undoes a removal and approves anything that was flagged, at its current value. */
-export const restoreEntry = db.transaction((board: string, player: string, by: string, stat?: string) => {
+/** Puts an entry back: undoes a removal and approves anything that was flagged, at its current value (the best one). */
+export const restoreEntry = db.transaction((board: string, player: string, by: string, stats: StatDef[], stat?: string) => {
   const now = Date.now();
   const one = stat && stat !== "*";
   if (!one) db.prepare("DELETE FROM lb_flags WHERE board = ? AND player = ? AND stat = '*'").run(board, player);
@@ -316,8 +317,10 @@ export const restoreEntry = db.transaction((board: string, player: string, by: s
     .all(...(one ? [board, player, stat] : [board, player])) as { stat: string; value: number | null }[];
   for (const row of flagged) {
     const values = (db.prepare("SELECT value FROM lb_current WHERE board = ? AND player = ? AND stat = ?").all(board, player, row.stat) as { value: number }[])
-      .map(entry => Math.abs(entry.value));
-    const approved = Math.max(Math.abs(row.value ?? 0), ...values);
+      .map(entry => entry.value);
+    if (row.value !== null) values.push(row.value);
+    const lowerIsBetter = stats.find(entry => entry.id === row.stat)?.sort === "asc";
+    const approved = lowerIsBetter ? (values.length ? Math.min(...values) : null) : Math.max(0, ...values.map(Math.abs));
     sql.putFlag.run(board, player, row.stat, "approved", "Approved by an admin", approved, now, by);
   }
   touch();
@@ -365,6 +368,8 @@ export const mergeSaveStats = db.transaction((adapter: Adapter, guest: string, a
       : theirs;
     if (theirs !== undefined && sameNumber(theirs, value)) continue;
     if (theirs !== undefined) sql.snapshot.run(board, row.stat, row.cat, account, value, now, null);
+    // The guest's flags don't move over, so check the value again. No previous value: a whole history arriving at once isn't a jump.
+    flagIfNeeded(board, account, stat, value, undefined, now);
     sql.putCurrent.run({ board, stat: row.stat, cat: row.cat, player: account, value, at: theirs === undefined ? row.updated_at : now });
   }
   updateRatios(adapter, account, now);

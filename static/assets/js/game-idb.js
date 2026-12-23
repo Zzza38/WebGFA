@@ -1,16 +1,11 @@
+import { isGameDatabase } from "./save-units.js";
+
 const viewTypes = new Map([
     Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array,
     Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array,
     BigUint64Array, DataView,
 ].map(type => [type.name, type]));
 if (typeof Float16Array !== "undefined") viewTypes.set("Float16Array", Float16Array);
-
-function isGameDatabase(name) {
-    // UnityCache stores downloaded builds. Unity player saves live in IDBFS. "$scramjet" and bare-mux's database
-    // belong to the Scramjet proxy behind the Spotify and TikTok tools: proxy settings, not game progress, and a
-    // restore into them fails because their stores are created by Scramjet, not by the backup.
-    return typeof name === "string" && name !== "UnityCache" && !/^webgfa|^webgpt|^\$scramjet|^bare-?mux/i.test(name);
-}
 
 function invalidBackup() {
     return new Error("Invalid IndexedDB data in this backup.");
@@ -291,21 +286,18 @@ async function captureDatabase(name) {
     }
 }
 
+// Null when the database doesn't exist. Throws when it can't be read, so nobody mistakes that for a deleted save.
 export async function captureGameDatabase(name) {
     if (typeof name !== "string" || !isGameDatabase(name)) return null;
-    try {
-        if (typeof globalThis.indexedDB?.databases === "function") {
-            const list = await indexedDB.databases();
-            if (!list.some(entry => entry?.name === name)) return null;
-        }
-        return await captureDatabase(name);
-    } catch (error) {
-        console.debug(`WebGFA saves: couldn't read database "${name}"`, error);
-        return null;
+    if (typeof globalThis.indexedDB?.databases === "function") {
+        const list = await indexedDB.databases();
+        if (!list.some(entry => entry?.name === name)) return null;
     }
+    return captureDatabase(name);
 }
 
-export async function captureGameDatabases() {
+// Adds the name of every database that couldn't be read to `unreadable`.
+export async function captureGameDatabases(unreadable = new Set()) {
     if (typeof globalThis.indexedDB?.databases !== "function") {
         throw new Error("This browser cannot list IndexedDB game saves.");
     }
@@ -317,6 +309,7 @@ export async function captureGameDatabases() {
             databases.push(await captureDatabase(name));
         } catch (error) {
             console.debug(`WebGFA saves: couldn't read database "${name}"`, error);
+            unreadable.add(name);
         }
     }
     return databases;

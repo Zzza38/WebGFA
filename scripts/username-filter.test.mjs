@@ -57,6 +57,13 @@ test('innocent names pass (the Scunthorpe problem)', () => {
   for (const name of innocent) assert.equal(filter.usernameAllowed(name), true, `${name} should pass`);
 });
 
+test('game names that only look like slurs pass, and the slurs behind them stay blocked', () => {
+  for (const name of ['CookieClicker', 'Clicker', 'ClickerKing', 'Kicker', 'Kickers', 'KickedOut', 'clicked_it', 'HellRider', 'Hell', 'Hello']) {
+    assert.equal(filter.usernameAllowed(name), true, `${name} should pass`);
+  }
+  for (const name of ['urvy', 'x1xr', 'xvpxr'].map(rot13)) assert.equal(filter.usernameAllowed(name), false, `should block ${rot13(name)} (ROT13)`);
+});
+
 test('admins can add and remove blocked and allowed words', () => {
   assert.equal(filter.usernameAllowed('Bananaman'), true);
   const { blocked, allowed } = filter.filterLists();

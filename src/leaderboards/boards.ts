@@ -21,6 +21,9 @@ db.exec(`
       AND (creation_id IS NULL OR creation_id NOT LIKE 'signup:%');
 `);
 
+/** Joins lb_public_players as p. Looking the name up uses the users index; matching only p.player scans every user per row. */
+const publicPlayer = (key: string) => `lb_public_players p ON p.username = substr(${key}, ${"account:".length + 1}) AND p.player = ${key}`;
+
 export type Period = "all" | "month" | "week";
 export const PERIODS: Period[] = ["all", "month", "week"];
 const ALL = "*";
@@ -138,7 +141,7 @@ function sortRows(rows: Row[], stat: StatDef) {
 /** Current values of one stat, per public player, matching the selection, combined across categories. */
 function currentValues(board: Board, stat: StatDef, selection: string[]): Map<string, { value: number; at: number }> {
   const rows = db.prepare(`
-    SELECT x.player, x.cat, x.value, x.updated_at AS at FROM lb_current x JOIN lb_public_players p ON p.player = x.player
+    SELECT x.player, x.cat, x.value, x.updated_at AS at FROM lb_current x JOIN ${publicPlayer("x.player")}
     WHERE x.board = @board AND x.stat = @stat AND ${hiddenFlags}
   `).all({ board: board.key, stat: stat.id }) as { player: string; cat: string; value: number; at: number }[];
   const grouped = new Map<string, { values: number[]; at: number }>();
@@ -157,7 +160,7 @@ function gains(board: Board, stat: StatDef, statId: string, selection: string[],
   const rows = db.prepare(`
     SELECT x.player, x.cat, x.value - coalesce((SELECT s.value FROM lb_snapshots s WHERE s.board = x.board AND s.stat = x.stat
       AND s.cat = x.cat AND s.player = x.player AND s.at < @start ORDER BY s.at DESC, s.id DESC LIMIT 1), 0) AS value
-    FROM lb_current x JOIN lb_public_players p ON p.player = x.player
+    FROM lb_current x JOIN ${publicPlayer("x.player")}
     WHERE x.board = @board AND x.stat = @source AND ${hiddenFlags}
       AND EXISTS (SELECT 1 FROM lb_snapshots s WHERE s.board = x.board AND s.stat = x.stat AND s.cat = x.cat AND s.player = x.player AND s.at >= @start)
   `).all({ board: board.key, stat: stat.id, source: statId, start }) as { player: string; cat: string; value: number }[];
@@ -194,7 +197,7 @@ function adapterRows(board: Board, stat: StatDef, selection: string[], period: P
     return sortRows([...gains(board, stat, stat.id, selection, start)].filter(([, value]) => value > 0).map(([player, value]) => ({ player, value, at: 0 })), stat);
   }
   const rows = db.prepare(`
-    SELECT x.player, x.cat, x.value, x.at FROM lb_snapshots x JOIN lb_public_players p ON p.player = x.player
+    SELECT x.player, x.cat, x.value, x.at FROM lb_snapshots x JOIN ${publicPlayer("x.player")}
     WHERE x.board = @board AND x.stat = @source AND x.at >= @start AND ${hiddenFlags}
   `).all({ board: board.key, stat: stat.id, source: stat.period?.of ?? stat.id, start }) as { player: string; cat: string; value: number; at: number }[];
   const grouped = new Map<string, { values: number[]; at: number }>();
@@ -231,14 +234,14 @@ function activityRows(board: Board, stat: StatDef, selection: string[], period: 
     return db.prepare(`
       SELECT x.player, sum(x.value) AS value, max(x.at) AS at FROM (
         SELECT player_key AS player, ${column} AS value, last_counted_at AS at FROM counted_game_activity WHERE game_name IN (${list})
-      ) x JOIN lb_public_players p ON p.player = x.player
+      ) x JOIN ${publicPlayer("x.player")}
       WHERE ${removed} GROUP BY x.player HAVING value > 0 ORDER BY value DESC, at ASC
     `).all(...games, board.key, stat.id) as Row[];
   }
   return db.prepare(`
     SELECT x.player, sum(x.value) AS value, min(x.bucket) AS at FROM (
       SELECT player, bucket, ${stat.id === "plays" ? "plays" : "ms"} AS value FROM counted_hours WHERE game IN (${list}) AND bucket >= ?
-    ) x JOIN lb_public_players p ON p.player = x.player
+    ) x JOIN ${publicPlayer("x.player")}
     WHERE ${removed} GROUP BY x.player HAVING value > 0 ORDER BY value DESC, at ASC
   `).all(...games, periodStart(period), board.key, stat.id) as Row[];
 }
@@ -258,13 +261,13 @@ function pickers(board: Board, stat: StatDef, wanted: string[]): { dims: DimChoi
   // `who` lists the players in a category, so a player with several maps counts once under their game.
   let cats: { cat: string[]; players: number; who?: string[] }[];
   if (isActivityStat(stat)) {
-    const counts = new Map((db.prepare(`SELECT a.game_name AS game, count(*) AS n FROM counted_game_activity a JOIN lb_public_players p ON p.player = a.player_key
+    const counts = new Map((db.prepare(`SELECT a.game_name AS game, count(*) AS n FROM counted_game_activity a JOIN ${publicPlayer("a.player_key")}
       WHERE a.game_name IN (${board.games.map(() => "?").join(",")}) AND a.${stat.id === "plays" ? "plays" : "playtime_ms"} > 0 GROUP BY a.game_name`)
       .all(...board.games.map(game => game.name)) as { game: string; n: number }[]).map(row => [row.game, row.n]));
     cats = board.games.map(game => ({ cat: [game.version], players: counts.get(game.name) ?? 0 }));
   } else {
     const byCat = new Map<string, string[]>();
-    for (const row of db.prepare(`SELECT x.cat, x.player FROM lb_current x JOIN lb_public_players p ON p.player = x.player
+    for (const row of db.prepare(`SELECT x.cat, x.player FROM lb_current x JOIN ${publicPlayer("x.player")}
       WHERE x.board = ? AND x.stat = ?`).all(board.key, stat.id) as { cat: string; player: string }[]) {
       const list = byCat.get(row.cat);
       if (list) list.push(row.player);
@@ -574,7 +577,7 @@ export function boardIndex(): Cached {
       const { selection } = pickers(board, primary, []);
       const rows = rankedRows(board, primary, selection, "all");
       const ranked = board.adapter
-        ? (db.prepare("SELECT count(DISTINCT x.player) AS n FROM lb_current x JOIN lb_public_players p ON p.player = x.player WHERE x.board = ?").get(board.key) as { n: number }).n
+        ? (db.prepare(`SELECT count(DISTINCT x.player) AS n FROM lb_current x JOIN ${publicPlayer("x.player")} WHERE x.board = ?`).get(board.key) as { n: number }).n
         : 0;
       // Only players with a score on this board count; having just played the game doesn't.
       return {

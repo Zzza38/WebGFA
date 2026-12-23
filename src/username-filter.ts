@@ -27,7 +27,10 @@ const DEFAULT_MILD = ["*shpx*", "*fuvg*", "phag*", "ovgpu*", "fyhg*", "juber*", 
   "nffubyr*", "qvpxurnq*", "pbpxfhpx*", "=nff", "=qvpx", "=pbpx", "=phz", "=gvgf", "=gvggl", "=chffl", "=cravf", "=intvan",
   "=frk", "=frkl", "=encr", "=encvfg", "=onfgneq", "=gjng", "=obbo", "=obbof", "=ergneq", "=ergneqrq", "=ubr", "=ahqr",
   "=ahqrf", "=ubeal", "=grfgvpyr", "=frzra", "=nany"].map(rot13);
-const DEFAULT_ALLOWED = ["fphagubecr", "cravfgbar", "fuvgnxr", "fuvvgnxr", "pbpxohea", "zvqqyrfrk", "zngfhfuvgn"].map(rot13);
+// The last five are clicker, kicker, clicked, kicked and hell, which the c/k and i/l swaps would turn into slurs.
+// Bare "click" and "kick" stay off the list, because they would let a misspelled slur through.
+const DEFAULT_ALLOWED = ["fphagubecr", "cravfgbar", "fuvgnxr", "fuvvgnxr", "pbpxohea", "zvqqyrfrk", "zngfhfuvgn",
+  "pyvpxre", "xvpxre", "pyvpxrq", "xvpxrq", "uryy"].map(rot13);
 
 const BLOCKED_KEY = "username_filter_blocked";
 const ALLOWED_KEY = "username_filter_allowed";

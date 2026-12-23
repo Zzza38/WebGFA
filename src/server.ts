@@ -16,6 +16,7 @@ import fs from "fs";
 import { exec } from "child_process";
 import crypto from "crypto";
 import { EventEmitter } from "events";
+import type { Duplex } from "stream";
 import { fileURLToPath } from "url";
 
 // Database
@@ -36,25 +37,26 @@ import { registerChat } from "./chat.js";
 import { registerSaves } from "./saves.js";
 import { startLoadFailures } from "./load-failures.js";
 import { registerAppLogins } from "./app-logins.js";
-import { registerWebSsh } from "./webssh.js";
+import { registerWebSsh, SSH_PREFIX } from "./webssh.js";
 import { registerKrillion } from "./krillion.js";
 import { registerUnkrillion } from "./unkrillion.js";
 import { onAccountRenamed, renameGate, renameInRequestLog } from "./account-rename.js";
 import { registerHappyWheelsProxy } from "./hw-proxy.js";
 import { shieldGamePage } from "./ad-shield.js";
+import { splitLargePage, type LargePage } from "./large-page.js";
 import { registerSelfplay } from "./selfplay.js";
 import { selfplayOptedOut } from "./selfplay-optout.js";
-import { registerRobloxWebPlay } from "./roblox.js";
+import { isRobloxProxyUrl, registerRobloxWebPlay } from "./roblox.js";
 import { QUASAR_TOOLBAR, registerQuasar } from "./quasar.js";
 import { registerLauncher } from "./launcher.js";
-import { registerP2P } from "./p2p.js";
+import { registerP2P, SIGNAL_PATH } from "./p2p.js";
 import { registerDebugReports } from "./debug-reports.js";
 import { gameAsset, gameFile, registerGameAssets } from "./game-assets.js";
 import { isOfflineAsset, registerOffline } from "./offline.js";
 import { generateUID, SESSION_COOKIE } from "./session-cookie.js";
 import { registerYouTube } from "./youtube.js";
 import { registerSpotify } from "./spotify.js";
-import { registerSpotifyWeb } from "./spotify-web.js";
+import { registerSpotifyWeb, WISP_PATH } from "./spotify-web.js";
 import { isBoardPage, leaderboardGameTag, publicLeaderboardPaths, registerLeaderboards } from "./leaderboards/routes.js";
 
 // Dotenv
@@ -132,7 +134,7 @@ const GOOGLE_FONTS_TAGS =
 const mediaAssetExt = /\.(?:woff2?|ttf|otf|eot|png|jpe?g|webp|gif|svg|ico|avif|mp3|ogg|wav|mp4|webm)$/i;
 const jsonAssetExt = /\.json$/i;
 const staticNoSessionExt = /\.(?:m?js|css|json|png|jpe?g|webp|gif|svg|ico|avif|woff2?|ttf|otf|eot|wasm|mp3|ogg|wav|mp4|webm|map|txt|data|unityweb|pck|bin|dat)$/i;
-const publicNoSessionPaths = new Set(["/api/version", "/api/artwork", "/api/announcements", "/api/game-report-reasons", QUASAR_TOOLBAR, ...publicLeaderboardPaths]);
+const publicNoSessionPaths = new Set(["/api/version", "/api/artwork", "/api/announcements", "/api/reload-signal", "/api/game-report-reasons", QUASAR_TOOLBAR, ...publicLeaderboardPaths]);
 
 const excludedTags = {};
 
@@ -154,6 +156,24 @@ function lookupGame(url: string) {
 /////////////////////////////////////////////////////////////
 //                  Fastify Server Setup                   //
 /////////////////////////////////////////////////////////////
+
+// Node hands an upgraded socket over with no error handler, and an unhandled reset would end the process. So this
+// listener comes before the ones that answer (p2p.ts, spotify-web.ts, webssh.ts, roblox.ts), and it refuses the
+// paths none of them takes. A new websocket route must be added here.
+const upgradedSockets = new Set<Duplex>();
+fastify.server.on("upgrade", (request, socket: Duplex) => {
+  socket.on("error", () => {});
+  upgradedSockets.add(socket);
+  socket.once("close", () => upgradedSockets.delete(socket));
+  const url = request.url ?? "";
+  const pathname = url.split("?")[0];
+  if (pathname === SIGNAL_PATH || pathname === WISP_PATH || SSH_PREFIX.test(url) || isRobloxProxyUrl(url)) return;
+  socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", () => socket.destroy());
+});
+// Closing the server waits for every socket, so drop these first or each restart would hang until it is forced.
+fastify.addHook("preClose", async () => {
+  for (const socket of upgradedSockets) socket.destroy();
+});
 
 // First, so CORS and the redirect rewrite cover every response, including the bundle mirror redirects.
 registerLauncher(fastify);
@@ -224,6 +244,22 @@ for (const [image, fallback] of run3ImageFallbacks) {
 // browsers won't start workers from another origin, and the S3 launcher's service
 // worker only proxies this site's own paths.
 const GAME_CDN = (process.env.WEBGFA_GAME_CDN || "https://cdn.ziona.dev").replace(/\/+$/, "");
+// The checks for admin pages compare the path as it was sent. The file handlers also accept encoded letters, doubled
+// slashes and dot segments, so a hidden page written that way is refused here. The site never links like that. The
+// Roblox proxy does its own check, and its paths belong to Roblox.
+fastify.addHook("onRequest", async (request, reply) => {
+  const pathname = request.url.split("?")[0];
+  let clean: string;
+  try {
+    clean = path.posix.normalize(decodeURIComponent(pathname));
+  } catch {
+    return;
+  }
+  if (clean === pathname || isRobloxProxyUrl(pathname)) return;
+  if (["/admin/", ...adminOnlyGames.values()].some(prefix => clean.startsWith(prefix))) {
+    return reply.code(404).header("Cache-Control", "no-store").sendFile("404.html");
+  }
+});
 // Game files aren't in Git (see game-assets.json). WEBGFA_LOCAL_GAMES=1 or --dev serves
 // edits in static/games before they're pushed to the CDN.
 registerGameAssets(fastify, GAME_CDN, {
@@ -766,10 +802,18 @@ async function serveHtmlFile(
 
     // Game pages come from the CDN through a local cache unless a dev copy is on disk.
     const localGames = dev || process.env.WEBGFA_LOCAL_GAMES === "1";
-    if (normalizedPath.startsWith("/games/") && gameAsset(normalizedPath) && !(localGames && fs.existsSync(fullPath))) {
+    const cdnPage = normalizedPath.startsWith("/games/") && !(localGames && fs.existsSync(fullPath)) ? gameAsset(normalizedPath) : undefined;
+    const imported = /^\/games\/(?:downloaded|bundle-files|standalone|recovered-gn|recovered-lfg|vendor-gn|vendor-weblfg|emu[^/]*)\//.test(normalizedPath);
+    let large: LargePage | null = null;
+    let html: string;
+    if (cdnPage) {
       fullPath = (await gameFile(normalizedPath))!;
+      const bytes = await fs.promises.readFile(fullPath);
+      large = splitLargePage(bytes, fullPath, !imported);
+      html = large?.html ?? bytes.toString("utf8");
+    } else {
+      html = await fs.promises.readFile(fullPath, "utf8");
     }
-    let html = await fs.promises.readFile(fullPath, "utf8");
     // Game pages: ad SDKs are stubbed and ad scripts from known ad hosts never load (src/ad-shield.ts).
     // WEBGFA_AD_SHIELD=off turns it off without a code change.
     if (normalizedPath.startsWith("/games/") && process.env.WEBGFA_AD_SHIELD !== "off") html = shieldGamePage(html);
@@ -812,7 +856,6 @@ async function serveHtmlFile(
       if (tool) headExtras.push(toolTag(request, tool[0]));
     }
 
-    const imported = /^\/games\/(?:downloaded|bundle-files|standalone|recovered-gn|recovered-lfg|vendor-gn|vendor-weblfg|emu[^/]*)\//.test(normalizedPath);
     const noSelfplay = offline || selfplayOptedOut(user);
     const isToolbar = normalizedPath === "/toolbar.html";
     if (isToolbar && (process.env.QUASAR_BRIDGE_SECRET?.length ?? 0) >= 32) {
@@ -905,15 +948,16 @@ async function serveHtmlFile(
     // someone has it running). Browsers without the API ignore the header.
     reply.header("Document-Policy", "js-profiling");
 
+    const page = large ? large.join(html) : html;
     if (offline) {
       return reply.header("Cache-Control", "no-store").header("X-WebGFA-Offline", "page")
-        .type("text/html; charset=utf-8").send(html);
+        .type("text/html; charset=utf-8").send(page);
     }
     const noStore = normalizedPath === "/index.html" || Boolean(game) || normalizedPath.startsWith("/admin/");
     if (noStore) {
       reply.header("Cache-Control", "private, no-store");
     } else {
-      const etag = `W/"html-${crypto.createHash("sha256").update(html).digest("base64url").slice(0, 16)}"`;
+      const etag = `W/"html-${crypto.createHash("sha256").update(large ? html.replace(large.placeholder, cdnPage!.sha256) : html).digest("base64url").slice(0, 16)}"`;
       reply.header("Cache-Control", "private, no-cache").header("ETag", etag);
       const inm = request.headers["if-none-match"];
       if (typeof inm === "string" && (inm === etag || inm === etag.slice(2))) {
@@ -921,7 +965,7 @@ async function serveHtmlFile(
       }
     }
 
-    reply.header("Content-Type", "text/html; charset=utf-8").send(html);
+    reply.header("Content-Type", "text/html; charset=utf-8").send(page);
   } catch (error) {
     const err = error as NodeJS.ErrnoException;
 
@@ -934,7 +978,8 @@ async function serveHtmlFile(
     if (err.code === "ENOENT") {
       // File not found - serve 404
       if (fs.existsSync(path.join(staticDir, "404.html"))) {
-        return reply.code(404).sendFile(path.join(staticDir, "404.html"));
+        // Not stored, or a page added a minute from now would still look missing.
+        return reply.code(404).header("Cache-Control", "no-store").sendFile("404.html");
       } else {
         return reply
           .code(404)
@@ -1003,6 +1048,8 @@ async function shutdown() {
     process.exit(1);
   }, 5000);
 
+  // Requests that never end on their own (a chat stream, a big download) would hold the close up.
+  setTimeout(() => fastify.server.closeAllConnections(), 2000).unref();
   try {
     await fastify.close();
     await csvWriteLock;

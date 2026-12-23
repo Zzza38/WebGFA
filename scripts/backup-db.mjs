@@ -23,6 +23,10 @@ const temporary = join(stage, filename);
 try {
   const live = new Database(source, { readonly: true, fileMustExist: true });
   try {
+    // Hold one snapshot for the whole copy. Without it SQLite starts over whenever the running server commits.
+    // BEGIN alone takes no snapshot; the first read does.
+    live.exec('BEGIN');
+    live.prepare('SELECT 1 FROM users LIMIT 1').get();
     await live.backup(temporary);
   } finally {
     live.close();

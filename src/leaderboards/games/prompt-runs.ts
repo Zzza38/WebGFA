@@ -98,7 +98,8 @@ export function promptRunBoard(config: PromptBoardConfig) {
     setPrompts: db.prepare(`UPDATE ${table} SET prompts = ?, updated_at = ? WHERE player = ? AND run_id = ?`),
     complete: db.prepare(`UPDATE ${table} SET completed_at = ?, better_than = coalesce(?, better_than) WHERE player = ? AND run_id = ? AND completed_at IS NULL`),
     finished: db.prepare(`SELECT * FROM ${table} WHERE player = ? AND completed_at IS NOT NULL ORDER BY completed_at, run_id`),
-    stale: db.prepare(`SELECT player, run_id, prompts, updated_at FROM ${table} WHERE completed_at IS NULL AND updated_at < ? LIMIT 500`),
+    stale: db.prepare(`SELECT player, run_id, prompts, updated_at FROM ${table} WHERE completed_at IS NULL AND updated_at < ?
+      AND CASE WHEN json_valid(prompts) THEN (SELECT count(*) FROM json_each(prompts)) END >= ${PROMPTS} LIMIT 500`),
   };
 
   function scoreRun(run: RunRow): Game {

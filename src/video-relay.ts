@@ -20,6 +20,7 @@ const MBPS_PER_USER = Number(process.env.WEBGFA_VIDEO_MBPS_PER_USER) || 0;
 const MAX_USERS = Math.floor(Number(process.env.WEBGFA_VIDEO_MAX_USERS)) || 0;
 const ACTIVE_MS = 60_000;
 const REPORT_MS = 60_000;
+const CLOSE_MS = 10_000;
 
 // Whole domains, or patterns for exact host shapes.
 let videoDomains: (string | RegExp)[] = [];
@@ -64,6 +65,7 @@ function delayFor(entry: UserVideo, bytes: number): number {
 type SocketClass = new (hostname: string, port: number) => {
   hostname: string; socket: net.Socket | null; paused: boolean;
   connect(ip?: string | null): Promise<void>; recv(): Promise<Buffer | null | undefined>;
+  pause(): void; close(): Promise<void>;
 };
 let NodeTCPSocket: SocketClass | null = null;
 try {
@@ -108,6 +110,21 @@ function socketClassFor(user: string): SocketClass | null {
         if (!this.paused) this.socket?.resume();
       }
       return data;
+    }
+    // The browser can close a stream while the relay is still passing on what the site sent. wisp-js's close() lets
+    // go of the socket, its pause() then fails on null, and a socket that was already paused stayed open for good.
+    pause() {
+      if (this.socket) super.pause();
+    }
+    async close() {
+      const socket = this.socket;
+      await super.close();
+      if (!socket) return;
+      // Whatever the browser already sent still goes out first, unless the site stops taking it.
+      if (socket.writableFinished) return void socket.destroy();
+      const timer = setTimeout(() => socket.destroy(), CLOSE_MS).unref();
+      socket.once("finish", () => socket.destroy());
+      socket.once("close", () => clearTimeout(timer));
     }
   };
   socketClasses.set(user, cls);
