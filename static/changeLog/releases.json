@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.177",
+    "date": "2026-12-22",
+    "note": "Fixed a bug that could close the admin menu as soon as you opened it and run actions twice."
+  },
+  {
     "version": "2.0.176",
     "date": "2026-12-22",
     "note": "On phones, admins can switch sections from a menu, manage accounts without scrolling sideways and tap charts for exact numbers."

@@ -108,7 +108,7 @@ function setupModals() {
 
 let modalOpener = null;
 
-export function openModal(modalId) {
+function openModal(modalId) {
     const modal = document.getElementById(modalId);
     modalOpener = document.activeElement;
     modal.classList.add('active');
@@ -149,6 +149,8 @@ function adminDialog({ title, message = '', confirmLabel = 'OK', danger = false,
         ok.focus();
     });
 }
+// Importing this entry point by its unversioned URL would initialize the panel twice.
+window.openModal = openModal;
 window.adminDialog = adminDialog;
 
 // ===== USER MANAGEMENT =====
