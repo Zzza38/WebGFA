@@ -1,3 +1,5 @@
+import { labelRows, mobileSort } from './tables.js';
+
 // Global variables
 let currentUser = null;
 let allUsers = [];
@@ -10,17 +12,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 async function init() {
-    // Fetch current user for display
-    currentUser = await fetchCurrentUser();
-
-    // Show username
-    document.getElementById('admin-username').textContent = `Logged in as: ${currentUser || 'Unknown'}`;
-
-    // Setup event listeners
     setupTabs();
     setupModals();
     setupUserManagement();
     setupSystem();
+
+    // Fetch current user for display
+    currentUser = await fetchCurrentUser();
+
+    // Show username
+    document.getElementById('admin-name').textContent = currentUser || 'Unknown';
 
     // Load initial data
     await loadUsers();
@@ -42,31 +43,39 @@ async function fetchCurrentUser() {
 
 // Tab switching
 function setupTabs() {
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const tab = btn.dataset.tab;
-            switchTab(tab);
-        });
+    const toggle = document.getElementById('sections-toggle');
+    const nav = document.getElementById('admin-sections');
+    const close = () => toggle.setAttribute('aria-expanded', 'false');
+    toggle.addEventListener('click', () => {
+        toggle.setAttribute('aria-expanded', toggle.getAttribute('aria-expanded') !== 'true');
     });
-}
-
-function switchTab(tabName) {
-    // Hide all panels
-    document.querySelectorAll('.tab-panel').forEach(panel => {
-        panel.classList.remove('active');
+    const dismiss = event => {
+        if (!toggle.contains(event.target) && !nav.contains(event.target)) close();
+    };
+    document.addEventListener('click', dismiss);
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+            close();
+            toggle.focus();
+        }
     });
-
-    // Remove active class from all buttons
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.classList.remove('active');
+    nav.addEventListener('click', event => {
+        const button = event.target.closest('.tab-btn');
+        if (!button) return;
+        const previous = nav.querySelector('.active');
+        previous.classList.remove('active');
+        previous.removeAttribute('aria-current');
+        button.classList.add('active');
+        button.setAttribute('aria-current', 'page');
+        document.querySelector('.tab-panel.active').classList.remove('active');
+        document.getElementById(`${button.dataset.tab}-tab`).classList.add('active');
+        close();
+        if (toggle.offsetWidth) {
+            toggle.focus({ preventScroll: true });
+            window.scrollTo(0, 0);
+        }
     });
-
-    // Show selected panel
-    document.getElementById(`${tabName}-tab`).classList.add('active');
-
-    // Activate selected button
-    document.querySelector(`[data-tab="${tabName}"]`).classList.add('active');
-    // Dashboard and Game Stats load themselves from insights.js.
 }
 
 // Modal management
@@ -99,7 +108,7 @@ function setupModals() {
 
 let modalOpener = null;
 
-function openModal(modalId) {
+export function openModal(modalId) {
     const modal = document.getElementById(modalId);
     modalOpener = document.activeElement;
     modal.classList.add('active');
@@ -145,16 +154,8 @@ window.adminDialog = adminDialog;
 // ===== USER MANAGEMENT =====
 
 function setupUserManagement() {
-    // Search functionality
-    document.getElementById('user-search').addEventListener('input', (e) => {
-        const query = e.target.value.toLowerCase();
-        filteredUsers = allUsers.filter(u =>
-            u.username.toLowerCase().includes(query) ||
-            (u.email || '').toLowerCase().includes(query) ||
-            u.permissions.toLowerCase().includes(query)
-        );
-        renderUsersTable(filteredUsers);
-    });
+    document.getElementById('user-search').addEventListener('input', filterUsers);
+    attachUserTableListeners();
 
     // Sortable columns
     document.querySelectorAll('#users-table th[data-sort] button').forEach(button => {
@@ -220,12 +221,21 @@ async function loadUsers() {
                 user.selfplayCores = cores.get(user.username) ?? null;
             }
         }
-        filteredUsers = allUsers;
-        renderUsersTable(filteredUsers);
+        filterUsers();
     } catch (error) {
         console.error('Error loading users:', error);
         document.getElementById('users-tbody').innerHTML = '<tr><td colspan="10" class="in-empty">Users couldn\'t load. Reload the page to try again.</td></tr>';
     }
+}
+
+function filterUsers() {
+    const query = document.getElementById('user-search').value.toLowerCase();
+    filteredUsers = allUsers.filter(user =>
+        user.username.toLowerCase().includes(query) ||
+        (user.email || '').toLowerCase().includes(query) ||
+        user.permissions.toLowerCase().includes(query)
+    );
+    renderUsersTable(filteredUsers);
 }
 
 function sortUsers(users) {
@@ -238,11 +248,16 @@ function sortUsers(users) {
     });
 }
 
+const expandedUsers = new Set();
+const syncUserSort = mobileSort(document.getElementById('users-table'));
+
 function renderUsersTable(users) {
     const tbody = document.getElementById('users-tbody');
     document.querySelectorAll('#users-table th[data-sort]').forEach(th => {
         th.setAttribute('aria-sort', th.dataset.sort === userSort.key ? (userSort.dir === 'asc' ? 'ascending' : 'descending') : 'none');
     });
+
+    syncUserSort();
 
     if (users.length === 0) {
         tbody.innerHTML = '<tr><td colspan="10" class="in-empty">No users match that search.</td></tr>';
@@ -253,7 +268,8 @@ function renderUsersTable(users) {
         <tr>
             <td>
                 <button type="button" class="in-link in-user" data-player="account:${escapeHtml(user.username)}" title="Open player analytics"><strong title="${escapeHtml(user.username)}">${escapeHtml(user.username)}</strong></button>
-                <div class="password-container">
+                <button type="button" class="small-btn user-details" aria-label="Details for ${escapeHtml(user.username)}" data-username="${escapeHtml(user.username)}" aria-expanded="${expandedUsers.has(user.username)}">Details</button>
+                <div class="password-container user-extra">
                     <span class="password-text" data-password="${escapeHtml(user.password)}">••••••••</span>
                     <button type="button" class="password-toggle" title="Show or hide password" aria-label="Show or hide ${escapeHtml(user.username)}'s password">
                         <svg class="eye-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -263,8 +279,8 @@ function renderUsersTable(users) {
                     </button>
                 </div>
             </td>
-            <td>${renderPermissionBadge(user.permissions)}${user.renameRequired ? '<span class="badge badge-test" title="Has to choose a new username before using the site">New name required</span>' : ''}</td>
-            <td>${user.selfplay === undefined ? '<span class="cell-empty">Unavailable</span>' : `
+            <td class="user-roles">${renderPermissionBadge(user.permissions)}${user.renameRequired ? '<span class="badge badge-test" title="Has to choose a new username before using the site">New name required</span>' : ''}</td>
+            <td class="user-extra user-selfplay">${user.selfplay === undefined ? '<span class="cell-empty">Unavailable</span>' : `
                 <label class="in-check">
                     <input type="checkbox" class="selfplay-toggle" data-username="${escapeHtml(user.username)}"
                         aria-label="Allow self-play for ${escapeHtml(user.username)}" ${user.selfplay ? 'checked' : ''}
@@ -274,10 +290,10 @@ function renderUsersTable(users) {
                 ${renderCoresPicker(user)}`}</td>
             <td class="num">${Number(user.plays || 0).toLocaleString()}</td>
             <td class="num">${user.playtimeMs ? window.WebGFA.formatPlaytime(user.playtimeMs) : '—'}</td>
-            <td class="num">${user.lastPlayed ? formatDate(user.lastPlayed) : '—'}</td>
+            <td class="num user-extra">${user.lastPlayed ? formatDate(user.lastPlayed) : '—'}</td>
             <td class="num">${user.coins}</td>
-            <td>${user.email ? `<span class="cell-truncate" title="${escapeHtml(user.email)}">${escapeHtml(user.email)}</span>` : '<span class="cell-empty">—</span>'}</td>
-            <td>${user.creationDate ? formatDate(user.creationDate) : '<span class="cell-empty">—</span>'}</td>
+            <td class="user-extra user-email">${user.email ? `<span class="cell-truncate" title="${escapeHtml(user.email)}">${escapeHtml(user.email)}</span>` : '<span class="cell-empty">—</span>'}</td>
+            <td class="user-extra">${user.creationDate ? formatDate(user.creationDate) : '<span class="cell-empty">—</span>'}</td>
             <td>
                 <div class="row-actions">
                     <button type="button" class="small-btn edit-user-btn" data-username="${escapeHtml(user.username)}">Edit</button>
@@ -288,8 +304,7 @@ function renderUsersTable(users) {
         </tr>
     `).join('');
 
-    // Event delegation - attach listeners after rendering
-    attachUserTableListeners();
+    labelRows(tbody);
 }
 
 const savingSelfplay = new Set();
@@ -353,16 +368,11 @@ async function saveSelfplay(toggle) {
 function attachUserTableListeners() {
     const tbody = document.getElementById('users-tbody');
 
-    // Remove old listeners by cloning and replacing (simple approach)
-    const newTbody = tbody.cloneNode(true);
-    tbody.parentNode.replaceChild(newTbody, tbody);
-
-    // Attach new listeners with event delegation
-    newTbody.addEventListener('change', event => {
+    tbody.addEventListener('change', event => {
         if (event.target.matches('.selfplay-toggle')) saveSelfplay(event.target);
         if (event.target.matches('.selfplay-cores')) saveCores(event.target);
     });
-    newTbody.addEventListener('click', (e) => {
+    tbody.addEventListener('click', (e) => {
         const target = e.target;
         const username = target.dataset.username;
 
@@ -383,7 +393,13 @@ function attachUserTableListeners() {
 
         if (!username) return;
 
-        if (target.classList.contains('edit-user-btn')) {
+        if (target.classList.contains('user-details')) {
+            if (expandedUsers.has(username)) {
+                expandedUsers.delete(username);
+                target.closest('td').querySelector('.password-text').textContent = '••••••••';
+            } else expandedUsers.add(username);
+            target.setAttribute('aria-expanded', expandedUsers.has(username));
+        } else if (target.classList.contains('edit-user-btn')) {
             openEditUserModal(username);
         } else if (target.classList.contains('coins-btn')) {
             openCoinsModal(username);

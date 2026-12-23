@@ -1,7 +1,8 @@
 // Admin analytics: dashboard, game stats, and player/game detail panels.
 // All numbers come from /api/admin-insights-*; charts are plain SVG so they work offline and in the cloak.
 
-import { showTip, hideTip } from "./chart-tip.js";
+import { bindPoint, showTip, hideTip } from "./chart-tip.js";
+import { labelRows, mobileSort } from "./tables.js";
 
 // Every boundary and label uses the viewer's zone; the server cuts days at local midnight in it.
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -25,6 +26,7 @@ function h(tag, props = {}, ...kids) {
         else el.setAttribute(key, value === true ? "" : value);
     }
     for (const kid of kids.flat(Infinity)) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+    if (tag === "table" && el.tBodies[0]?.rows.length) labelRows(el.tBodies[0]);
     return el;
 }
 
@@ -234,7 +236,7 @@ function timeChart(el, { slots, series, kind = "bar", duration = false, height =
                 svg.append(text);
             }
             const hit = s("rect", { x: pad.l + i * bw, y: pad.t, width: bw, height: plotH, fill: "transparent", class: "in-hit" });
-            hit.addEventListener("pointermove", event => {
+            bindPoint(hit, event => {
                 const cx = pad.l + i * bw + bw / 2;
                 marker.setAttribute("x1", cx);
                 marker.setAttribute("x2", cx);
@@ -249,8 +251,10 @@ function timeChart(el, { slots, series, kind = "bar", duration = false, height =
                     : [{ label: "Daily history wasn't recorded yet", value: "—" }];
                 if (slot.available && series.length > 1) rows.push({ label: "total", value: valueOf(total(slot)) });
                 showTip(event, fmt.fullDay(slot.start), rows, slot.available ? change(i) : null);
+            }, () => {
+                marker.setAttribute("visibility", "hidden");
+                dot.setAttribute("visibility", "hidden");
             });
-            hit.addEventListener("pointerleave", () => { marker.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); hideTip(); });
             svg.append(hit);
         });
         el.replaceChildren(svg);
@@ -288,9 +292,8 @@ function heatmap(cells, label) {
         for (let hr = 0; hr < 24; hr++) {
             const v = cells[d][hr];
             const cell = h("span", { class: "in-heat-cell", style: v ? `--v:${(0.15 + 0.85 * v / max).toFixed(3)}` : "" });
-            cell.addEventListener("pointermove", event => showTip(event, names[d] + " " + new Date(2023, 0, 1, hr).toLocaleTimeString(undefined, { hour: "numeric" }),
+            bindPoint(cell, event => showTip(event, names[d] + " " + new Date(2023, 0, 1, hr).toLocaleTimeString(undefined, { hour: "numeric" }),
                 [{ label: "played", value: fmt.dur(v) }]));
-            cell.addEventListener("pointerleave", hideTip);
             grid.append(cell);
         }
     }
@@ -310,13 +313,12 @@ function sparkline(values, slots) {
         if (!slots?.[i]) return;
         // Full-height strip so thin days are still easy to hover.
         const hit = s("rect", { x: i * bw, y: 0, width: bw, height: H, fill: "transparent", class: "in-spark-hit" });
-        hit.addEventListener("pointermove", event => {
+        bindPoint(hit, event => {
             bar.classList.add("in-spark-hover");
             showTip(event, fmt.fullDay(slots[i].start), off
                 ? [{ label: "Daily history wasn't recorded yet", value: "—" }]
                 : [{ label: "played", value: fmt.dur(v) }]);
-        });
-        hit.addEventListener("pointerleave", () => { bar.classList.remove("in-spark-hover"); hideTip(); });
+        }, () => bar.classList.remove("in-spark-hover"));
         svg.append(hit);
     });
     return svg;
@@ -370,6 +372,7 @@ function dataTable({ columns, source, pageSize = 25, sort, dir = "desc", searchT
         h("div", { class: "in-table-tools" }, search, toolbar ?? null),
         h("div", { class: "stats-table-container in-table-scroll" }, table),
         h("div", { class: "in-pager" }, info, h("div", {}, prev, next)));
+    const syncSort = mobileSort(table);
     let timer;
     search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { st.q = search.value.trim().toLowerCase(); st.page = 0; refresh(); }, 160); });
     prev.onclick = () => { st.page--; refresh(); };
@@ -406,6 +409,8 @@ function dataTable({ columns, source, pageSize = 25, sort, dir = "desc", searchT
             const content = col.render ? col.render(row) : row[col.key];
             return h("td", { class: (col.align === "right" ? "num " : "") + (col.className ?? "") }, content ?? "—");
         }))) : [h("tr", {}, h("td", { colSpan: columns.length, class: "in-empty" }, empty))]));
+        labelRows(body);
+        syncSort();
         const pages = Math.max(1, Math.ceil(total / pageSize));
         info.textContent = total ? `${(st.page * pageSize + 1).toLocaleString()}–${Math.min(total, (st.page + 1) * pageSize).toLocaleString()} of ${total.toLocaleString()}` : "";
         prev.disabled = st.page <= 0;
@@ -879,6 +884,7 @@ function renderGame(d, map) {
 // ---------- wiring ----------
 
 document.addEventListener("click", event => {
+    if (event.pointerType === "touch" && event.target.closest(".in-spark")) return;
     const target = event.target.closest("[data-player],[data-game]");
     if (!target || event.target.closest("a[href]") || event.defaultPrevented) return;
     if (target.tagName === "TR" && event.target.closest("button:not([data-player]):not([data-game]),input,select,a")) return;

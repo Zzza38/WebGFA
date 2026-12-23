@@ -1,4 +1,4 @@
-// Shared hover tooltip for the admin charts (styles: insights.css .in-tip).
+// Shared chart tooltip for the admin charts (styles: insights.css .in-tip).
 // rows: [{ value, label, color? }]. Pointer events place it at the cursor; focus events place it above the element.
 
 const tip = document.createElement("div");
@@ -40,8 +40,32 @@ export function showTip(event, title, rows, note) {
     tip.style.top = (y - height - 14 < 8 ? y + 18 : y - height - 14) + "px";
 }
 
+// Touch pointers leave the target as soon as the finger lifts. Keep that
+// reading visible until the next tap or scroll, without blocking a swipe.
+let clearTouchPoint;
+export function bindPoint(target, show, clear) {
+    target.addEventListener("pointermove", event => {
+        if (event.pointerType !== "touch") show(event);
+    });
+    target.addEventListener("pointerup", event => {
+        if (event.pointerType === "touch") {
+            clearTouchPoint = clear;
+            show(event);
+        }
+    });
+    target.addEventListener("pointerleave", event => {
+        if (event.pointerType !== "touch") {
+            clear?.();
+            hideTip();
+        }
+    });
+}
+
 export function hideTip() {
+    clearTouchPoint?.();
+    clearTouchPoint = null;
     tip.hidden = true;
 }
 
+addEventListener("pointerdown", hideTip, { passive: true, capture: true });
 addEventListener("scroll", hideTip, { passive: true, capture: true });

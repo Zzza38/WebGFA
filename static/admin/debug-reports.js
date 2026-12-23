@@ -1,3 +1,6 @@
+import { openModal } from './main.js';
+import { labelRows } from './tables.js';
+
 const api = "/api/admin/debug-reports";
 const body = document.getElementById("debug-reports-body");
 const modal = document.getElementById("debug-report-modal");
@@ -25,7 +28,7 @@ async function view(id) {
     title.textContent = "Debug report " + id;
     status.hidden = false;
     status.textContent = "Loading…";
-    window.openModal(modal.id);
+    openModal(modal.id);
     try {
         const response = await fetch(`${api}/${id}`, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error();
@@ -86,6 +89,7 @@ async function load() {
                 el("td", {}, el("div", { className: "row-actions" }, viewButton, download, remove)),
             );
         }));
+        labelRows(body);
     } catch {
         if (!controller.signal.aborted) showStatus("Couldn't load reports. Use Refresh to try again.");
     }

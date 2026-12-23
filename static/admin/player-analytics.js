@@ -1,4 +1,5 @@
-import { showTip, hideTip } from "./chart-tip.js";
+import { bindPoint, showTip, hideTip } from "./chart-tip.js";
+import { labelRows } from "./tables.js";
 
 const el = id => document.getElementById("analytics-" + id);
 const unit = el("unit");
@@ -90,6 +91,8 @@ function select(bucket) {
         cell.append(name);
         for (const value of [game.players, game.plays, duration(game.playtimeMs)]) row.insertCell().textContent = value;
     }
+    labelRows(rows);
+    labelRows(toolRows);
 }
 
 async function load() {
@@ -122,9 +125,8 @@ async function load() {
             b.type = "button";
             b.dataset.time = bucket.start;
             b.setAttribute("aria-label", title(bucket.start) + " " + zoneLabel + " · " + bucket.players + " unique players");
-            b.addEventListener("pointermove", event => bucketTip(event, bucket));
+            bindPoint(b, event => bucketTip(event, bucket));
             b.addEventListener("focus", event => bucketTip(event, bucket));
-            b.addEventListener("pointerleave", hideTip);
             b.addEventListener("blur", hideTip);
             const bar = document.createElement("i");
             bar.style.setProperty("--height", Math.max(2, 100 * bucket.players / peak) + "%");
@@ -145,7 +147,12 @@ async function load() {
         el("period").textContent = latest ? (data.buckets.length === 1 ? title(latest.start) : title(data.buckets[0].start) + " – " + title(latest.start)) + " " + zoneLabel : "No intervals recorded.";
         el("since").textContent = "Interval tracking began " + new Date(data.since).toLocaleString() + " " + zoneLabel + ". Plays count once per player and game per hour. Tool opens count once per user and tool per minute.";
         el("prev").disabled = !data.hasEarlier;
-        if (latest) select(data.buckets.find(b => b.start === previous) ?? latest);
+        if (latest) {
+            select(data.buckets.find(b => b.start === previous) ?? latest);
+            const active = bars.querySelector('[aria-pressed="true"]');
+            bars.scrollLeft = active.getBoundingClientRect().left - bars.getBoundingClientRect().left
+                + bars.scrollLeft - (bars.clientWidth - active.offsetWidth) / 2;
+        }
     } catch {
         if (request === batch) el("period").textContent = "Couldn't load player counts. Use Refresh to try again.";
     } finally {

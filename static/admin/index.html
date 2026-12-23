@@ -8,35 +8,39 @@
     <link rel="stylesheet" href="/assets/css/webgfa.css">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="insights.css">
+    <link rel="stylesheet" href="mobile.css">
 </head>
 <body>
     <script src="/assets/js/site.js"></script>
     <div class="admin-container">
-        <!-- Header -->
-        <header class="admin-header">
-            <div class="admin-title">
-                <h1>Admin Panel</h1>
-            </div>
-            <div class="admin-info">
-                <span id="admin-username">Loading…</span>
-                <a href="/" class="back-link">← Back to Site</a>
-            </div>
-        </header>
+        <div class="admin-toolbar">
+            <!-- Header -->
+            <header class="admin-header">
+                <div class="admin-title">
+                    <h1>Admin Panel</h1>
+                </div>
+                <div class="admin-info">
+                    <span id="admin-username"><span>Logged in as: </span><span id="admin-name">Loading…</span></span>
+                    <a href="/" class="back-link">← <span>Back to </span>Site</a>
+                </div>
+                <button type="button" class="small-btn" id="sections-toggle" aria-expanded="false" aria-controls="admin-sections">Sections</button>
+            </header>
 
-        <!-- Tab Navigation -->
-        <nav class="tab-nav">
-            <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
-            <button class="tab-btn" data-tab="users">Users</button>
-            <button class="tab-btn" data-tab="stats">Game &amp; Tool Stats</button>
-            <button class="tab-btn" data-tab="analytics">Player counts</button>
-            <button class="tab-btn" data-tab="selfplay">Self-play</button>
-            <button class="tab-btn" data-tab="reports">Reports <span id="reports-count" class="tab-count" hidden></span></button>
-            <button class="tab-btn" data-tab="debug-reports">Debug reports</button>
-            <button class="tab-btn" data-tab="leaderboards">Leaderboards <span id="leaderboards-count" class="tab-count" hidden></span></button>
-            <button class="tab-btn" data-tab="announcements">Announcements <span id="announcements-count" class="tab-count" hidden></span></button>
-            <button class="tab-btn" data-tab="messages">Messages</button>
-            <button class="tab-btn" data-tab="system">System</button>
-        </nav>
+            <!-- Tab Navigation -->
+            <nav class="tab-nav" id="admin-sections" aria-label="Admin sections">
+                <button class="tab-btn active" aria-current="page" data-tab="dashboard">Dashboard</button>
+                <button class="tab-btn" data-tab="users">Users</button>
+                <button class="tab-btn" data-tab="stats">Game &amp; Tool Stats</button>
+                <button class="tab-btn" data-tab="analytics">Player counts</button>
+                <button class="tab-btn" data-tab="selfplay">Self-play</button>
+                <button class="tab-btn" data-tab="reports">Reports <span id="reports-count" class="tab-count" hidden></span></button>
+                <button class="tab-btn" data-tab="debug-reports">Debug reports</button>
+                <button class="tab-btn" data-tab="leaderboards">Leaderboards <span id="leaderboards-count" class="tab-count" hidden></span></button>
+                <button class="tab-btn" data-tab="announcements">Announcements <span id="announcements-count" class="tab-count" hidden></span></button>
+                <button class="tab-btn" data-tab="messages">Messages</button>
+                <button class="tab-btn" data-tab="system">System</button>
+            </nav>
+        </div>
 
         <!-- Tab Content Areas -->
         <div class="tab-content">
@@ -64,7 +68,7 @@
                     <table id="users-table">
                         <thead>
                             <tr>
-                                <th data-sort="username" aria-sort="none"><button type="button" class="in-sort">Username &amp; password<span class="in-sort-mark" aria-hidden="true"></span></button></th>
+                                <th data-sort="username" data-sort-label="Username" aria-sort="none"><button type="button" class="in-sort">Username &amp; password<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th data-sort="permissions" aria-sort="none"><button type="button" class="in-sort">Permissions<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th data-sort="selfplay" aria-sort="none"><button type="button" class="in-sort">Self-play<span class="in-sort-mark" aria-hidden="true"></span></button></th>
                                 <th class="num" data-sort="plays" aria-sort="none"><button type="button" class="in-sort">Plays<span class="in-sort-mark" aria-hidden="true"></span></button></th>
@@ -387,7 +391,7 @@
         </div>
     </div>
 
-    <script src="main.js"></script>
+    <script type="module" src="./main.js"></script>
     <script type="module" src="./player-analytics.js"></script>
     <script type="module" src="./selfplay.js"></script>
     <script type="module" src="./insights.js"></script>
