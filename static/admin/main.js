@@ -99,22 +99,26 @@ function setupModals() {
     // ESC key to close modals
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-            document.querySelectorAll('.modal.active').forEach(modal => {
-                closeModal(modal.id);
-            });
+            // Only the one on top (the last in the page): a message can cover a form that's still being filled in.
+            const top = [...document.querySelectorAll('.modal.active')].at(-1);
+            if (top) closeModal(top.id);
         }
     });
 }
 
-let modalOpener = null;
+// What had focus before each open modal.
+const modalOpeners = new Map();
+
+function focusFirst(modal) {
+    modal.querySelector('input:not([type="hidden"]), select, textarea, .primary-btn')?.focus();
+}
 
 function openModal(modalId) {
     const modal = document.getElementById(modalId);
-    modalOpener = document.activeElement;
+    modalOpeners.set(modalId, document.activeElement);
     modal.classList.add('active');
     // Keyboard users land in the dialog: its first field, or its main button.
-    const first = modal.querySelector('input:not([type="hidden"]), select, textarea, .primary-btn');
-    first?.focus();
+    focusFirst(modal);
 }
 
 function closeModal(modalId) {
@@ -122,7 +126,11 @@ function closeModal(modalId) {
     if (!modal.classList.contains('active')) return;
     modal.classList.remove('active');
     modal.dispatchEvent(new Event('modal-close'));
-    if (!document.querySelector('.modal.active') && modalOpener?.isConnected) modalOpener.focus();
+    const opener = modalOpeners.get(modalId);
+    modalOpeners.delete(modalId);
+    const below = [...document.querySelectorAll('.modal.active')].at(-1);
+    if (opener?.isConnected && (!below || below.contains(opener))) opener.focus();
+    else if (below) focusFirst(below);
 }
 
 // The admin page's own confirm and notice dialog, so nothing falls back to the browser's alert() or confirm().
@@ -155,6 +163,18 @@ window.adminDialog = adminDialog;
 
 // ===== USER MANAGEMENT =====
 
+// One request at a time per form, so a double click can't add coins twice.
+async function submitOnce(form, send) {
+    const button = form.querySelector('[type="submit"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+        await send();
+    } finally {
+        button.disabled = false;
+    }
+}
+
 function setupUserManagement() {
     document.getElementById('user-search').addEventListener('input', filterUsers);
     attachUserTableListeners();
@@ -180,19 +200,19 @@ function setupUserManagement() {
     // Create user form submit
     document.getElementById('create-user-form').addEventListener('submit', async (e) => {
         e.preventDefault();
-        await createUser();
+        await submitOnce(e.target, createUser);
     });
 
     // Edit user form submit
     document.getElementById('edit-user-form').addEventListener('submit', async (e) => {
         e.preventDefault();
-        await updateUser();
+        await submitOnce(e.target, updateUser);
     });
 
     // Manage coins form submit
     document.getElementById('manage-coins-form').addEventListener('submit', async (e) => {
         e.preventDefault();
-        await updateCoins();
+        await submitOnce(e.target, updateCoins);
     });
 }
 
@@ -444,7 +464,8 @@ async function createUser() {
         admin: document.getElementById('new-permissions').value === 'admin',
         test: document.getElementById('new-test').checked,
     });
-    const coins = parseInt(document.getElementById('new-coins').value) || 100;
+    const typedCoins = parseInt(document.getElementById('new-coins').value, 10);
+    const coins = Number.isNaN(typedCoins) ? 100 : typedCoins;
 
     try {
         const response = await fetch('/api/admin-create-user', {
@@ -497,6 +518,13 @@ async function updateUser() {
     const newPassword = document.getElementById('edit-password').value;
     const email = document.getElementById('edit-email').value.trim();
     const oldEmail = allUsers.find(u => u.username === username)?.email || '';
+    // Earlier steps may already be saved, a rename included. Show where the account stands, so saving again works.
+    const fail = async message => {
+        document.getElementById('edit-username').value = username;
+        document.getElementById('edit-username-display').textContent = username;
+        await loadUsers();
+        showError(message);
+    };
 
     try {
         // Save the email first so a taken or malformed address stops the save with a clear reason.
@@ -523,7 +551,7 @@ async function updateUser() {
             });
             const data = await response.json().catch(() => ({}));
             if (!response.ok) {
-                showError(data.error || 'Failed to rename the account');
+                await fail(data.error || 'Failed to rename the account');
                 return;
             }
             username = data.username;
@@ -536,25 +564,35 @@ async function updateUser() {
             });
             if (!response.ok) {
                 const { error } = await response.json().catch(() => ({}));
-                showError(error || 'Failed to change the rename requirement');
+                await fail(error || 'Failed to change the rename requirement');
                 return;
             }
         }
 
         // Update permissions
-        await fetch('/api/admin-update-permissions', {
+        const permissionsResponse = await fetch('/api/admin-update-permissions', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username, permissions })
         });
+        if (!permissionsResponse.ok) {
+            const { error } = await permissionsResponse.json().catch(() => ({}));
+            await fail(error || 'Failed to update permissions');
+            return;
+        }
 
         // Update password if provided
         if (newPassword) {
-            await fetch('/api/admin-reset-password', {
+            const response = await fetch('/api/admin-reset-password', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ username, newPassword })
             });
+            if (!response.ok) {
+                const { error } = await response.json().catch(() => ({}));
+                await fail(error || 'Failed to change the password');
+                return;
+            }
         }
 
         closeModal('edit-user-modal');
@@ -562,7 +600,7 @@ async function updateUser() {
         showSuccess(`User "${username}" updated successfully!`);
     } catch (error) {
         console.error('Error updating user:', error);
-        showError('Failed to update user');
+        await fail('Failed to update user');
     }
 }
 

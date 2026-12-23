@@ -20,6 +20,7 @@ fetch("sounds.json?t=" + time)
       // Create the button element
       const buttonElement = document.createElement("button");
       buttonElement.classList.add("small-button");
+      buttonElement.setAttribute("aria-label", "Play " + sound.name);
       buttonElement.style.backgroundColor = sound.color;
       buttonElement.addEventListener("click", () => {
         if (audioElements[sound.name]) {
@@ -38,7 +39,7 @@ fetch("sounds.json?t=" + time)
       // Create the audio element and add it to the document
       const audioElement = document.createElement("audio");
       audioElement.src = sound.mp3;
-      audioElement.preload = "auto";
+      audioElement.preload = "none";
       audioElements[sound.name] = audioElement;
       document.body.appendChild(audioElement);
 

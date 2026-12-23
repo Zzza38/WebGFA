@@ -21,13 +21,19 @@ document.getElementById('createAccount').addEventListener('click', async (event)
     requestJSON.password = password;
     requestJSON.creationID = creationID;
 
-    const resultFetch = await fetch('/api/create-account', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(requestJSON)
-    });
+    let resultFetch;
+    try {
+        resultFetch = await fetch('/api/create-account', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(requestJSON)
+        });
+    } catch {
+        alertText.textContent = "Couldn't reach the server. Try again.";
+        return;
+    }
 
     if (resultFetch.ok) {
         alertText.classList.add('is-ok');
@@ -36,9 +42,10 @@ document.getElementById('createAccount').addEventListener('click', async (event)
         import('/assets/js/app-logins.js')
             .then(() => self.WebGFAAppLogins.remember(newUsername, password))
             .catch(() => {});
-    } else if (resultFetch.status === 409) {
-        alertText.textContent = 'The specified username exists. Please choose another one.';
     } else {
-        alertText.textContent = 'Unhandled error: ' + resultFetch.statusText;
+        // The server says what's wrong in plain text. A gateway's error page is HTML, so leave that out.
+        const plain = /^text\/plain/i.test(resultFetch.headers.get('content-type') ?? '');
+        const reason = plain ? await resultFetch.text().catch(() => '') : '';
+        alertText.textContent = reason || `Something went wrong (code ${resultFetch.status}). Try again.`;
     }
 });

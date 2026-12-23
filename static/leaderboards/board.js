@@ -45,6 +45,10 @@
                 $("lb-title").textContent = "No leaderboard";
                 $("lb-missing").hidden = false;
                 $("lb-content").hidden = true;
+            } else if (!board) {
+                // The rest of the page stays hidden until a board has loaded once.
+                $("lb-title").textContent = "Leaderboard unavailable";
+                $("lb-summary").textContent = "The board couldn't load. Try again in a bit.";
             } else {
                 $("lb-rows-empty").hidden = false;
                 $("lb-rows-empty").textContent = "The board couldn't load. Try again in a bit.";
@@ -135,7 +139,7 @@
             const tr = document.createElement("tr");
             if (me?.name === row.name) tr.className = "is-own";
             tr.innerHTML = `<td class="lb-col-rank"><span class="lb-rank${row.rank <= 3 ? ` is-${medals[row.rank - 1]}` : ""}">${row.rank}</span></td>
-                <td><button type="button" class="lb-player" data-player="${escapeHtml(row.name)}">${escapeHtml(row.name)}</button></td>
+                <td class="lb-col-player"><button type="button" class="lb-player" data-player="${escapeHtml(row.name)}">${escapeHtml(row.name)}</button></td>
                 <td class="lb-col-trend"></td>
                 <td class="lb-col-value">${escapeHtml(format(row.value, board.stat))}</td>`;
             tr.querySelector(".lb-col-trend").append(LB.sparkline(row.spark));
@@ -214,15 +218,19 @@
     const dialog = $("lb-profile");
     const profileBody = $("lb-profile-body");
 
+    let profileToken = 0;
+
     async function openProfile(name, push = true) {
         if (!name) return;
+        const token = ++profileToken;
         if (push) history.replaceState(null, "", location.pathname + location.search + `#player=${encodeURIComponent(name)}`);
         profileBody.innerHTML = `<p class="lb-empty">Loading ${escapeHtml(name)}…</p>`;
         if (!dialog.open) dialog.showModal();
         try {
             const data = await api(`/api/leaderboards/public/player?board=${encodeURIComponent(slug)}&name=${encodeURIComponent(name)}`);
-            renderProfile(data);
+            if (token === profileToken) renderProfile(data);
         } catch (error) {
+            if (token !== profileToken) return;
             profileBody.innerHTML = `<h2 class="lb-profile-name">${escapeHtml(name)}</h2><p class="lb-empty">${error.status === 404 ? "This player isn't on this board." : "Their card couldn't load."}</p>`;
         }
     }
@@ -273,6 +281,7 @@
     }
 
     dialog.addEventListener("close", () => {
+        profileToken++;
         if (location.hash.startsWith("#player=")) history.replaceState(null, "", location.pathname + location.search);
     });
     dialog.addEventListener("click", event => { if (event.target === dialog) closeProfile(); });

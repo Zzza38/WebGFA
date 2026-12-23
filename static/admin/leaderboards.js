@@ -153,7 +153,11 @@ function anyBoardSection(data) {
         const name = playerInput.value.trim();
         const boardName = boardInput.value.trim();
         if (action === "toggle") {
-            if (boardName) act({ action, board: boardName, enabled: data.disabled.includes(boardName) });
+            if (!boardName) return;
+            const plain = text => text.replaceAll("**", "").toLowerCase();
+            const board = data.custom.find(entry => [entry.board, entry.slug, entry.title, ...entry.games].some(text => plain(text) === plain(boardName)));
+            if (board) act({ action, board: board.board, enabled: !board.enabled });
+            else window.adminDialog({ title: "That didn't work", message: `No board matches "${boardName}".`, cancel: false });
             return;
         }
         if (boardName && name) act({ action, board: boardName, name });

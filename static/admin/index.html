@@ -97,7 +97,7 @@
                     <form id="name-filter-form" class="name-filter-lists">
                         <label>Blocked <textarea id="name-filter-blocked" rows="12" spellcheck="false" autocomplete="off"></textarea></label>
                         <label>Allowed <textarea id="name-filter-allowed" rows="12" spellcheck="false" autocomplete="off"></textarea></label>
-                        <div class="modal-actions"><button type="submit" class="primary-btn">Save lists</button>
+                        <div class="modal-actions"><button type="submit" class="primary-btn" disabled>Save lists</button>
                             <span id="name-filter-status" role="status"></span></div>
                     </form>
                     <h4>Existing accounts the filter catches</h4>
@@ -294,7 +294,7 @@
                 <label for="new-username">Username</label>
                 <input type="text" id="new-username" placeholder="Username" required autocomplete="off">
                 <label for="new-password">Password</label>
-                <input type="password" id="new-password" placeholder="Password" required autocomplete="new-password">
+                <input type="password" id="new-password" placeholder="Password" maxlength="100" required autocomplete="new-password">
                 <label for="new-email">Email <small>optional</small></label>
                 <input type="email" id="new-email" placeholder="Email" autocomplete="off">
                 <label for="new-permissions">Permissions</label>
@@ -334,7 +334,7 @@
                 <input type="email" id="edit-email" placeholder="Email" maxlength="254" autocomplete="off">
 
                 <label for="edit-password">New password <small>leave blank to keep the current one</small></label>
-                <input type="password" id="edit-password" placeholder="New password" autocomplete="new-password">
+                <input type="password" id="edit-password" placeholder="New password" maxlength="100" autocomplete="new-password">
 
                 <label>Current coins: <span id="current-coins-display">0</span></label>
 

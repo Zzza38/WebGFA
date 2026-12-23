@@ -1,5 +1,18 @@
 [
   {
+    "version": "2.0.179",
+    "date": "2026-12-23",
+    "notes": [
+      "The soundboard loads sounds when you press them instead of downloading all of them first.",
+      "Updated game files reach you even if your browser saved an older copy.",
+      "Sign-up and leaderboard pages say what went wrong instead of showing nothing.",
+      "Saving a second Spotify playlist for offline no longer cancels the first.",
+      "Games you hide with \"Fewer games like this\" stay hidden on the home page.",
+      "Settings and the toolbar open faster, and long names fit on phones.",
+      "The admin panel no longer applies double-clicks twice, and it shows errors when a change is refused."
+    ]
+  },
+  {
     "version": "2.0.178",
     "date": "2026-12-23",
     "notes": [

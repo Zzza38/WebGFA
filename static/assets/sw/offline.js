@@ -218,6 +218,25 @@
     });
   }
 
+  // Every deploy gives site files a new ?v= stamp. Drop the copies the new one replaces.
+  async function dropOlderVersions(state, href) {
+    const url = new URL(href);
+    if (!url.searchParams.has("v") || url.searchParams.size !== 1) return;
+    const base = url.origin + url.pathname + "?v=";
+    const old = [...state.entries].filter(([key, entry]) => key !== href && key.startsWith(base) && !entry.games.length &&
+      new URL(key).searchParams.size === 1);
+    if (!old.length) return;
+    for (const [key, entry] of old) {
+      await state.cache.delete(key);
+      state.entries.delete(key);
+      state.total -= entry.size;
+    }
+    await changeIndex(state, ["entries", "byHash"], store => {
+      for (const [key] of old) store("entries").delete(key);
+      for (const hash of new Set(old.map(([, entry]) => entry.sha256))) setHash(store("byHash"), state.entries, hash);
+    });
+  }
+
   async function peers(preferred) {
     await openIndex().catch(() => {});
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -282,6 +301,7 @@
       }
       state.entries.set(url, entry);
       state.total += size - (current?.size || 0);
+      if (!group) await dropOlderVersions(state, url);
       return true;
     });
     if (stored && hash) {
@@ -464,9 +484,10 @@
     if (cached && !force) {
       record(urlKey, "device", cached);
       defer(addOwner(urlKey, group));
-      if ((!stamped && isShell && Date.now() - entry.stored > 60_000) ||
-          (!isShell && !stamped && Date.now() - entry.stored > REFRESH && request.cache === "reload")) {
-        defer(refreshAsset(request, fetchNetwork, isShell ? "" : group, preferred, expectedSize));
+      if (!stamped && isShell && Date.now() - entry.stored > 60_000) {
+        defer(refreshAsset(request, fetchNetwork, "", preferred, expectedSize));
+      } else if (!stamped && !isShell && Date.now() - entry.stored > REFRESH) {
+        defer(refreshChanged(request, fetchNetwork, group, preferred, entry, expectedSize));
       }
       return cached;
     }
@@ -524,6 +545,17 @@
       return decoded(response);
     }
     return response;
+  }
+
+  // Game files have no version stamp, so ask the server for the current checksum and download only what changed.
+  async function refreshChanged(request, network, group, client, entry, size) {
+    const url = new URL(request.url);
+    if (url.origin !== origin && !isBundle(url.pathname)) return;
+    const hash = await contentHash(url.pathname);
+    // Big files are stored without a checksum. Their size is the only thing left to compare.
+    if (!hash || (entry.sha256 ? hash.sha256 === entry.sha256 : hash.size === entry.size)) return;
+    // The browser's HTTP cache can still hold the old bytes.
+    return refreshAsset(new Request(request, { cache: "no-cache" }), network, group, client, size);
   }
 
   function refreshAsset(request, network, group, client, size) {

@@ -410,10 +410,15 @@ function iconDataUrl(url) {
     return iconData.get(url);
 }
 
+// Reading localStorage at all throws when the browser blocks site data.
+function savedSetting(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+}
+
 let tabUpdate = 0;
 function updateTabAppearance() {
-    const name = localStorage.getItem("nameAB");
-    const icon = localStorage.getItem("icoAB") ?? "/favicon.ico";
+    const name = savedSetting("nameAB");
+    const icon = savedSetting("icoAB") ?? "/favicon.ico";
     const onLauncher = location.hostname.includes(".s3.");
     const defaultTitle = onLauncher ? "Education" : "WеbGFА";
     const title = filterSafe(!name || name === "WеbGFА" || (name === "The Site" && icon === "/favicon.ico") ? defaultTitle : name);
@@ -441,9 +446,9 @@ function updateTabAppearance() {
 }
 
 window.addEventListener("storage", event => {
-    if (event.storageArea === localStorage && [null, "nameAB", "icoAB"].includes(event.key)) {
-        updateTabAppearance();
-    }
+    if (![null, "nameAB", "icoAB"].includes(event.key)) return;
+    try { if (event.storageArea !== localStorage) return; } catch { return; }
+    updateTabAppearance();
 });
 updateTabAppearance();
 
@@ -741,9 +746,10 @@ function onlyGameOpen(game) {
 
 // This game's slice of everything saved in this browser.
 async function captureOpenGame(engine, game) {
-    const data = await engine.captureData();
+    const { data, unreadable } = await engine.captureAll();
+    await engine.assertComplete(game, engine.readState(), unreadable);
     // Credit pieces the game wrote moments ago, before save-sync's own scan gets to them.
-    await engine.recordChanges(data, (unit, recent) => recent ?? (onlyGameOpen(game) ? game : null), true);
+    await engine.recordChanges(data, (unit, recent) => recent ?? (onlyGameOpen(game) ? game : null), { scope: "full", unreadable });
     const mine = (await engine.groupLocal(data)).get(game);
     return mine && !engine.isEmptyData(mine) ? mine : null;
 }

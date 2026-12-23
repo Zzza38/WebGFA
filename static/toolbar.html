@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WebGFA</title>
   <link rel="icon" href="/favicon.ico">
+  <!-- Loaded without blocking, so a slow font host can't hold back the toolbar. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&amp;family=Martian+Mono:wght@400;500&amp;display=swap" onload="this.onload=null;this.rel='stylesheet'">
   <style>
     /* Keep the page usable even if the toolbar stylesheet fails to load. The background is here, not only in
        about-blank.css, so the first paint is the site's color instead of white (site.js applies custom colors). */
@@ -69,7 +73,7 @@
           if (bar.hidden) fail("about-blank-navigation.js finished without starting the toolbar.");
           return;
         }
-        // A blocked font import also sends a stylesheet error. Check that the bar actually renders.
+        // The stylesheet can fail on its own. Check that the bar actually renders.
         const recovered = !bar.hidden;
         bar.hidden = true;
         const nav = document.querySelector("nav.toolbar");

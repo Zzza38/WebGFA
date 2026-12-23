@@ -20,34 +20,47 @@ document.getElementById("createAccount").addEventListener("click", async (event)
     const username = document.getElementById("usernameCreate").value;
     const email = document.getElementById("emailCreate").value;
 
-    const accountFetch = await fetch('/api/request-account-creation', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            username: username,
-            email: email
-        })
-    });
-
     const alertText = document.getElementById("createAlert");
+
+    let accountFetch;
+    try {
+        accountFetch = await fetch('/api/request-account-creation', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                username: username,
+                email: email
+            })
+        });
+    } catch {
+        alertText.textContent = "Couldn't reach the server. Try again.";
+        alertText.classList.remove('is-ok');
+        return;
+    }
 
     if (accountFetch.ok) {
         alertText.textContent = await accountFetch.text();
         alertText.classList.add('is-ok');
     } else {
+        // The server says what's wrong in plain text. A gateway's error page is HTML, so leave that out.
+        const plain = /^text\/plain/i.test(accountFetch.headers.get("content-type") ?? "");
+        const reason = plain ? await accountFetch.text().catch(() => "") : "";
         alertText.textContent = "Email was not sent. Error: "
         switch (accountFetch.status) {
             case 503:
                 alertText.textContent += "Email delivery is unavailable.";
                 break;
             case 409:
-                alertText.textContent += "Account with this email / username already exists.";
+                alertText.textContent += reason || "Account with this email / username already exists.";
                 break;
             case 403:
                 alertText.textContent += "This email is blacklisted.";
                 break;
             case 400:
-                alertText.textContent += "Invalid email format.";
+                alertText.textContent += reason || "Invalid username or email.";
+                break;
+            case 429:
+                alertText.textContent += reason || "Too many tries. Wait a few minutes and try again.";
                 break;
             default:
                 alertText.textContent += "Unknown Error: Please report this. CODE: " + accountFetch.status;

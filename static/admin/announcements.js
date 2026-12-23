@@ -117,7 +117,12 @@ function showControlsStatus(text, error = false) {
 }
 
 reloadAll.addEventListener("click", async () => {
-    if (!confirm("Reload every open WebGFA page? Anyone mid-game loses progress that hasn't saved yet.")) return;
+    if (!await window.adminDialog({
+        title: "Reload every open WebGFA page?",
+        message: "Anyone mid-game loses progress that hasn't saved yet.",
+        confirmLabel: "Reload",
+        danger: true,
+    })) return;
     reloadAll.disabled = true;
     try {
         await siteControls({ reload: true });
