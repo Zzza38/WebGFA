@@ -1,3 +1,5 @@
+import { labelRows } from "./tables.js";
+
 // Leaderboards tab: boards on/off, flagged (implausible) entries, and per-player remove / restore / reset.
 const body = document.getElementById("lb-admin-body");
 const count = document.getElementById("leaderboards-count");
@@ -173,6 +175,7 @@ async function load() {
         if (!response.ok) throw new Error();
         const data = await response.json();
         body.replaceChildren(...[flagsSection(data), boardsSection(data), entriesSection(data), anyBoardSection(data)].filter(Boolean));
+        body.querySelectorAll("tbody").forEach(labelRows);
     } catch {
         body.replaceChildren(el("p", { className: "in-empty", textContent: "Couldn't load leaderboards. Use Refresh to try again." }));
     }

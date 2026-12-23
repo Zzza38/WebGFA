@@ -39,16 +39,22 @@ const selfplay = {
   hourly: [...Array(48)].map((_, i) => ({ start: bucketStart - (47 - i) * hour, positions: i === 47 ? 7200 : 0, games: i === 47 ? 40 : 0, runners: i === 47 ? 2 : 0 })),
 };
 
-test('admin charts show exact dates and values on hover', async t => {
+async function openAdmin(t, options = {}) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   t.after(() => browser.close());
-  const page = await browser.newPage({ timezoneId: 'UTC', locale: 'en-US', viewport: { width: 1200, height: 900 } });
+  const page = await browser.newPage({ timezoneId: 'UTC', locale: 'en-US', viewport: { width: 1200, height: 900 }, ...options });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     const json = body => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
-    if (url.pathname === '/api/get-user') return json({ user: { username: 'owner', permissions: 'admin' } });
+    if (url.pathname === '/api/get-user') return json({ user: 'owner' });
+    if (url.pathname === '/api/admin-get-users') return json({ users: [
+      { username: 'alex', password: 'test', permissions: '', plays: 3, coins: 20 },
+      { username: 'aVeryLongUsernameForTheLayout', password: 'test', permissions: 'admin,test', plays: 42, coins: 100,
+        email: 'aVeryLongUsernameForTheLayout@example.com', creationDate: first },
+    ] });
+    if (url.pathname === '/api/admin-selfplay-optouts') return json({ optOuts: [] });
     if (url.pathname === '/api/admin-insights-overview') return json(overview);
     if (url.pathname === '/api/admin-insights-players') return json({ rows: [], total: 0 });
     if (url.pathname === '/api/admin-player-analytics') return json(analytics);
@@ -62,6 +68,11 @@ test('admin charts show exact dates and values on hover', async t => {
     }
   });
   await page.goto('http://admin.test/admin/');
+  return { page, errors };
+}
+
+test('admin charts show exact dates and values on hover', async t => {
+  const { page, errors } = await openAdmin(t);
   const box = page.locator('.in-tip');
   const tip = {
     waitFor: options => box.waitFor(options),
@@ -107,5 +118,62 @@ test('admin charts show exact dates and values on hover', async t => {
   assert.deepEqual(await tip.locator('.in-tip-row').allTextContents(), ['7,200positions', '40games', '2runners', '2.00positions/s average']);
   assert.equal(await tip.locator('.in-tip-note').textContent(), '180 positions per game');
 
+  assert.deepEqual(errors, []);
+});
+
+test('phone admins can read charts, switch sections and manage users without sideways scrolling', async t => {
+  const { page, errors } = await openAdmin(t, { isMobile: true, hasTouch: true, viewport: { width: 320, height: 640 } });
+  const fits = async selector => {
+    const overflow = await page.locator(selector).evaluateAll(nodes =>
+      nodes.filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.id || node.className));
+    assert.deepEqual(overflow, []);
+  };
+  const toggle = page.locator('#sections-toggle');
+  await page.locator('.in-hit').nth(3).tap();
+  await page.locator('.in-tip').waitFor({ state: 'visible' });
+  assert.equal(latin(await page.locator('.in-tip-title').textContent()), 'Thu, Dec 17, 2026');
+  await toggle.tap();
+  assert.equal(await page.locator('.in-tip').isVisible(), false);
+  await fits('html, .tab-nav');
+  await page.locator('[data-tab="users"]').tap();
+  assert.equal(await page.locator('.tab-nav').isVisible(), false);
+  assert.equal(await page.evaluate(() => scrollY), 0);
+
+  const row = page.locator('#users-tbody tr').first();
+  const sort = page.locator('#users-tab .mobile-sort');
+  await sort.locator('select').selectOption({ label: 'Plays' });
+  assert.equal(await row.locator('.in-user').textContent(), 'aVeryLongUsernameForTheLayout');
+  await row.locator('.user-details').tap();
+  assert.equal(await row.locator('.selfplay-cores').isVisible(), true);
+  await fits('html, .users-table-container, #users-tbody tr, .row-actions, .cell-truncate');
+  await row.locator('.edit-user-btn').tap();
+  assert.equal(await page.locator('#edit-email').inputValue(), 'aVeryLongUsernameForTheLayout@example.com');
+  await fits('#edit-user-modal .modal-content');
+  await page.locator('#edit-user-modal .modal-close').tap();
+  await sort.locator('button').tap();
+  assert.equal(await row.locator('.in-user').textContent(), 'alex');
+  await page.locator('#user-search').fill('example.com');
+  assert.equal(await page.locator('#users-tbody tr').count(), 1);
+
+  // A saved change reloads the user list. Keep the search and expanded row.
+  let adjustment;
+  await page.route('**/api/add-coins', route => {
+    adjustment = route.request().postDataJSON();
+    return route.fulfill({ json: {} });
+  });
+  await row.locator('.coins-btn').tap();
+  await page.locator('#coins-amount').fill('10');
+  await page.locator('#manage-coins-form .primary-btn').tap();
+  await page.locator('#admin-dialog-ok').tap();
+  assert.equal(adjustment.targetUser, 'aVeryLongUsernameForTheLayout');
+  assert.equal(adjustment.amount, 10);
+  assert.equal(await page.locator('#users-tbody tr').count(), 1);
+  assert.equal(await row.locator('.selfplay-cores').isVisible(), true);
+
+  await page.setViewportSize({ width: 1200, height: 900 });
+  assert.equal(await toggle.isVisible(), false);
+  assert.equal(await sort.isVisible(), false);
+  assert.equal(await page.locator('.tab-nav').isVisible(), true);
+  assert.equal(await page.locator('#users-table th[data-sort="plays"]').getAttribute('aria-sort'), 'ascending');
   assert.deepEqual(errors, []);
 });

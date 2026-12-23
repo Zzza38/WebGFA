@@ -1,5 +1,6 @@
 // Admin "Self-play" tab: Rookery chess self-play run in visitors' browsers (see src/selfplay-stats.ts).
-import { showTip, hideTip } from "./chart-tip.js";
+import { bindPoint, showTip, hideTip } from "./chart-tip.js";
+import { labelRows } from "./tables.js";
 
 const $ = id => document.getElementById("sp-" + id);
 const tab = document.getElementById("selfplay-tab");
@@ -80,9 +81,8 @@ function chart(hourly) {
             { value: whole(h.runners), label: h.runners === 1 ? "runner" : "runners" },
             { value: rate(h.positions / 3600), label: "positions/s average" },
         ], h.games ? rate(h.positions / h.games) + " positions per game" : null);
-        column.addEventListener("pointermove", show);
+        bindPoint(column, show);
         column.addEventListener("focus", show);
-        column.addEventListener("pointerleave", hideTip);
         column.addEventListener("blur", hideTip);
         return column;
     }));
@@ -104,6 +104,7 @@ function contributors() {
         row.insertCell().textContent = a.account === "guest" ? "Guests (not signed in)" : a.account;
         for (const value of [a.positions, a.games, a.rejected]) row.insertCell().textContent = whole(value);
     }
+    labelRows(rows);
 }
 
 function render(data) {
