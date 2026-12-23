@@ -1,4 +1,3 @@
-import { openModal } from './main.js';
 import { labelRows } from './tables.js';
 
 const api = "/api/admin/debug-reports";
@@ -28,7 +27,7 @@ async function view(id) {
     title.textContent = "Debug report " + id;
     status.hidden = false;
     status.textContent = "Loading…";
-    openModal(modal.id);
+    window.openModal(modal.id);
     try {
         const response = await fetch(`${api}/${id}`, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error();

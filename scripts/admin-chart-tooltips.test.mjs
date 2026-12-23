@@ -62,7 +62,10 @@ async function openAdmin(t, options = {}) {
     if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 404, body: '' });
     let file = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
     try {
-      return route.fulfill({ contentType: types[extname(file)] ?? 'application/octet-stream', body: readFileSync(join(root, file)) });
+      let body = readFileSync(join(root, file));
+      // The server versions script tags, while imports inside modules keep their plain URLs.
+      if (file === '/admin/index.html') body = body.toString().replace(/(src="[^"]+\.js)"/g, '$1?v=fixture"');
+      return route.fulfill({ contentType: types[extname(file)] ?? 'application/octet-stream', body });
     } catch {
       return route.fulfill({ status: 404, body: '' });
     }
@@ -129,6 +132,7 @@ test('phone admins can read charts, switch sections and manage users without sid
     assert.deepEqual(overflow, []);
   };
   const toggle = page.locator('#sections-toggle');
+  assert.equal(await page.locator('#users-tab .mobile-sort').count(), 1, 'admin initializes once');
   await page.locator('.in-hit').nth(3).tap();
   await page.locator('.in-tip').waitFor({ state: 'visible' });
   assert.equal(latin(await page.locator('.in-tip-title').textContent()), 'Thu, Dec 17, 2026');
