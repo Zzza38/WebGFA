@@ -1,5 +1,6 @@
 {
   "Escape Road 3": "The cached launcher starts a run, but it overrides the game's host check. Awaiting a compatible build for this host.",
   "Friday Night Funkin': vs. Tricky": "The recovery build stalls on the Done splash screen after keyboard input.",
-  "Growden.io": "The local client renders the menu but cannot start a match without the Growden match initialization service."
+  "Growden.io": "The local client renders the menu but cannot start a match without the Growden match initialization service.",
+  "Vena": "The page is stored, but its Godot engine and game data files are missing. Awaiting a complete copy."
 }

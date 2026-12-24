@@ -13,6 +13,8 @@ import type { FastifyInstance } from 'fastify';
 export const LAUNCHER_ORIGIN = process.env.WEBGFA_LAUNCHER_ORIGIN || 'https://education-6f3b91.s3.us-east-2.amazonaws.com';
 
 const EXPOSED_HEADERS = [
+  // The login page compares this with the signed-in account. The typed name can be an old one (src/account-rename.ts).
+  'X-WebGFA-Username',
   'X-WebGFA-Location', 'X-WebGFA-Status', 'Accept-Ranges', 'Content-Range', 'Content-Encoding', 'Content-Disposition',
   'ETag', 'CF-Ray', 'X-WebGFA-Offline', 'Cross-Origin-Embedder-Policy', 'Cross-Origin-Opener-Policy', 'Cross-Origin-Resource-Policy',
   // The launcher's worker copies this onto the pages it serves; without it the debug menu's CPU profiler

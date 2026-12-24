@@ -1,5 +1,16 @@
 [
   {
+    "version": "2.0.181",
+    "date": "2026-12-23",
+    "notes": [
+      "Trace, Ages of Conflict, Slendytubbies 1, Smart Ball and all four Fireboy and Watergirl games load again.",
+      "Penguin.io and Hole.io now sync saves, count plays and support the panic key.",
+      "After an update your browser only downloads what changed, and opening a small game no longer downloads other games in the background.",
+      "Logging in with an old username through the school launcher works on the first try.",
+      "Vena is hidden for now because its game files are missing."
+    ]
+  },
+  {
     "version": "2.0.180",
     "date": "2026-12-23",
     "note": "Closing a big game while it's still loading, or sending a strange debug report, can't take the site down anymore."

@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
+import { runInNewContext } from 'node:vm';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -18,6 +19,11 @@ const root = resolve(import.meta.dirname, '..');
 const dir = mkdtempSync(join(tmpdir(), 'webgfa-server-'));
 const file = join(dir, 'synthetic.db');
 const large = {};
+// A site name with everything that could break out of the script it is written into.
+const siteName = `Sam's "Games" \\ </script> <!-- $& $' é`;
+// Stands in for the CDN. It has nothing, and remembers what it was asked for.
+const cdnRequests = [];
+const cdn = createServer((req, res) => { cdnRequests.push(req.url); res.writeHead(404).end(); });
 let db, port, origin, child, output = '';
 
 /** A made-up game file, stored the way the CDN cache stores it. */
@@ -30,12 +36,24 @@ function addPage(assets, key, text) {
   large['/games/' + key.replace('index.html', '')] = bytes;
 }
 
+/** Pages where "<body>" is also written somewhere that is not a tag. */
+const tagPages = {
+  plain: '<!doctype html><html><head></head><body><p>game</p></body></html>',
+  comment: '<!doctype html><html><head></head><!-- <body> goes here --><body><p>game</p></body></html>',
+  string: `<!doctype html><html><head><script>var page = "<html><head></head><body></body>";</script></head><body><p>game</p></body></html>`,
+  scriptcomment: '<!doctype html><html><head><script>// <body> is rotated\nwindow.ran = true;</script></head><body><p>game</p></body></html>',
+  styled: '<!doctype html><html><head></head><body style="margin:0"><script>var page = "<body>";</script><p>game</p></body></html>',
+  headless: '<!doctype html><script>var page = "<body class=x>";</script><body class="y"><p>game</p></body>',
+};
+/** Penguin.io, a real catalog game with a dot in its folder name. */
+const dottedGame = '/games/bundle-files/0bcc8a89a1a0f46f40eb/conformance/1.7/index.html';
+
 async function start() {
   output = '';
   child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
     cwd: dir, stdio: ['ignore', 'pipe', 'pipe'],
     env: { PATH: process.env.PATH, HOME: dir, TMPDIR: tmpdir(), PORT: String(port), HOST: '127.0.0.1', WEBGFA_DB: file,
-      WEBGFA_CHAT_DB: join(dir, 'no-chat.db'), WEBGFA_YTDLP: '/bin/false', WEBGFA_GAME_CACHE: join(dir, 'cache'), WEBGFA_GAME_CDN: 'http://127.0.0.1:9' },
+      WEBGFA_CHAT_DB: join(dir, 'no-chat.db'), WEBGFA_YTDLP: '/bin/false', WEBGFA_GAME_CACHE: join(dir, 'cache'), WEBGFA_GAME_CDN: 'http://127.0.0.1:' + cdn.address().port },
   });
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk; });
   for (let i = 0; i < 300 && child.exitCode === null; i++) {
@@ -50,7 +68,7 @@ const alive = async () => {
 };
 
 /** fetch() tidies up paths, so odd ones go out as written. */
-const get = (path, cookie) => new Promise((done, fail) => request({ host: '127.0.0.1', port, path, headers: cookie ? { cookie } : {} }, res => {
+const get = (path, cookie, method = 'GET', headers = {}) => new Promise((done, fail) => request({ host: '127.0.0.1', port, path, method, headers: cookie ? { cookie, ...headers } : headers }, res => {
   const chunks = [];
   res.on('data', chunk => chunks.push(chunk)).on('end', () => done({ status: res.statusCode, headers: res.headers, bytes: Buffer.concat(chunks), body: Buffer.concat(chunks).toString() }));
 }).on('error', fail).end());
@@ -66,13 +84,19 @@ async function upgrade(path, headers = '') {
 }
 
 test.before(async () => {
+  cdn.listen(0, '127.0.0.1');
+  await once(cdn, 'listening');
   cpSync(join(root, 'src'), join(dir, 'src'), { recursive: true });
   copyFileSync(join(root, 'package.json'), join(dir, 'package.json'));
   const catalog = JSON.parse(readFileSync(join(root, 'games.json')));
   catalog.games['Big test game'] = '/games/downloaded/test-even/';
   writeFileSync(join(dir, 'games.json'), JSON.stringify(catalog));
-  copyFileSync(join(root, 'default-config.json'), join(dir, 'config.json'));
-  for (const name of ['node_modules', 'static']) symlinkSync(join(root, name), join(dir, name), 'dir');
+  const config = JSON.parse(readFileSync(join(root, 'default-config.json')));
+  config['client-config'].name = siteName;
+  writeFileSync(join(dir, 'config.json'), JSON.stringify(config));
+  symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir');
+  // A copy, because the test for a new release changes its files. Local game files stay out.
+  cpSync(join(root, 'static'), join(dir, 'static'), { recursive: true, filter: source => source !== join(root, 'static/games') });
   // Messages: a stand-in that keeps /api/chat/events open, like the real one.
   mkdirSync(join(dir, '.webgfa-chat/.next'), { recursive: true });
   writeFileSync(join(dir, '.webgfa-chat/.next/BUILD_ID'), 'test');
@@ -90,6 +114,14 @@ test.before(async () => {
   addPage(assets, 'downloaded/test-ads/index.html', `<!doctype html><html><head></head><body class="x">${'é'.repeat(300_000)}<script src="https://api.gamemonetize.com/sdk.js"></script>${'é'.repeat(300_000)}</body></html>`);
   addPage(assets, 'downloaded/test-even/main.js', '// ' + randomBytes(4_000_000).toString('hex'));
   addPage(assets, 'roblox/index.html', '<!doctype html><html><head><title>Roblox</title></head><body></body></html>');
+  for (const [name, page] of Object.entries(tagPages)) addPage(assets, `test-${name}/index.html`, page);
+  addPage(assets, 'test-links/index.html', '<!doctype html><html><head><link rel="stylesheet" href="the%20style.css"><script src="game.js"></script>' +
+    '<script src="missing.js"></script><script src="https://example.test/x.js"></script></head><body>var config</body></html>');
+  addPage(assets, 'test-links/game.js', '1');
+  addPage(assets, 'test-links/the style.css', '');
+  addPage(assets, '99v-games/go.html', '<!doctype html><html><head></head><body><script>config.interstellarURL</script></body></html>');
+  addPage(assets, 'smart-ball/index.html', '<!doctype html><html><head></head><body><script src="loader.js"></script></body></html>');
+  addPage(assets, dottedGame.slice('/games/'.length), '<!doctype html><html><head></head><body></body></html>');
   writeFileSync(join(dir, 'game-assets.json'), JSON.stringify(assets));
   const probe = createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
@@ -103,6 +135,8 @@ test.before(async () => {
 });
 test.after(() => {
   child?.kill('SIGKILL');
+  cdn.closeAllConnections();
+  cdn.close();
   db?.close();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -162,6 +196,172 @@ test('a large game page gets the tags and keeps every other byte', async () => {
   const ads = await get('/games/downloaded/test-ads/');
   assert.doesNotMatch(ads.body, /<script src="https:\/\/api\.gamemonetize/);
   assert.match(ads.body, /__webgfaAdShield\.blocked\("https:\/\/api\.gamemonetize/);
+});
+
+test('tags never land inside a script or a comment', async () => {
+  for (const [name, page] of Object.entries(tagPages)) {
+    const { body } = await get(`/games/test-${name}/`);
+    // Without the tags, which all come in one or two blocks, the page is the original.
+    for (const [script] of page.matchAll(/<script>[^]*?<\/script>|<!-- .*? -->/g)) assert.ok(body.includes(script), name);
+    assert.match(body, /panic-key\.js/, name);
+    assert.equal(body.split('data-webgfa-saves').length, 2, name);
+    if (name === 'styled' || name === 'headless') assert.match(body, /<\/body>(?:<\/html>)?<script type="importmap"/, name);
+    else assert.match(body, /<body><script type="importmap".*<p>game/, name);
+  }
+  assert.match((await get('/games/test-headless/')).body, /<body class="y"><script src="\/assets\/js\/panic-key/);
+});
+
+test('a site name with quotes and tags reaches the pages unchanged', async () => {
+  for (const path of ['/', '/settings/', '/account/', '/games/99v-games/go.html']) {
+    const [, script] = /<script>( const config = [^]*?)<\/script>/.exec((await get(path)).body);
+    assert.equal(runInNewContext(script + '; config.name'), siteName, path);
+  }
+});
+
+test('a game page keeps the name config for itself, except where the config is used', async () => {
+  assert.doesNotMatch((await get('/games/test-plain/')).body, /const config/);
+  assert.match((await get('/games/99v-games/go.html?id=1')).body, /const config/);
+});
+
+test('a game page links its own scripts and styles with the start of their checksum', async () => {
+  const { body } = await get('/games/test-links/');
+  const stamp = text => createHash('sha256').update(text).digest('hex').slice(0, 10);
+  assert.ok(body.includes(`href="the%20style.css?v=${stamp('')}"`));
+  assert.ok(body.includes(`src="game.js?v=${stamp('1')}"`));
+  assert.ok(body.includes('src="missing.js"'));
+  assert.ok(body.includes('src="https://example.test/x.js"'));
+});
+
+test('a new release only gives changed site files a new address and a new ETag', async () => {
+  const files = ['/assets/js/site.js', '/assets/js/panic-key.js', '/assets/js/message-toasts.js', '/assets/css/messages.css', '/assets/js/about-blank-navigation.js',
+    '/assets/js/announcements.js', '/assets/json/game-artwork.json', '/favicon.ico', '/sw.js', '/tools/soundboard/loader.js'];
+  const etags = async () => Object.fromEntries(await Promise.all(files.map(async path => [path, (await get(path)).headers.etag])));
+  const stamps = async () => Object.fromEntries([...(await get('/toolbar.html', 'uid=boss-session')).body.matchAll(/(\/assets\/[\w./-]+)\?v=(\w+)/g)].map(([, path, stamp]) => [path, stamp]));
+  const known = path => get(path, undefined, 'GET', { 'if-none-match': before.etags[path] });
+  const before = { etags: await etags(), stamps: await stamps() };
+  assert.ok(before.stamps['/assets/js/panic-key.js'] && before.stamps['/assets/js/message-toasts.js'] && before.stamps['/assets/js/about-blank-navigation.js']);
+  for (const stamp of Object.values(before.stamps)) assert.match(stamp, /^[0-9a-f]{10}$/);
+  // A deploy gives every file the time of its commit.
+  const release = new Date(Date.now() + 86_400_000);
+  for (const entry of readdirSync(join(dir, 'static'), { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) utimesSync(join(entry.parentPath, entry.name), release, release);
+  }
+  assert.deepEqual({ etags: await etags(), stamps: await stamps() }, before);
+  for (const path of files) {
+    const response = await known(path);
+    assert.deepEqual([response.status, response.body, response.headers.etag], [304, '', before.etags[path]], path);
+  }
+  const stamped = '/assets/js/panic-key.js?v=' + before.stamps['/assets/js/panic-key.js'];
+  assert.match((await get(stamped)).headers['cache-control'], /immutable/);
+  assert.ok(JSON.parse((await get('/api/content-hashes?u=' + encodeURIComponent(stamped))).body)[stamped]);
+  assert.equal((await get(stamped)).headers['x-webgfa-offline'], 'asset');
+  // Old tabs still get the file under another release's stamp (now and from before stamps were checksums), but nothing may keep it.
+  for (const stamp of ['0123456789', 'mb1x2y3z']) {
+    const { status, headers } = await get('/assets/js/panic-key.js?v=' + stamp);
+    assert.deepEqual([status, headers['cache-control'], headers['x-webgfa-offline']], [200, 'no-store', undefined], stamp);
+  }
+  // The artwork list numbers some images by hand.
+  const numbered = (await get('/assets/media/images/game-artwork/tool-quasar.webp?v=3')).headers;
+  assert.match(numbered['cache-control'], /^public, max-age=86400/);
+  assert.equal(numbered['x-webgfa-offline'], 'asset');
+
+  // message-toasts.js loads messages.css under its own stamp, so new styles need a new stamp for both.
+  const css = join(dir, 'static/assets/css/messages.css');
+  writeFileSync(css, readFileSync(css, 'utf8') + '\n/* new */');
+  utimesSync(css, release, release);
+  const after = { etags: await etags(), stamps: await stamps() };
+  const changed = kind => Object.keys(after[kind]).filter(path => after[kind][path] !== before[kind][path]).sort();
+  assert.deepEqual(changed('etags'), ['/assets/css/messages.css']);
+  assert.deepEqual(changed('stamps'), ['/assets/css/messages.css', '/assets/js/message-toasts.js']);
+  assert.equal(after.stamps['/assets/css/messages.css'], after.stamps['/assets/js/message-toasts.js']);
+  assert.match((await get('/assets/css/messages.css?v=' + after.stamps['/assets/js/message-toasts.js'])).headers['cache-control'], /immutable/);
+  const changedFile = await known('/assets/css/messages.css');
+  assert.equal(changedFile.status, 200);
+  assert.match(changedFile.body, /new \*\/$/);
+  // Part of a file still works, with and without the ETag.
+  const part = await get('/favicon.ico', undefined, 'GET', { range: 'bytes=0-9' });
+  assert.deepEqual([part.status, part.bytes.length], [206, 10]);
+  assert.equal(statSync(css).size, changedFile.bytes.length);
+});
+
+test('a game with a dot in its folder name gets the tags and counts as played', async () => {
+  const { status, body } = await get(dottedGame);
+  assert.equal(status, 200);
+  for (const part of ['panic-key.js', '__webgfaAdShield', 'data-save-game="Penguin.io"', 'data-game="Penguin.io"']) assert.ok(body.includes(part), part);
+  assert.ok(db.prepare("SELECT 1 FROM game_popularity WHERE game_name = 'Penguin.io'").get());
+  for (const path of ['/x.y/../admin/index.html', '/x.y/%2e%2e/admin/index.html', '/x.y/./../admin/']) {
+    assert.doesNotMatch((await get(path)).body, /<title>Admin Panel/, path);
+  }
+});
+
+test('Smart Ball gets the emulator from the 99v games', async () => {
+  assert.match((await get('/games/smart-ball/')).body, /<head>.*EJS_pathtodata = "\/games\/99v-games\/emu\/data\/".*<script src="loader\.js\?v=/s);
+});
+
+test('long odd paths are answered quickly, and long tool addresses still work', async () => {
+  const fastest = async path => {
+    let best = Infinity;
+    for (let i = 0; i < 7; i++) {
+      const before = performance.now();
+      await get(path);
+      best = Math.min(best, performance.now() - before);
+    }
+    return best;
+  };
+  for (const path of ['/'.repeat(15_800) + 'x', '/assets/js/a' + '.'.repeat(15_800) + '/']) {
+    const time = await fastest(path);
+    assert.ok(time < 50, `${path.slice(0, 14)} took ${time} ms`);
+  }
+  assert.equal((await get('/scramjet/go/' + encodeURIComponent('https://login.example.test/' + 'a'.repeat(5000)), 'uid=boss-session')).status, 200);
+  assert.equal((await get('/about.html?q=' + 'a'.repeat(5000))).status, (await get('/about.html')).status);
+  for (const path of ['/', '//', '/settings/', '/settings///']) assert.equal((await get(path)).status, 200, path);
+});
+
+test('made-up bundle files are not looked for on the CDN when they cannot exist', async () => {
+  const folder = '/games/bundle-files/' + 'ab'.repeat(10) + '/';
+  cdnRequests.length = 0;
+  for (const name of ['a'.repeat(600) + '.png', 'sub/', 'sub%2F']) assert.notEqual((await get(folder + name)).status, 302, name);
+  assert.deepEqual(cdnRequests, []);
+  await get(folder + 'a.png');
+  assert.deepEqual(cdnRequests, [folder + 'a.png']);
+});
+
+test('a null byte in a bundle path is a bad request that names no folder', async () => {
+  const response = await get('/games/bundle-files/a%00b');
+  assert.equal(response.status, 400);
+  assert.equal(response.body, '');
+});
+
+test('HEAD answers like GET and records nothing', async () => {
+  const plays = () => db.prepare('SELECT * FROM game_popularity ORDER BY 1').all();
+  const log = () => readFileSync(join(dir, 'logs/webgfa.csv'), 'utf8');
+  const statuses = async method => Promise.all(['/', '/settings/', '/settings', '/games/downloaded/test-even/', '/games/test-plain/index.html', '/tools/calculator/', '/nope/', '/admin/']
+    .map(async path => { const { status, headers, body } = await get(path, undefined, method); return { path, status, location: headers.location, cache: headers['cache-control'], empty: method === 'GET' || body === '' }; }));
+  const expected = await statuses('GET');
+  const before = [plays(), log()];
+  assert.deepEqual(await statuses('HEAD'), expected);
+  assert.deepEqual([plays(), log()], before);
+});
+
+test('saving one game of a shared bundle lists only its own files', async () => {
+  const files = async path => JSON.parse((await get('/api/content-hashes/game?path=' + encodeURIComponent(path))).body).files.map(file => file.path);
+  const shared = '/games/bundle-files/7477dd7d84c88fb783f9/';
+  const own = await files(shared + 'tube-jumpers/index.html');
+  assert.ok(own.length > 1);
+  assert.ok(own.every(path => path.startsWith(shared + 'tube-jumpers/')));
+  // Slope v1.2 and Baseball Fury share one folder, so both keep the whole bundle.
+  const both = 'bundle-files/9e952b62b53645400f8b/';
+  const all = Object.keys(JSON.parse(readFileSync(join(dir, 'game-assets.json')))).filter(name => name.startsWith(both));
+  assert.equal((await files(`/games/${both}games/slope-v12.html`)).length, all.length);
+});
+
+test('the launcher can read the name of the account that logged in', async () => {
+  const response = await fetch(origin + '/login', { method: 'POST', headers: {
+    origin: 'https://education-6f3b91.s3.us-east-2.amazonaws.com', 'content-type': 'application/x-www-form-urlencoded',
+  }, body: 'username=boss&password=x' });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-webgfa-username'), 'Boss');
+  assert.ok(response.headers.get('access-control-expose-headers').split(', ').includes('X-WebGFA-Username'));
 });
 
 test('bad websocket requests are refused and never stop the server', async () => {

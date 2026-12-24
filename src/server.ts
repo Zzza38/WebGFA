@@ -16,7 +16,7 @@ import fs from "fs";
 import { exec } from "child_process";
 import crypto from "crypto";
 import { EventEmitter } from "events";
-import type { Duplex } from "stream";
+import type { Duplex, Readable } from "stream";
 import { fileURLToPath } from "url";
 
 // Database
@@ -52,7 +52,7 @@ import { registerLauncher } from "./launcher.js";
 import { registerP2P, SIGNAL_PATH } from "./p2p.js";
 import { registerDebugReports } from "./debug-reports.js";
 import { gameAsset, gameFile, registerGameAssets } from "./game-assets.js";
-import { isOfflineAsset, registerOffline } from "./offline.js";
+import { isOfflineAsset, registerOffline, siteFileHash, siteStamp, stampOf } from "./offline.js";
 import { generateUID, SESSION_COOKIE } from "./session-cookie.js";
 import { registerYouTube } from "./youtube.js";
 import { registerSpotify } from "./spotify.js";
@@ -91,6 +91,7 @@ webgfaConfig["client-config"].email.enabled = emailAvailable(webgfaConfig.featur
 fs.mkdirSync(path.join(__dirname, "../logs"), { recursive: true });
 
 const dev = process.argv.includes("--dev");
+const localGames = dev || process.env.WEBGFA_LOCAL_GAMES === "1";
 const fastify = Fastify({
   logger: {
     transport: {
@@ -112,13 +113,15 @@ const HTTP_PORT: number = Number(
       : webgfaConfig.ports.main,
 );
 
+// Written as an object literal, so quotes in the site name can't end a string. "<" is escaped so no name can end the script.
+const configTag = `<script> const config = ${JSON.stringify(webgfaConfig["client-config"]).replace(/</g, "\\u003c")}</script>`;
 const extraTags = [
   // autoload scripts for cloaking and saving
   "<script src='/assets/js/about-blank.js' type='module'></script>",
   "<script src='/assets/js/save-sync.js' type='module'></script>",
 
   // client config
-  `<script> const config = JSON.parse('${JSON.stringify(webgfaConfig["client-config"])}')</script>`,
+  configTag,
 
   // Background chess self-play: one CPU worker, elected to a single instance per origin by a Web Lock.
   "<script src='/selfplay/bg.js' type='module'></script>",
@@ -178,6 +181,19 @@ fastify.addHook("preClose", async () => {
 // First, so CORS and the redirect rewrite cover every response, including the bundle mirror redirects.
 registerLauncher(fastify);
 
+// @fastify/static only compares ETags it made itself, from the file's time. Answers 304 for the ones set below.
+const staticFiles = new WeakSet<object>();
+fastify.addHook("onSend", async (request, reply, payload) => {
+  if (!staticFiles.has(reply.raw) || (reply.statusCode !== 200 && reply.statusCode !== 206)) return payload;
+  const etag = String(reply.getHeader("etag"));
+  const known = request.headers["if-none-match"]?.split(",").map(value => value.trim());
+  if (!known?.some(value => value === "*" || value === etag || "W/" + value === etag)) return payload;
+  (payload as Readable).destroy();
+  for (const name of ["content-length", "content-range", "content-type"]) reply.removeHeader(name);
+  reply.code(304);
+  return null;
+});
+
 // Origin compression for text/JSON/HTML/JS/CSS/WASM responses (skips SSE and already-compressed media).
 // Awaited so its onSend hook attaches to all routes registered synchronously below (e.g. /api/*).
 await fastify.register(fastifyCompress, {
@@ -194,16 +210,28 @@ await fastify.register(fastifyStatic, {
   decorateReply: true,
   index: false,
   cacheControl: false,
-  etag: true,
+  etag: false,
   lastModified: true,
   setHeaders(res, filePath, stat) {
     const response = res as typeof res & { req?: { url?: string }; hasHeader(name: string): boolean };
     const reqUrl = response.req?.url || "";
-    if (isOfflineAsset(reqUrl) && !response.hasHeader("Set-Cookie")) res.setHeader("X-WebGFA-Offline", "asset");
+    staticFiles.add(res);
+    // Game files keep the time they were cached or edited, and some are too big to hash here.
+    const siteFile = filePath.startsWith(staticRoot + path.sep) && !filePath.startsWith(path.join(staticRoot, "games/"))
+      ? filePath.slice(staticRoot.length).replaceAll(path.sep, "/") : undefined;
+    const version = (siteFile && new URLSearchParams(reqUrl.split("?")[1]).get("v")) || "";
+    const current = siteFile && version && version === siteStamp(staticRoot, siteFile);
+    // A page from another release asks for its own version and gets this one. No cache may keep the file under that
+    // address, because undoing a release brings the old stamp back. Short versions like ?v=2 are written by hand.
+    const otherRelease = !current && /^[a-z\d]{7,}$/i.test(version);
+    if (!otherRelease && isOfflineAsset(reqUrl) && !response.hasHeader("Set-Cookie")) res.setHeader("X-WebGFA-Offline", "asset");
+    res.setHeader("ETag", siteFile ? `W/"${siteFileHash(staticRoot, siteFile)}"` : `W/"${stat.size.toString(16)}-${stat.mtime.getTime().toString(16)}"`);
     if (filePath === path.join(staticRoot, "sw.js") || filePath === path.join(staticRoot, "scramjet/sw.js")
       || filePath.startsWith(path.join(staticRoot, "assets/sw/"))) {
       res.setHeader("Cache-Control", "no-cache");
-    } else if (reqUrl.split("?")[1] === "v=" + Math.floor(stat.mtimeMs).toString(36)) {
+    } else if (otherRelease) {
+      res.setHeader("Cache-Control", "no-store");
+    } else if (current && reqUrl.split("?")[1] === "v=" + version) {
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     } else if (mediaAssetExt.test(filePath)) {
       res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
@@ -263,7 +291,7 @@ fastify.addHook("onRequest", async (request, reply) => {
 // Game files aren't in Git (see game-assets.json). WEBGFA_LOCAL_GAMES=1 or --dev serves
 // edits in static/games before they're pushed to the CDN.
 registerGameAssets(fastify, GAME_CDN, {
-  localGames: dev || process.env.WEBGFA_LOCAL_GAMES === "1" ? path.join(staticRoot, "games") : undefined,
+  localGames: localGames ? path.join(staticRoot, "games") : undefined,
   servesPage: pathname => isHtmlRequest(normalizePath(pathname)),
 });
 interface BundleCdnEntry { base: string; keep: string[] }
@@ -320,7 +348,7 @@ async function pickMirror(key: string, urls: string[]): Promise<string | null> {
         url = await probeMirror(candidate);
         if (url) break;
       }
-      if (mirrorChoices.size > 50_000) mirrorChoices.clear();
+      if (mirrorChoices.size >= 5_000) mirrorChoices.delete(mirrorChoices.keys().next().value!);
       mirrorChoices.set(key, { url, expires: Date.now() + (url ? 6 * 3600_000 : 5 * 60_000) });
       return url;
     })().finally(() => mirrorProbes.delete(key));
@@ -341,6 +369,8 @@ fastify.addHook("onRequest", async (request, reply) => {
     return;
   }
   if (localBundleFile.test(file) || file.split("/").includes("..")) return;
+  // Mirrors answer a folder with a page of their own. The longest real name is under 200 characters.
+  if (file.endsWith("/") || file.length > 512) return;
   // State.io lists MP3 first, but the pinned bundle only ships the M4A soundtrack.
   if (match[1] === "05cfa1a7c25bbe3a2f44" && file === "state io/assets/sounds/track.mp3") {
     file = "state io/assets/sounds/track.m4a";
@@ -445,7 +475,7 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
   if (
     prefixesToIgnore.some((prefix) => reqPath.startsWith(prefix)) ||
     request.url.split("?")[0] === "/offline-page.html" ||
-    request.method !== "GET"
+    (request.method !== "GET" && request.method !== "HEAD")
   ) {
     return;
   }
@@ -472,15 +502,15 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
     if (!hasExtension && !originalPath.endsWith("/") && originalPath !== "/") {
       if (originalPath.startsWith("/games/bundle-files/")) {
         const assetRoot = path.resolve(staticRoot, "games", "bundle-files");
-        let assetPath: string;
         try {
-          assetPath = path.resolve(staticRoot, "." + decodeURIComponent(originalPath));
+          const assetPath = path.resolve(staticRoot, "." + decodeURIComponent(originalPath));
+          if (assetPath.startsWith(assetRoot + path.sep) &&
+              (gameAsset(assetPath.slice(staticRoot.length)) || fs.statSync(assetPath, { throwIfNoEntry: false })?.isFile())) {
+            return;
+          }
         } catch {
+          // Badly encoded, or a null byte that statSync refuses.
           return reply.code(400).send();
-        }
-        if (assetPath.startsWith(assetRoot + path.sep) &&
-            (gameAsset(assetPath.slice(staticRoot.length)) || fs.statSync(assetPath, { throwIfNoEntry: false })?.isFile())) {
-          return;
         }
       }
       // Redirect to version with trailing slash to fix relative URL resolution
@@ -508,7 +538,8 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
     }
     await serveHtmlFile(reqPath, request, reply, player, user, admin);
     // The admin panel's request log is analytics too, so test accounts stay out of it.
-    if (!isTestAccount(account)) await handleStatistics(request, user ?? "guest", sessionId);
+    // A HEAD request only asks if the page is there, so it is not a visit.
+    if (!isTestAccount(account) && request.method !== "HEAD") await handleStatistics(request, user ?? "guest", sessionId);
     return reply;
   }
 }
@@ -558,8 +589,9 @@ function requestPlayer(request: FastifyRequest) {
   return playerKey(session.startsWith("GUEST-ACCOUNT-") ? undefined : users.getBySessionId(session)?.username, session);
 }
 
+/** The page was asked for, but nobody is looking at it. */
 function isPrefetch(request: FastifyRequest) {
-  return [request.headers.purpose, request.headers["sec-purpose"]].some(value => String(value).includes("prefetch"));
+  return request.method === "HEAD" || [request.headers.purpose, request.headers["sec-purpose"]].some(value => String(value).includes("prefetch"));
 }
 
 function toolTag(request: FastifyRequest, name: string) {
@@ -654,15 +686,16 @@ let csvWriteLock: Promise<void> = Promise.resolve();
 function isHtmlRequest(path: string) {
   return (
     path === "/" ||
-    Boolean(path.match(/^\/([^\/?.#]+\/)*([^\/?.#]+\.html|[^\/?.#]+\/?)$/))
+    // Folder names may have dots (/games/ovo/1.4.4/index.html), but "." and ".." never pass.
+    Boolean(path.match(/^\/((?!\.{1,2}\/)[^\/?#]+\/)*([^\/?.#]+\.html|[^\/?.#]+\/?)$/))
   );
 }
 
 function normalizePath(reqPath: string): string {
   // Remove query strings, hashes, etc.
   const cleanPath = reqPath.split(/[?#]/)[0];
-  // Trim trailing slashes (except if it's just "/")
-  const trimmedPath = cleanPath.replace(/\/+$/, "") || "/";
+  // Trim trailing slashes (except if it's just "/"). The lookbehind keeps a long run of slashes from being tried from each one.
+  const trimmedPath = cleanPath.replace(/(?<!\/)\/+$/, "") || "/";
 
   // Split into parts
   const pathSegments = trimmedPath.split("/").filter(Boolean);
@@ -720,14 +753,14 @@ interface ResetPasswordRequest {
   password: string;
 }
 
-// Cloudflare tells browsers to cache JS and CSS for hours. Adding the file's
-// modification time to each local script and stylesheet URL makes a changed
-// file load under a new URL, so no cache can serve an old copy.
+// Cloudflare tells browsers to cache JS and CSS for hours. Adding the start of the
+// file's checksum to each local script and stylesheet URL makes a changed file
+// load under a new URL, so no cache can serve an old copy, and an unchanged one keeps its URL.
 const assetRef = /(<(?:script|link)\b[^>]*?\s(?:src|href)=["'])([^"'?#]+\.(?:js|css))(["'])/gi;
 // For tags added to imported game pages, which skip versionAssets.
 function stampedAsset(urlPath: string) {
   try {
-    return `${urlPath}?v=${Math.floor(fs.statSync(path.resolve(__dirname, "../static", urlPath.slice(1))).mtimeMs).toString(36)}`;
+    return `${urlPath}?v=${siteStamp(staticRoot, urlPath)}`;
   } catch {
     return urlPath;
   }
@@ -738,7 +771,7 @@ function panicTag(defer = false) {
 }
 
 // Save sync and shared ES modules import each other by plain URL. Browsers apply an
-// import map to those imports, so each one loads under its own modification-time stamp.
+// import map to those imports, so each one loads under its own stamp.
 const saveModules = ["save-sync.js", "save-engine.js", "save-units.js", "game-idb.js", "taste-visit.js", "frame-debug.js", "app-logins.js"].map(name => "/assets/js/" + name);
 function saveImportMap(extraModules: string[] = []) {
   const imports = Object.fromEntries([...saveModules, ...extraModules].map(url => [url, stampedAsset(url)]));
@@ -749,14 +782,34 @@ function escapeAttr(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/** The first tag that matches `pattern` as a real tag. One inside a comment or a script is only text. */
+function findTag(html: string, pattern: RegExp) {
+  const next = new RegExp(`<!--|<script\\b[^>]*>|${pattern.source}`, "gi");
+  for (let match = next.exec(html); match; match = next.exec(html)) {
+    const skip = match[0] === "<!--" ? /-->/g : /^<script\b/i.test(match[0]) ? /<\/script\s*>/gi : null;
+    if (!skip) return { index: match.index, end: next.lastIndex };
+    skip.lastIndex = next.lastIndex;
+    // Left open, it takes the rest of the page.
+    if (!skip.exec(html)) return;
+    next.lastIndex = skip.lastIndex;
+  }
+}
+
 function versionAssets(html: string, pagePath: string, staticDir: string): string {
   return html.replace(assetRef, (match, before: string, ref: string, after: string) => {
     if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(ref)) return match;
     const urlPath = ref.startsWith("/") ? ref : path.posix.join(path.posix.dirname(pagePath), ref);
     const file = path.resolve(staticDir, urlPath.slice(1));
     if (!file.startsWith(staticDir + path.sep)) return match;
+    // A game file on disk is a local edit, which is only served in development.
+    if (!urlPath.startsWith("/games/") || localGames) {
+      try {
+        return `${before}${ref}?v=${siteStamp(staticDir, urlPath)}${after}`;
+      } catch { /* Not on disk. */ }
+    }
     try {
-      return `${before}${ref}?v=${Math.floor(fs.statSync(file).mtimeMs).toString(36)}${after}`;
+      const asset = gameAsset(decodeURIComponent(urlPath));
+      return asset ? `${before}${ref}?v=${stampOf(asset.sha256)}${after}` : match;
     } catch {
       return match;
     }
@@ -801,7 +854,6 @@ async function serveHtmlFile(
     }
 
     // Game pages come from the CDN through a local cache unless a dev copy is on disk.
-    const localGames = dev || process.env.WEBGFA_LOCAL_GAMES === "1";
     const cdnPage = normalizedPath.startsWith("/games/") && !(localGames && fs.existsSync(fullPath)) ? gameAsset(normalizedPath) : undefined;
     const imported = /^\/games\/(?:downloaded|bundle-files|standalone|recovered-gn|recovered-lfg|vendor-gn|vendor-weblfg|emu[^/]*)\//.test(normalizedPath);
     let large: LargePage | null = null;
@@ -829,6 +881,10 @@ async function serveHtmlFile(
       headExtras.push(`<script>window.Image = class extends Image {
         constructor(...args) { super(...args); this.crossOrigin = "anonymous"; }
       };</script>`);
+    }
+    // The page's folder has the ROM but no emulator. It uses the one from the 99v games.
+    if (normalizedPath === "/games/smart-ball/index.html") {
+      headExtras.push(`<script>EJS_pathtodata = "/games/99v-games/emu/data/";</script>`);
     }
     if (html.includes("/assets/css/webgfa.css") && !html.includes("fonts.googleapis.com")) {
       headExtras.push(GOOGLE_FONTS_TAGS);
@@ -862,7 +918,12 @@ async function serveHtmlFile(
       headExtras.push(`<meta name="webgfa-quasar" data-controller="${stampedAsset("/assets/js/quasar-toolbar.js")}" ` +
         `data-island="${stampedAsset("/assets/js/quasar-island.js")}" data-css="${stampedAsset("/assets/css/quasar-island.css")}">`);
     }
+    // A game's own "var config" can't share a page with this one, and its script would not run at all. Only the 99v
+    // games and pages with our own scripts read it.
+    const usesConfig = !normalizedPath.startsWith("/games/") || normalizedPath.startsWith("/games/99v-games/") ||
+      html.includes("wg-nav") || html.includes("/assets/js/site.js");
     const filteredTags = imported ? [] : extraTags.filter((tag) => {
+      if (tag === configTag && !usesConfig) return false;
       if (noSelfplay && tag.includes("/selfplay/bg.js")) return false;
       return !Object.entries(excludedTags).some(([pathKey, excludedTag]) => {
         const isMatchingPath =
@@ -889,11 +950,12 @@ async function serveHtmlFile(
     if (!offline) headExtras.push(`<meta name="webgfa-user" content="${escapeAttr(user ?? "guest")}">`);
 
     // Start capturing diagnostics before the page's own scripts. Some games ship without a head tag.
-    const head = /<head\b[^>]*>/i;
-    if (head.test(html)) {
-      html = html.replace(head, opening => opening + headExtras.join("") + panicTag(isToolbar));
-    } else if (/<body\b[^>]*>/i.test(html)) {
-      html = html.replace(/<body\b[^>]*>/i, opening => opening + panicTag());
+    const head = findTag(html, /<head\b[^>]*>/);
+    const body = head ? undefined : findTag(html, /<body\b[^>]*>/);
+    if (head) {
+      html = html.slice(0, head.end) + headExtras.join("") + panicTag(isToolbar) + html.slice(head.end);
+    } else if (body) {
+      html = html.slice(0, body.end) + panicTag() + html.slice(body.end);
     } else {
       filteredTags.unshift(panicTag());
     }
@@ -916,7 +978,7 @@ async function serveHtmlFile(
     }
     if (game) {
       try {
-        const view = recordGameView(player, ...game);
+        const view = request.method === "HEAD" ? "" : recordGameView(player, ...game);
         // Tells save-sync.js which game owns the saves this page writes.
         filteredTags.push(`<script type="module" src="${stampedAsset("/assets/js/save-sync.js")}" data-save-game="${encodeURIComponent(game[0])}"></script>`);
         filteredTags.push(`<script type="module" src="${stampedAsset("/assets/js/game-activity.js")}" data-game="${encodeURIComponent(game[0])}" data-view="${view}"></script>`);
@@ -938,10 +1000,9 @@ async function serveHtmlFile(
     } else if (isToolbar && html.includes("<!-- toolbar-assets -->")) {
       // Let the toolbar create its page before any external styles or scripts can block parsing.
       html = html.replace("<!-- toolbar-assets -->", () => filteredTags.join(""));
-    } else if (!html.includes("<body>")) {
-      html += filteredTags.join("");
     } else {
-      html = html.replace("<body>", "<body>" + filteredTags.join(""));
+      const at = findTag(html, /<body>/)?.end ?? html.length;
+      html = html.slice(0, at) + filteredTags.join("") + html.slice(at);
     }
     if (!imported) html = versionAssets(html, normalizedPath, staticDir);
     // Lets the debug menu's CPU profiler use the JS Self-Profiling API on this page (it only samples while

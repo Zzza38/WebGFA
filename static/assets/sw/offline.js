@@ -80,6 +80,21 @@
     return rootFiles.has(name) || /^\/assets\/(?:js|css|json|media|fonts|icons)\/.+\.[^/]+$/i.test(name);
   }
 
+  // Pages link a game's own scripts and styles with ?v= and the start of the file's checksum.
+  function gameStamp(url) {
+    const stamp = url.searchParams.get("v");
+    return url.searchParams.size === 1 && /^[0-9a-f]{10}$/.test(stamp) && playable(safeName(url)) ? stamp : "";
+  }
+
+  function matchesStamp(sha256, stamp) {
+    try {
+      const bytes = atob(sha256.replaceAll("-", "+").replaceAll("_", "/"));
+      return [...bytes.slice(0, 5)].map(byte => byte.charCodeAt(0).toString(16).padStart(2, "0")).join("") === stamp;
+    } catch {
+      return false;
+    }
+  }
+
   function gameGroup(url) {
     const name = safeName(url);
     if (!playable(name)) return "";
@@ -218,7 +233,7 @@
     });
   }
 
-  // Every deploy gives site files a new ?v= stamp. Drop the copies the new one replaces.
+  // A changed site file gets a new ?v= stamp. Drop the copies the new one replaces.
   async function dropOlderVersions(state, href) {
     const url = new URL(href);
     if (!url.searchParams.has("v") || url.searchParams.size !== 1) return;
@@ -470,7 +485,9 @@
   async function asset(request, fetchNetwork, group, preferred, defer, expectedSize, force = false) {
     const url = new URL(request.url);
     // Keep version stamps and other queries. Redirects still use the requested site URL as their key.
-    const urlKey = url.href;
+    // A stamped game file is saved under its plain URL, the one the list in warmGame has, so it is never saved twice.
+    const gameVersion = gameStamp(url);
+    const urlKey = gameVersion ? url.origin + url.pathname : url.href;
     const state = await openIndex().catch(() => null);
     const entry = state?.entries.get(urlKey);
     const cached = entry && await state.cache.match(urlKey).catch(() => undefined);
@@ -481,12 +498,14 @@
     const stamped = url.searchParams.has("v");
     // New cartridges arrive while the site is open. Keep the last index for offline launches.
     if (url.pathname === "/games/99v-games/emu/cdn.json") force = true;
-    if (cached && !force) {
-      record(urlKey, "device", cached);
+    // The page asks for another version than the saved one, which stays as the answer when the network fails.
+    const otherVersion = Boolean(gameVersion && cached && entry.sha256 && !matchesStamp(entry.sha256, gameVersion));
+    if (cached && !force && !otherVersion) {
+      record(request.url, "device", cached);
       defer(addOwner(urlKey, group));
       if (!stamped && isShell && Date.now() - entry.stored > 60_000) {
         defer(refreshAsset(request, fetchNetwork, "", preferred, expectedSize));
-      } else if (!stamped && !isShell && Date.now() - entry.stored > REFRESH) {
+      } else if ((!stamped || (gameVersion && !entry.sha256)) && !isShell && Date.now() - entry.stored > REFRESH) {
         defer(refreshChanged(request, fetchNetwork, group, preferred, entry, expectedSize));
       }
       return cached;
@@ -502,29 +521,32 @@
       } else {
         defer(response.catch(() => {}).then(() => Promise.allSettled(jobs)));
       }
-      return await response;
+      const answer = await response;
+      if (otherVersion && !answer.ok) throw new Error("The new version did not load");
+      return answer;
     } catch (error) {
-      if (cached) return record(urlKey, "device", cached, "network failed"), cached;
+      if (cached) return record(request.url, "device", cached, "network failed"), cached;
       if (state && (!url.search || (stamped && url.searchParams.size === 1))) {
         url.search = "";
         const fallback = await state.cache.match(url.href);
-        if (fallback) return record(urlKey, "device", fallback, "older saved copy"), fallback;
+        if (fallback) return record(request.url, "device", fallback, "older saved copy"), fallback;
         if (isShell) {
           const newest = [...state.entries].filter(([key]) => key.startsWith(url.href + "?v=") &&
             new URL(key).searchParams.size === 1).sort((a, b) => b[1].stored - a[1].stored)[0];
           if (newest) {
             const previous = await state.cache.match(newest[0]);
-            if (previous) return record(urlKey, "device", previous, "older saved copy"), previous;
+            if (previous) return record(request.url, "device", previous, "older saved copy"), previous;
           }
         }
       }
-      record(urlKey, "failed", null);
+      record(request.url, "failed", null);
       throw error;
     }
   }
 
   async function loadAsset(request, network, group, preferred, defer, size) {
     const url = toUrl(request.url);
+    const key = gameStamp(url) ? url.origin + url.pathname : request.url;
     const version = url.searchParams.get("v");
     const path = version && /^[a-z0-9]{7,}$/i.test(version) ? url.pathname + "?v=" + version : url.pathname;
     const pendingHash = url.origin === origin || isBundle(url.pathname) ? contentHash(path) : Promise.resolve();
@@ -533,7 +555,7 @@
     const peer = await fromPeer(request.url, hash, client);
     if (peer) {
       record(request.url, "peer", peer);
-      defer(save(request.url, peer.clone(), hash.size, group, hash.sha256));
+      defer(save(key, peer.clone(), hash.size, group, hash.sha256));
       return peer;
     }
     const response = await network(request, true);
@@ -541,7 +563,7 @@
     if (response.type === "error") throw new Error("The asset network request failed");
     if (publicBytes(response, url)) {
       const copy = response.clone();
-      defer(pendingHash.then(metadata => saveNetwork(request.url, copy, group, metadata, size)));
+      defer(pendingHash.then(metadata => saveNetwork(key, copy, group, metadata, size)));
       return decoded(response);
     }
     return response;
@@ -608,7 +630,10 @@
   }
 
   function warmGame(url, network, group) {
-    if (!group || warming.has(group)) return warming.get(group) || Promise.resolve();
+    if (!group) return Promise.resolve();
+    // Two games can share a bundle, and the server lists the files of the one that is open.
+    const page = group + pageUrl(url).pathname;
+    if (warming.has(page)) return warming.get(page);
     const work = nextWarm.catch(() => {}).then(async () => {
       const query = new URLSearchParams({ path: url.pathname + url.search });
       const answer = await metadataRequest("/api/content-hashes/game?" + query).catch(() => null);
@@ -635,8 +660,8 @@
         }
         await Promise.allSettled(jobs);
       }
-    }).finally(() => warming.delete(group));
-    warming.set(group, work);
+    }).finally(() => warming.delete(page));
+    warming.set(page, work);
     nextWarm = work;
     return work;
   }
