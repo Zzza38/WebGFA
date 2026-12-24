@@ -7,7 +7,7 @@
 //  - On a device with nothing synced yet, offers to load the account's saves (or save this
 //    device's saves to the account). Asked once per account per device.
 import * as engine from "./save-engine.js";
-import { cleanData, isGameCookie, isGameDatabase, isGameStorageKey } from "./save-units.js";
+import { cleanData, isGameCookie, isGameDatabase, isGameStorageKey, parseUnitId } from "./save-units.js";
 
 const home = new URL("/", import.meta.url);
 const tag = document.querySelector("script[data-save-game]");
@@ -48,16 +48,29 @@ let playedHere = false;
 let lastWritesPersistAt = 0;
 let writesPersistTimer = 0;
 
+function notePlayed() {
+    if (!playedHere || !player) return;
+    engine.notePlayer(myGame, player);
+    playedHere = false;
+}
+
+// Changes this page couldn't see being made: those from while it loaded, and databases a worker writes. The first full scan
+// can also find what the last player's worker wrote, so only later ones count.
+let loading = true;
+let scanned = false;
+function noteUnseen({ detail: { changed = [] } }) {
+    playedHere ||= changed.some(({ id, unit, game, at, user }) => game === myGame && !user && at >= performance.timeOrigin
+        && ((unit?.kind ?? parseUnitId(id)?.kind) === "db" ? scanned : loading));
+    notePlayed();
+}
+
 // Records "this page just wrote these keys/databases at this exact millisecond" in a small
 // separate localStorage entry synchronously so it survives immediate unload/navigation.
 function flushWrites() {
     if (!pendingWriteNotes.size) return;
     if (writesPersistTimer) { clearTimeout(writesPersistTimer); writesPersistTimer = 0; }
-    engine.noteRecentWrites(pendingWriteNotes, myGame);
-    if (playedHere && player) {
-        engine.notePlayer(myGame, player);
-        playedHere = false;
-    }
+    engine.noteRecentWrites(pendingWriteNotes, myGame, player);
+    notePlayed();
     pendingWriteNotes.clear();
     lastWritesPersistAt = Date.now();
 }
@@ -286,7 +299,7 @@ const pendingDbAfter = new Map();
 
 function onDatabaseCommitted(dbName, committedAt, deleted = false) {
     if (!dbName || !isGameDatabase(dbName) || engine.isWriteSuppressed()) return;
-    noteWrite("db:" + dbName, committedAt);
+    noteWrite("db:" + dbName, committedAt, false);
     if (activeDbCaptures.has(dbName)) {
         pendingDbAfter.set(dbName, { at: committedAt, deleted });
         return;
@@ -661,6 +674,7 @@ async function initUploadSchedule(before) {
     // What a player starts right after signing in counts as theirs, also when the game saves before this script runs.
     const user = await engine.currentUser();
     if (myGame) player = user;
+    notePlayed();
     if (user && engine.readState().signedIn?.user !== user) await engine.noteUser(user, { before });
     const state = engine.readState();
     if (state.uploadDueAt) {
@@ -1172,9 +1186,13 @@ function start() {
         heartbeat();
         setInterval(heartbeat, 10_000);
         // Catch any quick writes that occurred before this module loaded.
-        runQuickFlush().catch(() => {});
+        window.addEventListener("webgfa:saves-changed", noteUnseen);
+        runQuickFlush().finally(() => { loading = false; });
         const initialDelay = engine.readState().baselineAt ? 2_000 : 50;
-        setTimeout(() => fullScan().then(() => scheduleAdaptiveFullScan()), initialDelay);
+        setTimeout(() => fullScan().then(() => {
+            scanned = true;
+            scheduleAdaptiveFullScan();
+        }), initialDelay);
     } else if (isWrapper) {
         if (!engine.readState().baselineAt) {
             setTimeout(() => fullScan().then(() => scheduleAdaptiveFullScan()), 500);

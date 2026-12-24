@@ -510,8 +510,9 @@ function readWrites() {
     try { return JSON.parse(localStorage.getItem(WRITES_KEY) ?? "{}") ?? {}; } catch { return {}; }
 }
 
-// `entries` may be an iterable of ids (strings) or a Map / iterable of [id, timestamp] pairs.
-export function noteRecentWrites(entries, game) {
+// `entries` may be an iterable of ids (strings) or a Map / iterable of [id, timestamp] pairs. A game can write a database
+// without changing it, so `user` is only the player once a scan finds a change.
+export function noteRecentWrites(entries, game, user) {
     const now = Date.now();
     const writes = Object.fromEntries(Object.entries(readWrites()).filter(([, entry]) => entry && now - entry.at < WRITES_TTL));
     for (const item of entries) {
@@ -521,14 +522,14 @@ export function noteRecentWrites(entries, game) {
         } else if (Array.isArray(item) && typeof item[0] === "string") {
             const at = typeof item[1] === "number" && Number.isFinite(item[1]) ? item[1] : now;
             const prev = writes[item[0]];
-            writes[item[0]] = { game: game ?? prev?.game ?? null, at };
+            writes[item[0]] = { game: game ?? prev?.game ?? null, at, user: item[0].startsWith("db:") && user || undefined };
         }
     }
     try { localStorage.setItem(WRITES_KEY, JSON.stringify(writes)); } catch { /* full storage */ }
 }
 
-// The accounts that changed each game here since it was last synced or loaded. Only the page that makes a change notes
-// it, at once, so no other page can be first or take the credit.
+// The accounts that changed each game here since it was last synced or loaded. Only the page that makes a change says who
+// played, at once, so no other page can be first or take the credit.
 const PLAYERS_KEY = "webgfa.saves.players";
 
 function readPlayers() {
@@ -664,7 +665,7 @@ export async function recordChanges(data, attribute, options = true) {
                 state.owners[unit.id] = { game, how: "seen", at: unitAt || now };
             }
             if (unitAt > latestLiveAt) latestLiveAt = unitAt;
-            changed.push({ unit, game, at: unitAt });
+            changed.push({ unit, game, at: unitAt, user: recentFresh?.user });
             dirty = true;
         }
 
@@ -705,7 +706,7 @@ export async function recordChanges(data, attribute, options = true) {
                 state.gameEvents[eventGame] = { at: delAt, src: label, from: "here" };
             }
             if (delAt > latestLiveAt) latestLiveAt = delAt;
-            changed.push({ id, unit: null, game, at: delAt, deleted: true });
+            changed.push({ id, unit: null, game, at: delAt, deleted: true, user: recentFresh?.user });
         }
 
         if (scope === "full" && !state.baselineAt) {
@@ -718,7 +719,9 @@ export async function recordChanges(data, attribute, options = true) {
         }
 
         for (const item of changed) {
-            if (item.game !== null) addLog(state, item.game, `Changed while playing on ${label}`, item.at || now);
+            if (item.game === null) continue;
+            addLog(state, item.game, `Changed while playing on ${label}`, item.at || now);
+            if (item.user) notePlayer(item.game, item.user);
         }
         // Log once per game per minute, not once per key.
         for (const game of Object.keys(state.log)) {

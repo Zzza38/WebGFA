@@ -360,6 +360,45 @@ test('a renamed account keeps syncing on every device without questions', async 
   }
 });
 
+test('opening a game that writes its database again without a change does not count as playing it', async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  const saved = () => db.prepare("SELECT data FROM game_saves WHERE username = ? AND game = 'Alpha'").pluck().get(alice);
+  const write = (page, level) => page.evaluate(level => new Promise((resolve, reject) => {
+    const request = indexedDB.open('alpha-saves');
+    request.onupgradeneeded = () => request.result.createObjectStore('slots');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const transaction = request.result.transaction('slots', 'readwrite');
+      transaction.objectStore('slots').put({ level }, 'one');
+      transaction.oncomplete = () => { request.result.close(); resolve(); };
+    };
+  }), level);
+  const open = async user => { device.user = user; return visit('/games/alpha/'); };
+  let page = await open(alice);
+  await write(page, 'level-one');
+  await until(() => saved()?.includes('level-one'), "Alice's upload");
+  await page.close();
+  page = await open(bob);
+  await write(page, 'level-one');
+  await pause(500);
+  await page.close();
+  page = await open(alice);
+  await write(page, 'level-two');
+  await until(() => saved().includes('level-two'), "Alice's next upload");
+  await page.close();
+  // A real change does count, also when Bob leaves right after it.
+  page = await open(bob);
+  await write(page, 'level-bob');
+  await page.close();
+  page = await open(alice);
+  await until(() => page.evaluate(bob => localStorage.getItem('webgfa.saves.players')?.includes(bob), bob), 'the note');
+  await write(page, 'level-new');
+  await sync(device);
+  await pause(1500);
+  assert.ok(saved().includes('level-two'));
+});
+
 test('a game left open during a rename does not stop uploads', async t => {
   const { device, visit } = await computer(t);
   const old = account('alice'), name = 'renamed' + count;

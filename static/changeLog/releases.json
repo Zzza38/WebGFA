@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.207",
+    "date": "2026-12-24",
+    "note": "Opening a game on a shared browser without changing its save no longer holds up the other player's saves."
+  },
+  {
     "version": "2.0.206",
     "date": "2026-12-24",
     "note": "Renaming an account while a game is open no longer stops that game's saves from reaching your account."
