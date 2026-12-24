@@ -12,7 +12,8 @@
 //   *word*   same as a bare word: anywhere.
 // Name parts are split at spaces, punctuation and lower-to-upper case changes ("BigAss" -> "big", "ass").
 // Allowed words are cut out of the name before checking, so "Scunthorpe" can be allowed while the word
-// inside it stays blocked everywhere else.
+// inside it stays blocked everywhere else. An allowed word doesn't excuse a blocked one that starts its own part
+// of the name: "his_hits" passes, but the same letters split as "hi" and the swear word don't.
 //
 // The default lists are ROT13 below so the words don't sit in the source as plain text. An admin can change
 // the lists from the admin panel; the edited lists are kept in metadata and replace the defaults.
@@ -27,10 +28,13 @@ const DEFAULT_MILD = ["*shpx*", "*fuvg*", "phag*", "ovgpu*", "fyhg*", "juber*", 
   "nffubyr*", "qvpxurnq*", "pbpxfhpx*", "=nff", "=qvpx", "=pbpx", "=phz", "=gvgf", "=gvggl", "=chffl", "=cravf", "=intvan",
   "=frk", "=frkl", "=encr", "=encvfg", "=onfgneq", "=gjng", "=obbo", "=obbof", "=ergneq", "=ergneqrq", "=ubr", "=ahqr",
   "=ahqrf", "=ubeal", "=grfgvpyr", "=frzra", "=nany"].map(rot13);
-// The last five are clicker, kicker, clicked, kicked and hell, which the c/k and i/l swaps would turn into slurs.
+// The second line is clicker, kicker, clicked, kicked and hell, which the c/k and i/l swaps would turn into slurs.
 // Bare "click" and "kick" stay off the list, because they would let a misspelled slur through.
+// The rest are phrases like "push it" and "boss hit", which run together into a blocked word.
 const DEFAULT_ALLOWED = ["fphagubecr", "cravfgbar", "fuvgnxr", "fuvvgnxr", "pbpxohea", "zvqqyrfrk", "zngfhfuvgn",
-  "pyvpxre", "xvpxre", "pyvpxrq", "xvpxrq", "uryy"].map(rot13);
+  "pyvpxre", "xvpxre", "pyvpxrq", "xvpxrq", "uryy",
+  "chfuvg", "fznfuvg", "pnfuvg", "penfuvg", "ehfuvg", "genfuvg", "jnfuvg", "jvfuvg",
+  "svavfuvg", "chavfuvg", "obffuvg", "uvfuvg"].map(rot13);
 
 const BLOCKED_KEY = "username_filter_blocked";
 const ALLOWED_KEY = "username_filter_allowed";
@@ -134,23 +138,35 @@ function withoutAllowed(text: string, allowed: string[]) {
   return out;
 }
 
+/** The rest of the name from the start of each part, leaving out parts where an allowed word starts. */
+function partStarts(split: string[], allowed: string[]) {
+  return split.map((_, index) => split.slice(index).join("")).filter(rest => !allowed.some(word => rest.startsWith(word)));
+}
+
+// The patterns slow down with the cube of the length, so a name of thousands of letters would hold up the server.
+const MAX_CHECKED = 50;
+
 /** The blocked word a name matches, or null. Only for admin tools: users only ever see NAME_NOT_ALLOWED. */
-export function blockedWord(name: string): string | null {
+export function blockedWord(fullName: string): string | null {
+  const name = fullName.slice(0, MAX_CHECKED);
   const { rules, allowed } = lists();
   const whole = withoutAllowed(squash(name), allowed).split(" ").filter(Boolean);
-  const pieces = parts(name).flatMap(part => withoutAllowed(part, allowed).split(" ")).filter(Boolean);
+  const split = parts(name);
+  const starts = partStarts(split, allowed);
+  const pieces = split.flatMap(part => withoutAllowed(part, allowed).split(" ")).filter(Boolean);
   // The squashed whole name also counts as one part, so "f_u_c_k" and "a.s.s" are caught as whole words.
   const candidates = [...pieces, ...whole];
   for (const rule of rules) {
-    if (rule.mode === "anywhere" ? whole.some(text => rule.pattern.test(text)) : candidates.some(part => rule.pattern.test(part))) {
-      return rule.word;
-    }
+    const matches = rule.mode === "anywhere"
+      ? whole.some(text => rule.pattern.test(text)) || starts.some(rest => rest.search(rule.pattern) === 0)
+      : candidates.some(part => rule.pattern.test(part));
+    if (matches) return rule.word;
   }
   return null;
 }
 
 export function usernameAllowed(name: string) {
-  return blockedWord(name) === null;
+  return name.length <= MAX_CHECKED && blockedWord(name) === null;
 }
 
 export interface FilterLists { blocked: string[]; allowed: string[]; edited: boolean }

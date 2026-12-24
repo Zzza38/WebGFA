@@ -1,5 +1,17 @@
 [
   {
+    "version": "2.0.182",
+    "date": "2026-12-23",
+    "notes": [
+      "Deleting a game from your account always keeps a copy as a save state, even when your space is almost full.",
+      "A 31st save state asks you to delete one first instead of quietly removing your oldest.",
+      "Logging in keeps your guest favorites, and playtime keeps counting for games open in other tabs.",
+      "A sign-up you never finished no longer holds its username and email, and you can fix the capitals of your name while signing up.",
+      "Moving a save to the right game now sticks, and usernames like PushIt and boss_hit are allowed.",
+      "The home page no longer skips some games and repeats others as you scroll."
+    ]
+  },
+  {
     "version": "2.0.181",
     "date": "2026-12-23",
     "notes": [

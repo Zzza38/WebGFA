@@ -560,7 +560,9 @@ async function deleteAccount(games) {
     });
     if (!ok) return;
     await runTask("Deleting…", async () => {
-        const deleted = await engine.deleteFromAccount(items.map(item => item.game), model.user);
+        const { deleted, kept } = await engine.deleteFromAccount(items.map(item => item.game), model.user);
+        if (kept.length) throw new Error(`Couldn't delete ${names(kept)}. Your account has no room to keep a copy, so delete some save states first.`);
+        if (!deleted.length) return `${items.length === 1 ? "That save was" : "Those saves were"} already gone from your account.`;
         return `Deleted ${plural(deleted.length, "game")} from your account.`;
     });
 }

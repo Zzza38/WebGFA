@@ -24,8 +24,8 @@ form.addEventListener('submit', function (event) {
     })
         .then(async response => {
             if (response.ok) {
-                // Login ignores capitalization, so the key has to use the account's real spelling.
-                const account = response.headers.get('X-WebGFA-Username') || username;
+                // Login ignores capitalization and spaces around the name, so the key has to use the account's real spelling.
+                const account = response.headers.get('X-WebGFA-Username') || username.trim();
                 const problem = await window.WebGFA.confirmSignIn(account);
                 if (problem) return problem;
                 const keyFor = account === username ? appKey : import('/assets/js/app-logins.js')

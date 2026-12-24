@@ -127,6 +127,11 @@ test('renames refuse taken, invalid, blocked and haunted names', () => {
   assert.ok(users.get('Alpha'), 'nothing moved');
   // Changing only the capitals of your own name is fine.
   assert.equal(rename.renameAccount('Alpha', 'ALPHA', { by: 'admin' }).ok, true);
+  assert.equal(rename.renameAccount('ALPHA', 'Alpha', { by: 'admin' }).ok, true, 'and back');
+  // Unless a deleted account left data behind under that spelling.
+  plant('lb_current', 'player', 'account:alpha');
+  refuse('alpha', 409);
+  assert.equal(db.prepare("SELECT count(*) n FROM lb_current WHERE player = 'account:alpha'").get().n, 1);
 });
 
 test('the request log follows the rename', () => {
@@ -148,4 +153,12 @@ test('a required rename keeps the old name as a login until a new name is chosen
   assert.equal(rename.renameRequired('Golf'), false);
   assert.equal(rename.accountForOldName('Foxtrot'), undefined);
   assert.equal(rename.chooseNewUsername('Golf', 'Hotel').status, 409, 'nothing to choose once done');
+});
+
+test('other capitals do not count as a new username', () => {
+  makeAccount('Badname');
+  rename.setRenameRequired('Badname', true, 'admin');
+  for (const name of ['badname', 'BADNAME', 'Badname']) assert.equal(rename.chooseNewUsername('Badname', name).status, 409, name);
+  assert.equal(rename.renameRequired('Badname'), true);
+  assert.equal(rename.chooseNewUsername('Badname', 'Goodname').ok, true);
 });

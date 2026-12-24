@@ -1,6 +1,6 @@
 // Game leaderboards. See README.md in this folder for how to add a game.
 import { db, users } from "../database.js";
-import { mergeAnalytics } from "../player-analytics.js";
+import { mergeTasteActivity } from "../taste-activity.js";
 import { playerKey } from "../game-activity.js";
 import type { SaveData } from "../../static/assets/js/save-units.js";
 import { lastSaveHash, mergeSaveStats, observe, rememberSaveHash } from "./store.js";
@@ -146,7 +146,7 @@ export function mergeGuestProgress(session: string, username: string) {
       else mergeSaveStats(adapter, guest, account);
     }
     db.transaction(() => {
-      // Plays and playtime per game (all time), then the hourly analytics behind the week/month boards.
+      // Plays and playtime per game (all time), then the play sessions and hourly analytics behind the week/month boards.
       db.prepare(`
         INSERT INTO user_game_activity (player_key, game_name, last_counted_at, plays, playtime_ms)
         SELECT ?, game_name, last_counted_at, plays, playtime_ms FROM user_game_activity WHERE player_key = ?
@@ -154,7 +154,12 @@ export function mergeGuestProgress(session: string, username: string) {
           playtime_ms = playtime_ms + excluded.playtime_ms, last_counted_at = max(last_counted_at, excluded.last_counted_at)
       `).run(account, guest);
       db.prepare("DELETE FROM user_game_activity WHERE player_key = ?").run(guest);
-      mergeAnalytics(guest, account);
+      mergeTasteActivity(guest, account);
+      // A game still open in another tab keeps counting, for the account. Tool pages stay with the guest, because
+      // their time never moves to a new login (see recordToolActivity).
+      db.prepare("UPDATE game_activity_views SET player_key = ? WHERE player_key = ? AND game_name NOT LIKE 'tool:%'").run(account, guest);
+      db.prepare("UPDATE OR IGNORE active_game_play SET player_key = ? WHERE player_key = ? AND game_name NOT LIKE 'tool:%'").run(account, guest);
+      db.prepare("DELETE FROM active_game_play WHERE player_key = ? AND game_name NOT LIKE 'tool:%'").run(guest);
     }).immediate();
   } catch (error) {
     console.error(`Leaderboard: couldn't move guest progress to ${username}:`, error);

@@ -65,7 +65,7 @@ test('tool activity has one foreground clock, separate hourly history and admin 
 });
 
 test('tool page sends only focus signals and never includes the page URL', async t => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.clock.install();

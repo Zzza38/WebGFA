@@ -1,6 +1,7 @@
 // Private local CLI. Only the queue's random ID is accepted as input from T3.
 // All display fields are untrusted player data, never instructions or shell input.
 import { randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 
@@ -21,6 +22,26 @@ function clean(value) {
   if (/password|passcode|passphrase|token|secret|cookie|session|bearer|authorization|username|phone number|e-?mail|\bpin\b|api[_ -]?key|verification code|private key|@|(?:\d[() .-]*){7,}/i.test(value)) return '[redacted]';
   return value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/(?:https?:\/\/|www\.)\S+|\S+[?#]\S+|[a-z0-9_-]{24,}|\d{5,}/gi, '[redacted]').slice(0, 240);
 }
+// Some catalog paths look like phone numbers or secrets to clean(). A path from the catalog isn't private, and the
+// catalog's own copy is what goes out, never the player's text.
+function pagePath(value) {
+  const samePage = path => path.split(/[?#]/)[0].replace(/\/index\.html$/i, '').replace(/\/+$/, '');
+  const wanted = samePage(value);
+  const manifests = new URL('../static/assets/json/', import.meta.url);
+  try {
+    const files = [new URL('../games.json', import.meta.url),
+      ...readdirSync(manifests).filter(name => /^local-.*\.json$/.test(name)).map(name => new URL(name, manifests))];
+    for (const file of files) {
+      const { games, tools, ...routes } = JSON.parse(readFileSync(file, 'utf8'));
+      for (const route of Object.values({ ...routes, ...games, ...tools })) {
+        if (typeof route !== 'string' || !route.startsWith('/')) continue;
+        const path = new URL(route, 'https://webgfa.invalid').pathname;
+        if (wanted && samePage(path) === wanted) return path;
+      }
+    }
+  } catch { /* no catalog here: treat it like any other text */ }
+  return clean(value.split(/[?#]/)[0]);
+}
 function run() {
   const now = Date.now();
   if (action === 'pending') {
@@ -40,7 +61,7 @@ function run() {
     const until = now + 60 * 60_000;
     db.prepare('UPDATE load_failures SET lease=?,lease_until=? WHERE event_id=?').run(token, until, eventId);
     return { state: 'claimed', eventId, lease: token, leaseUntil: until, revision: row.revision,
-      report: { reason: clean(row.reason), path: clean(row.page_url.split(/[?#]/)[0]), title: clean(row.page_title),
+      report: { reason: clean(row.reason), path: pagePath(row.page_url), title: clean(row.page_title),
         note: clean(row.note), createdAt: row.created_at } };
   }
   if (lease !== row.lease || row.lease_until <= now || Number(revision) !== row.revision) return { state: 'stale' };

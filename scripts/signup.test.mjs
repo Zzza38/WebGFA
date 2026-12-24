@@ -152,7 +152,7 @@ test('the export and the user details hold the current saves', async () => {
   const details = await app.inject({ url: '/api/admin-get-user-details?username=Saver', cookies: { uid: 'boss-session' } });
   assert.equal(details.json().save.localStorage.best, '10');
   const list = await app.inject({ url: '/api/admin-get-users', cookies: { uid: 'boss-session' } });
-  assert.equal(list.json().users.find(user => user.username === 'Untouched').saveDataSize, backup.length);
+  assert.equal(list.json().users.find(user => user.username === 'Untouched').password, 'x');
 });
 
 test('account lookups leave the old backup out, and updates and renames keep it', () => {
@@ -167,4 +167,118 @@ test('account lookups leave the old backup out, and updates and renames keep it'
   assert.equal(rename.renameAccount('Backup', 'Kept', { by: 'Boss' }).ok, true);
   assert.equal(users.getSaveData('Kept'), backup);
   assert.match(db.prepare("EXPLAIN QUERY PLAN SELECT username FROM users WHERE email = 'x' COLLATE NOCASE").all()[0].detail, /idx_users_email_nocase/);
+});
+
+const expire = name => users.setCreationId(name, users.get(name).creation_id.replace(/^(signup:\d+:)\d+/, '$11'));
+const start = (username, email, session = guest()) =>
+  post('quick-signup', { username, email, password: 'password' }, session, '198.51.100.' + visitor);
+
+test('an abandoned popup signup stops holding its name and email once it runs out', async () => {
+  // A new address each round, because one address only gets 5 emails an hour.
+  let email;
+  const link = (username, email) => post('request-account-creation', { username, email }, guest(), '203.0.113.50');
+  const ways = {
+    'the account link form, same name': () => link('Casey', email),
+    'the account link form, same email': () => link('Someone', email),
+    'the popup with other capitals': () => start('casey', 'new@site.example'),
+    'an admin creating the account': () => post('admin-create-user', { username: 'Casey', password: 'x' }),
+    'an admin renaming someone': () => post('admin-rename-user', { username: 'Renamed', newUsername: 'Casey' }),
+    'a link signup changing its name': () => post('create-account', { username: 'Waiting', password: 'password', creationID: 'link-id', updatedUsername: 'Casey' }, guest()),
+    'the forced rename screen': () => post('choose-username', { username: 'casey' }, 'forced-session'),
+  };
+  for (const [i, [way, attempt]] of Object.entries(ways).entries()) {
+    email = `casey${i}@site.example`;
+    for (const name of ['Casey', 'casey', 'Someone', 'Renamed', 'Waiting', 'Forced']) users.delete(name);
+    users.create({ username: 'Renamed', password: 'x', ...created });
+    users.create({ username: 'Waiting', password: 'x', creation_id: 'link-id' });
+    users.create({ username: 'Forced', password: 'x', session_id: 'forced-session', ...created });
+    rename.setRenameRequired('Forced', true, 'Boss');
+    assert.equal((await start('Casey', email)).statusCode, 200);
+    assert.equal((await attempt()).statusCode, 409, `${way}: still waiting`);
+    assert.equal((await login('Casey', 'password')).body, 'Finish verifying your email first.');
+    expire('Casey');
+    assert.equal((await login('Casey', 'password')).body, "User doesn't exist");
+    const after = await attempt();
+    assert.equal(after.statusCode, 200, `${way}: ${after.body}`);
+  }
+  // A link in an email never runs out.
+  users.create({ username: 'Linkonly', password: 'x', email: 'linkonly@site.example', creation_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' });
+  assert.equal((await start('linkonly', 'free@site.example')).statusCode, 409);
+  assert.equal((await start('Free', 'linkonly@site.example')).statusCode, 409);
+  assert.ok(users.get('Linkonly'));
+});
+
+test('a waiting signup can fix the capitals of its name, and a refused change keeps its code', async () => {
+  const session = guest();
+  assert.equal((await start('Sammy', 'sammy@site.example', session)).statusCode, 200);
+  assert.equal((await start('sammy', 'sammy@site.example', session)).statusCode, 200);
+  assert.equal(users.get('Sammy'), undefined);
+  assert.equal((await start('SAMMY', 'sammy2@site.example', session)).statusCode, 200, 'the capitals and the email');
+  assert.equal(users.get('sammy'), undefined);
+  assert.equal((await start('sAmmy', 'thief@site.example')).statusCode, 409, 'not from another browser');
+  assert.equal((await start('boss', 'sammy2@site.example', session)).body, 'That username is taken.');
+  const code = users.get('SAMMY').creation_id.split(':')[1];
+  assert.equal((await post('verify-signup', { username: 'SAMMY', code }, session)).statusCode, 200);
+  assert.equal((await start('sammy', 'sammy3@site.example', session)).statusCode, 409, 'a finished account is taken');
+});
+
+test('new names stop at 30 characters, and accounts that already have an odd one still work', async () => {
+  users.create({ username: 'Longer', password: 'x', creation_id: 'longer' });
+  const finish = updatedUsername => post('create-account', { username: 'Longer', password: 'password', creationID: 'longer', updatedUsername }, guest());
+  for (const name of ['x'.repeat(31), 'c'.repeat(100_000) + 'x']) {
+    const started = performance.now();
+    assert.equal((await finish(name)).statusCode, 400);
+    assert.equal((await post('admin-create-user', { username: name, password: 'x' })).statusCode, 400);
+    assert.ok(performance.now() - started < 1000);
+  }
+  const long = 'c'.repeat(3000) + 'x';
+  for (const name of [long, 'Two Words', 'ab']) {
+    users.create({ username: name, password: 'pw-odd', ...created });
+    assert.equal((await login(name, 'pw-odd')).statusCode, 200, name.slice(0, 20));
+  }
+  const started = performance.now();
+  assert.equal((await app.inject({ url: '/api/admin-username-filter', cookies: { uid: 'boss-session' } })).statusCode, 200);
+  assert.ok(performance.now() - started < 1000);
+  assert.equal((await post('admin-reset-password', { username: long, newPassword: 'other' })).statusCode, 200);
+  assert.equal((await post('admin-rename-user', { username: long, newUsername: 'Shorter' })).statusCode, 200);
+  assert.equal((await login('Shorter', 'other')).statusCode, 200);
+});
+
+test('login ignores spaces around the username but not around the password', async () => {
+  for (const name of ['Boss ', ' boss']) {
+    const response = await login(name, 'pw');
+    assert.equal(response.statusCode, 200, JSON.stringify(name));
+    assert.equal(response.headers['x-webgfa-username'], 'Boss');
+    assert.equal((await login(name, 'pw ')).statusCode, 401);
+  }
+  users.create({ username: 'Spaced ', password: 'pw-spaced', ...created });
+  assert.equal((await login('Spaced ', 'pw-spaced')).statusCode, 200);
+});
+
+test('an old name that still logs in can also reset the password', async () => {
+  users.create({ username: 'Forgetful', password: 'pw-lost', email: 'forgetful@site.example', ...created });
+  assert.equal((await post('admin-rename-user', { username: 'Forgetful', newUsername: 'Player77777', requireNewName: true })).statusCode, 200);
+  const before = mail.length;
+  const arrived = async () => { for (let i = 0; i < 100 && mail.length === before; i++) await new Promise(done => setTimeout(done, 20)); return mail.length - before; };
+  assert.equal((await post('request-password-reset', { username: 'forgetful' }, guest())).statusCode, 200);
+  assert.equal(await arrived(), 1);
+  const code = /\b\d{6}\b/.exec(mail.at(-1).replace(/^[\s\S]*?\r\n\r\n/, ''))[0];
+  const done = await post('confirm-password-reset', { username: 'Forgetful', code, password: 'pw-found' }, guest());
+  assert.deepEqual([done.statusCode, done.json()], [200, { username: 'Player77777' }]);
+  assert.equal((await login('Forgetful', 'pw-found')).statusCode, 200);
+  // The login used the old name up.
+  assert.equal((await post('confirm-password-reset', { username: 'Forgetful', code, password: 'pw-again' }, guest())).statusCode, 410);
+});
+
+test('names every object has are not API services', async () => {
+  // admin-update-user-save changed only the old backup, which no player reads, so it is gone.
+  for (const service of ['toString', 'constructor', 'valueOf', 'hasOwnProperty', '__proto__', 'no-such-service', 'admin-update-user-save']) {
+    for (const method of ['GET', 'POST']) {
+      const response = await Promise.race([
+        app.inject({ method, url: '/api/' + service, cookies: { uid: 'boss-session' } }),
+        new Promise(done => setTimeout(done, 2000, { statusCode: 'no answer' }).unref()),
+      ]);
+      assert.equal(response.statusCode, 400, `${method} ${service}`);
+    }
+  }
 });

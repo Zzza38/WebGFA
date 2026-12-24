@@ -54,6 +54,8 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
     const seen = new Set();
     // Dismissed from this batch. The server only ranks these lower, so later pages can still include them.
     let dismissed = new Set();
+    // Discoveries a refresh asked to replace. Later pages must ask the same way, or their order shifts.
+    let avoid = [];
     const pending = new Set();
     let flushTimer;
     let observer;
@@ -69,7 +71,7 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
     }
 
     function saveCards() {
-        if (profile) store(snapshotKey, { batch, feed, gridTotal, gridOffset, dismissed: [...dismissed] });
+        if (profile) store(snapshotKey, { batch, feed, gridTotal, gridOffset, dismissed: [...dismissed], avoid });
     }
 
     function flush() {
@@ -201,6 +203,7 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
         if (gridLoading) return gridLoading;
         const activeBatch = batch;
         const params = new URLSearchParams({ seed: activeBatch, home: 'true', parts: 'grid', offset: String(gridOffset), limit: '180' });
+        for (const name of avoid) params.append('avoid', name);
         gridLoading = (async () => {
             try {
                 const response = await fetch('/api/recommendations?' + params, { cache: 'no-store' });
@@ -310,6 +313,8 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
         const params = new URLSearchParams({ seed: batch, home: 'true' });
         if (canResume) params.set('parts', 'resume');
         else params.set('limit', '108');
+        // load() resumes with the same list, so the answer has to leave out the same games.
+        if (saved?.batch === batch && Array.isArray(saved.avoid)) for (const name of saved.avoid) params.append('avoid', name);
         const promise = fetch('/api/recommendations?' + params, { cache: 'no-store' })
             .then(response => {
                 if (!response.ok) throw new Error('Feed unavailable');
@@ -326,7 +331,8 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
         const nextBatch = refresh || !resume ? batchId() : batch;
         const resumeWithGrid = Boolean(resume && old?.grid?.length);
         const params = new URLSearchParams({ seed: nextBatch, home: 'true' });
-        if (refresh) for (const item of old?.discoveries ?? []) params.append('avoid', item.name);
+        const nextAvoid = refresh ? (old?.discoveries ?? []).map(item => item.name) : resume ? avoid : [];
+        for (const name of nextAvoid) params.append('avoid', name);
         if (resumeWithGrid) params.set('parts', 'resume');
         else params.set('limit', '108');
         refreshButton.disabled = true;
@@ -363,6 +369,7 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
             flush();
             feed = fresh;
             batch = nextBatch;
+            avoid = nextAvoid;
             if (!resume) {
                 seen.clear();
                 dismissed.clear();
@@ -412,6 +419,7 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
             if (saved?.batch === batch) {
                 try {
                     dismissed = new Set(Array.isArray(saved.dismissed) ? saved.dismissed : []);
+                    avoid = Array.isArray(saved.avoid) ? saved.avoid : [];
                     feed = checked(saved.feed);
                     gridTotal = typeof saved.gridTotal === 'number' ? saved.gridTotal : feed.grid.length;
                     gridOffset = typeof saved.gridOffset === 'number' ? saved.gridOffset : feed.grid.length;

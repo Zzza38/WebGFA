@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { db, users, type DbUser } from "./database.js";
+import { db, dropExpiredSignups, users, type DbUser } from "./database.js";
 import { touch as refreshLeaderboards } from "./leaderboards/store.js";
 import { NAME_NOT_ALLOWED, usernameAllowed } from "./username-filter.js";
 
@@ -80,6 +80,7 @@ export function checkNewUsername(name: unknown, current?: string, skipFilter = f
   if (typeof name !== "string" || !USERNAME_RULE.test(name)) return { ok: false, status: 400, error: USERNAME_RULE_TEXT };
   if (name.toLowerCase() === "guest") return { ok: false, status: 409, error: "That username is taken." };
   if (!skipFilter && !usernameAllowed(name)) return { ok: false, status: 400, error: NAME_NOT_ALLOWED };
+  dropExpiredSignups({ name, keep: current });
   // Names ignore capitalization at login, so "Sam" is taken when "sam" exists (unless it's this account itself).
   const holders = db.prepare("SELECT username FROM users WHERE username = ? COLLATE NOCASE").all(name) as { username: string }[];
   if (holders.some(row => row.username !== current)) return { ok: false, status: 409, error: "That username is taken." };
@@ -125,10 +126,8 @@ export function renameAccount(oldName: string, newName: string, options: RenameO
   if (newName === oldName) return { ok: false, status: 400, error: "That's already the username." };
   const check = checkNewUsername(newName, oldName, options.skipFilter);
   if (!check.ok) return check;
-  if (newName.toLowerCase() !== oldName.toLowerCase()) {
-    const found = leftovers(newName);
-    if (found.length) return { ok: false, status: 409, error: "That username still has data from an old account. Pick another." };
-  }
+  // Also when only the capitals change: a deleted account may have used that spelling. This account's own rows don't match it.
+  if (leftovers(newName).length) return { ok: false, status: 409, error: "That username still has data from an old account. Pick another." };
   const oldPlayer = "account:" + oldName;
   const newPlayer = "account:" + newName;
   const now = Date.now();
@@ -286,8 +285,9 @@ export function oldNameLoggedIn(typed: string) {
 /** The account's own choice on the rename screen: rename, then lift the requirement and drop the old logins. */
 export function chooseNewUsername(current: string, newName: unknown): RenameResult {
   if (!renameRequired(current)) return { ok: false, status: 409, error: "Your username doesn't need changing." };
-  // An admin asked for a different name, so the old ones don't count.
-  if (typeof newName === "string" && db.prepare("SELECT 1 FROM login_aliases WHERE alias_hash = ?").get(aliasHash(newName))) {
+  // An admin asked for a different name, so the old ones don't count, and neither does the current one in other capitals.
+  if (typeof newName === "string" && (newName.toLowerCase() === current.toLowerCase() ||
+      db.prepare("SELECT 1 FROM login_aliases WHERE alias_hash = ?").get(aliasHash(newName)))) {
     return { ok: false, status: 409, error: "Pick a name you haven't used before." };
   }
   const result = renameAccount(current, String(newName ?? ""), { by: current });

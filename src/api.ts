@@ -5,7 +5,7 @@ import { p2pDisabled } from "./p2p-switch.js";
 import { MAX_SELFPLAY_CORES, selfplayCoreLimits, selfplayAccounts, selfplayDefaultOn, selfplayDisabled, selfplayCores, selfplayOptedOut, setSelfplayCores, setSelfplayOptOut } from "./selfplay-optout.js";
 import { accountTotals, handleInsights, isInsightsRoute } from "./admin-insights.js";
 import { FastifyReply, FastifyRequest } from "fastify";
-import { coinHistory, db, isTestAccount, markEmailVerified, DbUser, gamePopularity, messages, metadata, users } from "./database.js";
+import { coinHistory, db, dropExpiredSignups, isTestAccount, markEmailVerified, pendingSignup, DbUser, PendingSignup, gamePopularity, messages, metadata, users } from "./database.js";
 import { issueDebugTicket } from "./debug-report-links.js";
 import { playerKey, refreshPopularityPeriods } from "./game-activity.js";
 import { addGameReport, gameReports, reportReasons, resolveGameReport } from "./game-reports.js";
@@ -34,9 +34,9 @@ import { NAME_NOT_ALLOWED, blockedWord, filterLists, setFilterLists, usernameAll
 
 /** Existing accounts the username filter catches, with the word each one matched. Admin only. */
 function filterMatches() {
-  return users.getAll().flatMap(account => {
-    const word = blockedWord(account.username);
-    return word ? [{ username: account.username, word }] : [];
+  return users.getUsernames().flatMap(username => {
+    const word = blockedWord(username);
+    return word ? [{ username, word }] : [];
   });
 }
 
@@ -98,22 +98,13 @@ interface CreateAccountRequest {
   updatedUsername?: string;
 }
 
-// Popup signups wait on a 6-digit email code. The pending state lives in creation_id as
-// "signup:<code>:<expires ms>:<wrong tries>:<session hash>" so only the browser that asked can finish.
+// Popup signups wait on a 6-digit email code, kept in creation_id (see pendingSignup in src/database.ts).
 const signupCodeLifetime = 15 * 60 * 1000;
 const signupMaxTries = 5;
 const emailPattern = /^[^\s@,;<>:"()]+@[^\s@,;<>:"()]+\.[^\s@,;<>:"()]+$/;
 
-interface PendingSignup { code: string; expires: number; tries: number; session: string }
-
 function hashSession(sessionId: string) {
   return createHash("sha256").update(sessionId).digest("hex").slice(0, 24);
-}
-
-function pendingSignup(account: DbUser | undefined): PendingSignup | null {
-  const parts = account?.creation_id?.split(":");
-  if (!parts || parts.length !== 5 || parts[0] !== "signup") return null;
-  return { code: parts[1], expires: Number(parts[2]), tries: Number(parts[3]), session: parts[4] };
 }
 
 function pendingSignupId({ code, expires, tries, session }: PendingSignup) {
@@ -136,14 +127,9 @@ function allowSignupSend(limits: [key: string, max: number][]) {
 const pendingEmailChanges = new Map<string, { email: string; code: string; expires: number; tries: number }>();
 
 // An email is free if nobody has it, or only an expired popup signup was holding it.
-function emailTakenBy(email: string, now = Date.now()) {
-  const holder = users.getByEmail(email);
-  const pending = pendingSignup(holder);
-  if (holder && pending && pending.expires < now) {
-    users.delete(holder.username);
-    return undefined;
-  }
-  return holder;
+function emailTakenBy(email: string) {
+  dropExpiredSignups({ email });
+  return users.getByEmail(email);
 }
 
 function readCloak(username: string): { title: string; icon: string; updatedAt: number } | null {
@@ -163,12 +149,12 @@ const lastResetSend = new Map<string, number>();
 const resetResendGap = 60 * 1000;
 const genericResetReply = "If that account has an email, we sent it a 6-digit code.";
 
-// The reset form takes a username (any capitalization) or the account's email.
+// The reset form takes a username (any capitalization), an old name that still logs in, or the account's email.
 function findResetAccount(login: unknown): DbUser | undefined {
   if (typeof login !== "string") return undefined;
   const value = login.trim();
   if (!value || value.length > 254) return undefined;
-  return value.includes("@") ? users.getByEmail(value) : users.findByName(value);
+  return value.includes("@") ? users.getByEmail(value) : users.findByName(value) ?? accountForOldName(value);
 }
 
 function sameCode(typed: string, expected: string) {
@@ -192,11 +178,15 @@ export async function handleLogin(request: FastifyRequest, reply: FastifyReply) 
 
   // Usernames ignore capitalization at login ("sammy" logs into "Sammy"). Everything after uses the stored spelling.
   // An account that has to pick a new name also logs in with its old name, once, and that leads only to the rename screen.
-  const named = typeof typed === "string" && typed.length <= 50 ? users.findByName(typed) : undefined;
+  // Phone keyboards add a space after a word, so the name also works without the spaces around it. Exactly as typed
+  // comes first: an older account can have an unusual name, or a longer one than sign-up allows now.
+  const name = typeof typed === "string" ? typed.trim() : "";
+  const named = typeof typed === "string" ? users.get(typed) ?? (name.length <= 50 ? users.findByName(name) : undefined) : undefined;
   const viaOldName = !named && typeof typed === "string" ? accountForOldName(typed) : undefined;
   const dbUser = named ?? viaOldName;
   if (!dbUser) return reply.code(403).send("User doesn't exist");
   const username = dbUser.username;
+  if ((pendingSignup(dbUser)?.expires ?? Infinity) < Date.now()) return reply.code(403).send("User doesn't exist");
   if (dbUser.creation_id?.startsWith("signup:")) return reply.code(403).send("Finish verifying your email first.");
   if (dbUser.password === password) {
     // Set login cookies
@@ -204,9 +194,16 @@ export async function handleLogin(request: FastifyRequest, reply: FastifyReply) 
       username === "guest" ? "GUEST-ACCOUNT-" + generateUID() : generateUID();
     users.setSessionId(username, uid);
     if (viaOldName) oldNameLoggedIn(typed);
-    // Whatever this browser earned as a guest (leaderboard stats, plays, playtime) moves to the account.
+    // Whatever this browser earned as a guest (recommendation history, leaderboard stats, plays, playtime) moves to the account.
     const previous = String(request.cookies.uid ?? "");
-    if (username !== "guest" && previous.startsWith("GUEST-ACCOUNT-")) mergeGuestProgress(previous, username);
+    if (username !== "guest" && previous.startsWith("GUEST-ACCOUNT-")) {
+      try {
+        inheritGuestTaste(previous, username);
+      } catch (error) {
+        console.error(`Login: couldn't move guest recommendations to ${username}:`, error);
+      }
+      mergeGuestProgress(previous, username);
+    }
     // Only set cookie after DB write succeeds
     reply.cookie("uid", uid, SESSION_COOKIE);
     reply.header("X-WebGFA-Username", username);
@@ -222,6 +219,8 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
     // Extract 'service' from the URL
     let service = request.url.split("?")[0].split("/")[2];
     if (!service) return reply.code(400).send("Missing service parameter");
+    // The handlers are looked up on plain objects, where "toString" and "constructor" exist too.
+    if (service in Object.prototype) return reply.code(400).send("Invalid service / method for service");
 
     if (service === "webgpt") return reply.code(410).send({ error: "WebGPT is offline." });
 
@@ -307,7 +306,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         if (!(await emailDeliverable(email))) return reply.code(400).send("That email can't get mail. Check the spelling.");
         const check = checkNewUsername(username);
         if (!check.ok) return reply.code(check.status).send(check.error);
-        if (users.emailExists(email)) return reply.code(409).send("Username or email already in use.");
+        if (emailTakenBy(email)) return reply.code(409).send("Username or email already in use.");
         const ip = String(request.headers["cf-connecting-ip"] ?? request.ip);
         if (!allowSignupSend([["ip:" + ip, 30], ["email:" + email.toLowerCase(), 5], ["session:" + hashSession(sessionId), 5]])) {
           return reply.code(429).send("That's a lot of emails. Wait a few minutes and try again.");
@@ -342,23 +341,19 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         const now = Date.now();
         const session = hashSession(sessionId);
         // Throw out expired pending signups so they don't hold a name or email forever.
-        for (const account of [users.get(username), users.getByEmail(email)]) {
-          const pending = pendingSignup(account);
-          if (account && pending && pending.expires < now) users.delete(account.username);
-        }
-        const byName = users.get(username);
+        dropExpiredSignups({ name: username, email }, now);
+        const byName = users.findByName(username);
         const byEmail = users.getByEmail(email);
         const ownPending = (account: DbUser | undefined) => pendingSignup(account)?.session === session;
         if (pendingSignup(byName) && !ownPending(byName)) {
           return reply.code(409).send("Someone is signing up with that username right now. Pick another one.");
         }
-        // Also refuses old names kept for accounts that still have to pick a new one.
-        const check = checkNewUsername(username, ownPending(byName) ? username : undefined);
+        // This browser's own waiting signup may change its capitals. Old names kept for accounts that still have to pick a new one are refused.
+        const check = checkNewUsername(username, ownPending(byName) ? byName?.username : undefined);
         if (!check.ok) return reply.code(check.status).send(check.error);
-        if (byEmail && byEmail.username !== username) {
+        if (byEmail && byEmail.username !== byName?.username) {
           if (!pendingSignup(byEmail)) return reply.code(409).send("That email already has an account. Log in instead.");
           if (!ownPending(byEmail)) return reply.code(409).send("That email is already waiting on a code. Check the inbox or try again in 15 minutes.");
-          users.delete(byEmail.username);
         }
 
         const ip = String(request.headers["cf-connecting-ip"] ?? request.ip);
@@ -368,11 +363,11 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
 
         const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
         const creationId = pendingSignupId({ code, expires: now + signupCodeLifetime, tries: 0, session });
-        if (byName) {
-          users.update({ ...byName, password, email, creation_id: creationId });
-        } else {
+        db.transaction(() => {
+          // Replaces this browser's own earlier signup. Every check has passed, so its code isn't lost for nothing.
+          for (const own of [byName, byEmail]) if (own) users.delete(own.username);
           users.create({ username, password, email, creation_id: creationId });
-        }
+        }).immediate();
         try {
           await sendSignupCode(settings, email, username, code);
         } catch {
@@ -1347,7 +1342,6 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           creationDate: u.creation_date || "",
           coins: u.coins ?? 0,
           hasSession: u.session_id !== "",
-          saveDataSize: u.save_data_size ?? 0,
         }));
 
         reply.header("Cache-Control", "private, no-store").send({ users: allUsers });

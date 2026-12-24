@@ -98,6 +98,18 @@ test('the username filter saves only lists that loaded', async t => {
   assert.deepEqual(sent('/api/admin-username-filter'), [{ blocked: [], allowed: ['good'] }]);
 });
 
+test('a broken game report only links to pages on this site', async t => {
+  const report = { reason: 'Other', reporter: 'alex', created_at: 1, resolved_at: null, note: '' };
+  const { page } = await admin(t, url => url.pathname === '/api/game-reports' ? { reports: [
+    { ...report, id: 1, page_title: 'Slope', page_url: '/games/slope/' },
+    { ...report, id: 2, page_title: 'Trap', page_url: 'https://other.test/x' },
+    { ...report, id: 3, page_title: 'Odd', page_url: '//other.test/x' },
+  ] } : undefined);
+  await page.click('[data-tab=reports]');
+  await page.locator('.report-item h3', { hasText: 'Odd' }).waitFor();
+  assert.deepEqual(await page.locator('.report-item h3 a').allInnerTexts(), ['Slope']);
+});
+
 test('a double click updates coins once', async t => {
   const { page, sent } = await admin(t, async url => {
     if (url.pathname === '/api/add-coins') { await pause(300); return { success: true }; }
@@ -197,7 +209,10 @@ test('a leaderboard named by its game turns back on, and reloading every page as
     if (url.pathname === '/api/leaderboards/admin') return body ? { ok: true } : boards;
     if (url.pathname === '/api/admin-site-controls') return { selfplayEnabled: true, selfplayDefaultOn: true, p2pEnabled: true };
   });
+  // Opening the tab loads it a second time, which would clear a field filled before that.
+  const first = await page.waitForSelector('[aria-label=Board]', { state: 'attached' });
   await page.click('[data-tab=leaderboards]');
+  await page.waitForFunction(input => !input.isConnected, first);
   const toggle = page.getByRole('button', { name: 'Turn board on/off' });
   await page.getByLabel('Board', { exact: true }).fill('tunnel Rush');
   await toggle.click();
@@ -354,6 +369,45 @@ test('a dismissed game stays away when the player comes back and when more games
   assert.deepEqual((await shown()).join(), names.slice(1).join());
 });
 
+test('after a refresh, later pages of the grid are asked for the same way as the first', async t => {
+  const names = Array.from({ length: 120 }, (_, i) => 'Title ' + i);
+  const link = name => '/games/' + name.replace(' ', '-').toLowerCase() + '/';
+  const item = name => ({ name, url: link(name), kind: 'Game', reason: '', lane: 'popular' });
+  const { page, requests } = await open(t, '/', {
+    html: text => text.replace('<head>', '<head><meta name="webgfa-player" content="p1">'),
+    api: url => {
+      if (url.pathname === '/api/getGames') return { base: Object.fromEntries(names.map(name => [name, link(name)])) };
+      if (url.pathname === '/api/getTools') return { base: {} };
+      if (url.pathname === '/api/recommendation-event') return { status: 200, text: '' };
+      if (url.pathname !== '/api/recommendations') return;
+      const parts = url.searchParams.get('parts');
+      const grid = parts === 'resume' ? [] : parts === 'grid' ? names.slice(82) : names.slice(2, 82);
+      return { favorites: [], discoveries: parts === 'grid' ? [] : names.slice(0, 2).map(item), grid: grid.map(item), search: [], played: [], gridTotal: 118 };
+    },
+  });
+  await page.locator('#personal-grid .feed-card').first().waitFor();
+  await page.locator('#refresh-feed').click();
+  const feeds = () => requests.map(url => new URL(url)).filter(url => url.pathname === '/api/recommendations').map(url => url.searchParams);
+  for (let i = 0; i < 40 && feeds().length < 2; i++) await pause(50);
+  await page.waitForFunction(() => !document.querySelector('#refresh-feed').disabled);
+  await page.goto(base + '/404.html');
+  await page.goto(base + '/');
+  await page.locator('#personal-grid .feed-card').first().waitFor();
+  const slice = () => feeds().find(params => params.get('parts') === 'grid');
+  for (let i = 0; i < 40 && !slice(); i++) {
+    await page.locator('#more-feed').evaluate(button => button.click());
+    await pause(50);
+  }
+  const refreshed = feeds().find(params => params.has('avoid') && !params.has('parts'));
+  assert.deepEqual(refreshed.getAll('avoid'), ['Title 0', 'Title 1']);
+  assert.equal(slice().get('seed'), refreshed.get('seed'));
+  assert.deepEqual(slice().getAll('avoid'), ['Title 0', 'Title 1']);
+  // Coming back can fill a played discovery's place, which must not bring back a game that was refreshed away.
+  const resumed = feeds().filter(params => params.get('parts') === 'resume');
+  assert.ok(resumed.length);
+  for (const params of resumed) assert.deepEqual(params.getAll('avoid'), ['Title 0', 'Title 1']);
+});
+
 // ---------- Settings ----------
 
 test('settings work while the color picker host stalls, and icons wait for the list', async t => {
@@ -426,6 +480,36 @@ test('saving a second playlist waits for the first instead of stopping it', asyn
   await save.click();
   for (let i = 0; i < 50 && songs().size < 12; i++) await pause(100);
   assert.equal([...songs()].filter(id => id.startsWith('BBB')).length, 6);
+});
+
+test('the Save Data Manager says why a game was not deleted from the account', async t => {
+  let answer;
+  const { page, sent } = await open(t, '/tools/fileSave/', { api: url => {
+    if (url.pathname === '/api/getGames') return { base: { Slope: '/games/slope/' } };
+    if (url.pathname === '/api/get-user') return { user: 'member' };
+    if (url.pathname === '/api/saves/delete') return answer;
+    if (url.pathname === '/api/saves') return {
+      user: 'member', states: [], owners: {}, usage: { used: 10, limit: 40 * 1024 * 1024 },
+      games: [{ game: 'Slope', hash: 'x', size: 10, updatedAt: 1, uploadedAt: 1, source: { site: '', device: '' } }],
+    };
+  } });
+  await page.locator('.sm-card__open').click();
+  for (const [reply, text] of [
+    [{ deleted: [], kept: ['Slope'] }, "Couldn't delete Slope. Your account has no room to keep a copy, so delete some save states first."],
+    [{ deleted: [], kept: [] }, 'That save was already gone from your account.'],
+    // site.js swaps a letter or two in the word "game".
+    [{ deleted: ['Slope'], kept: [] }, /^Deleted 1 \S+ from your account\.$/],
+  ]) {
+    answer = reply;
+    const before = sent('/api/saves/delete').length;
+    await page.locator('#details').getByRole('button', { name: 'Delete from account' }).click();
+    await page.locator('#confirm-action').click();
+    for (let i = 0; i < 60 && (sent('/api/saves/delete').length === before || /Deleting/.test(await page.locator('#status').textContent())); i++) await pause(50);
+    const status = await page.locator('#status').textContent();
+    if (typeof text === 'string') assert.equal(status, text);
+    else assert.match(status, text);
+    await page.waitForFunction(() => ![...document.querySelectorAll('#details button')].find(button => button.textContent === 'Delete from account')?.disabled);
+  }
 });
 
 test('the Save Data Manager leaves an open dialog and the focused checkbox alone', async t => {

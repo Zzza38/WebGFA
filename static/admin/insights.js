@@ -835,7 +835,7 @@ function renderGame(d, map) {
             { key: "ms", label: "Playtime", align: "right", render: r => fmt.dur(r.ms) },
             { key: "last", label: "Last played", align: "right", render: r => fmt.ago(r.last) },
         ],
-        source: d.topPlayers, sort: "ms", pageSize: 10, searchText: r => r.name + " " + r.player, placeholder: "Search players…", empty: "Nobody has played this yet.",
+        source: d.topPlayers, sort: "ms", pageSize: 10, searchText: r => r.name + " " + r.player.replace(/^(?:account|guest):/, ""), placeholder: "Search players…", empty: "Nobody has played this yet.",
     });
     const rangeEl = rangeControl(() => showGame(d.name));
     sheetBody.replaceChildren(

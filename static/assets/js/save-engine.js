@@ -413,16 +413,38 @@ export function localInfo(state, data, game = undefined) {
 
 const howRank = { manual: 3, seen: 2 };
 
-function mergeOwners(local, incoming) {
+// `now` is the server's time and `ahead` is how far this device's clock runs ahead of it (see api()).
+function mergeOwners(local, incoming, { now = Date.now(), ahead = 0 } = {}) {
     let changed = false;
     for (const [unit, value] of Object.entries(incoming ?? {})) {
         const old = local[unit];
         if (!value || typeof value.game !== "string" || !howRank[value.how]) continue;
-        if (old && (howRank[old.how] > howRank[value.how] || (old.how === value.how && old.at >= value.at))) continue;
+        if (old && howRank[old.how] > howRank[value.how]) continue;
+        if (old?.how === value.how) {
+            if (old.game === value.game && old.at === value.at) continue;
+            // Choices made here are dated by this device's clock. Times the server already set also move back, which is
+            // harmless because the account has those choices. One still in the future was copied from a device with a
+            // fast clock, so the account's copy wins over it.
+            const at = old.at - ahead;
+            if (at >= value.at && at <= now) continue;
+        }
         local[unit] = { game: value.game, how: value.how, at: value.at };
         changed = true;
     }
     return changed;
+}
+
+// The server caps times from a fast clock. Taking its time for a choice it accepted lets a later correction from
+// another device win, instead of this device sending the old choice as new again. `sent` skips choices made since.
+function acceptOwners(local, sent, result) {
+    const incoming = result.owners;
+    for (const [unit, { game, how, at }] of Object.entries(sent)) {
+        const own = local[unit];
+        const value = incoming?.[unit];
+        if (own?.game !== game || own.how !== how || own.at !== at) continue;
+        if (value?.game === game && value.how === how && value.at < at) own.at = value.at;
+    }
+    mergeOwners(local, incoming, result);
 }
 
 export async function assignUnits(unitIds, game) {
@@ -437,7 +459,9 @@ export async function assignUnits(unitIds, game) {
         addLog(state, game, `You sorted ${unitIds.length === 1 ? "1 item" : unitIds.length + " items"} into this game`, at);
     });
     emitSavesChanged({ reason: "assign", game });
-    if (await currentUser()) await api("/api/saves/owners", { owners }).catch(() => {});
+    if (!await currentUser()) return;
+    const result = await sendOwners(owners).catch(() => null);
+    if (result) await updateState(state => acceptOwners(state.owners, owners, result));
 }
 
 // ---------- Watching for changes ----------
@@ -670,7 +694,10 @@ export function currentUser(refresh = false) {
     return userPromise;
 }
 
+// Answers with the server's time (`now`) also get `ahead`, how far this device's clock runs ahead of it. Measured from
+// when the request started, so a slow connection never makes a correct clock look fast.
 async function api(path, payload) {
+    const startedAt = Date.now();
     const response = await fetch(new URL(path, home), payload === undefined ? { cache: "no-store" } : {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
     });
@@ -682,6 +709,7 @@ async function api(path, payload) {
         error.data = data;
         throw error;
     }
+    if (typeof data?.now === "number") data.ahead = Math.max(0, startedAt - data.now);
     return data;
 }
 
@@ -757,30 +785,38 @@ export async function uploadGames(entries, user) {
     return results;
 }
 
+// Returns { deleted, kept }. `kept` lists games the server didn't delete because a copy wouldn't fit. Games that were
+// already gone are in neither.
 export async function deleteFromAccount(games, user) {
-    const { deleted } = await api("/api/saves/delete", { games });
+    const { deleted, kept = [] } = await api("/api/saves/delete", { games });
     await updateState(state => {
         for (const game of deleted) {
             delete state.synced[user]?.[game];
             addLog(state, game, "Deleted from your account (a copy was kept as a save state)");
         }
     });
-    return deleted;
+    return { deleted, kept };
+}
+
+// The server compares `now` with its own clock to work out when each choice was really made.
+function sendOwners(owners) {
+    return api("/api/saves/owners", { owners, now: Date.now() });
 }
 
 export async function pushOwners(user) {
     const state = readState();
-    const result = await api("/api/saves/owners", { owners: state.owners });
+    const result = await sendOwners(state.owners);
     await updateState(next => {
-        mergeOwners(next.owners, result.owners);
+        acceptOwners(next.owners, state.owners, result);
         next.ownersDirty = false;
     });
     return user;
 }
 
-export async function pullOwners(owners) {
+// `account` is an accountOverview() answer.
+export async function pullOwners(account) {
     let changed = false;
-    await updateState(state => { changed = mergeOwners(state.owners, owners); });
+    await updateState(state => { changed = mergeOwners(state.owners, account.owners, account); });
     return changed;
 }
 
@@ -1064,7 +1100,7 @@ export async function snapshotOverview(user, { record = true, attribute = null }
         // The hashes synced before the capture. Later ones may describe a copy another tab uploaded since then.
         state.synced = initialState.synced;
         const account = user ? await accountOverview() : null;
-        if (account?.owners) await pullOwners(account.owners);
+        if (account?.owners) await pullOwners(account);
         const latest = readState();
         if ((latest.writeSeq ?? 0) !== capturedSeq) {
             // Another tab loaded or deleted a save meanwhile, so this capture is out of date.

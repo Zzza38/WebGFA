@@ -21,6 +21,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS analytics_player ON analytics_hours(player, bucket);
   CREATE INDEX IF NOT EXISTS analytics_game ON analytics_hours(game, bucket);
   CREATE INDEX IF NOT EXISTS taste_player_started ON taste_sessions(player, started_at DESC);
+  -- Dates sit behind each account's old backup in the row, so counting new accounts without this reads every backup.
+  CREATE INDEX IF NOT EXISTS idx_users_creation_date ON users(creation_date);
 `);
 
 type Query = Record<string, unknown>;
@@ -169,7 +171,9 @@ export function overview(q: Query) {
   // Compare with the same number of local days just before, only when tracking covered most of them.
   const prevStart = localDays(days, zone, start - 1)[0][0];
   const previous = prevStart >= from - day ? periodTotals(prevStart, start) : null;
-  const accounts = (db.prepare("SELECT count(*) AS n FROM users WHERE username NOT IN (SELECT username FROM test_players)").get() as { n: number }).n;
+  // Popup signups that never entered their code still have a row.
+  const accounts = (db.prepare(`SELECT count(*) AS n FROM users WHERE username NOT IN (SELECT username FROM test_players)
+    AND username <> 'guest' AND (creation_id IS NULL OR creation_id NOT LIKE 'signup:%')`).get() as { n: number }).n;
   return {
     days, zone, since: from, sessionsSince: sessionsSince(), series,
     totals: { ...totals, accounts: totals.players - totals.guests, signups: signups.length, totalAccounts: accounts },
@@ -198,7 +202,9 @@ export function players(q: Query) {
   const kind = q.kind === "guest" ? "guest:%" : q.kind === "account" ? "account:%" : "%";
   const search = String(q.q ?? "").slice(0, 80).trim().toLowerCase();
   const like = "%" + search.replace(/[\\%_]/g, c => "\\" + c) + "%";
-  const filters = "WHERE p LIKE @kind AND lower(p) LIKE @like ESCAPE '\\'";
+  // Search the name the table shows (playerLabel), with the whole id for guests.
+  const filters = `WHERE p LIKE @kind AND lower(CASE WHEN p LIKE 'guest:%' THEN 'guest ' || substr(p, 7) ELSE substr(p, 9) END)
+    LIKE @like ESCAPE '\\'`;
   let source: string, tools: string;
   const params: Record<string, unknown> = { kind, like, limit: pageSize, offset: page * pageSize };
   if (days === "all") {
