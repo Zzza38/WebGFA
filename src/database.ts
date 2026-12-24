@@ -80,6 +80,8 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_users_session_id ON users(session_id);
     -- Not unique: older accounts can share an email or have an empty one.
     CREATE INDEX IF NOT EXISTS idx_users_email_nocase ON users(email COLLATE NOCASE);
+    -- Messages reads these columns of every account. Without the index that walks the old saves in save_data.
+    CREATE INDEX IF NOT EXISTS idx_users_directory ON users(username, creation_id, creation_date, permissions);
 
     -- One row per signed-in device, so logging in somewhere new keeps the others signed in.
     CREATE TABLE IF NOT EXISTS user_sessions (

@@ -566,9 +566,21 @@
         if (cached) return;
       }
     }
+    // The page asks for another version than the saved one, which stays as the answer when the network fails.
+    const isOtherVersion = () => Boolean(gameVersion && cached && (entry.sha256 ? !matchesStamp(entry.sha256, gameVersion) : entry.version !== gameVersion));
     await findSaved();
     if (request.headers.has("range")) {
-      return (cached && await rangeResponse(request, cached)) || fetchNetwork(request);
+      const saved = cached && await rangeResponse(request, cached);
+      if (saved && !isOtherVersion()) return saved;
+      try {
+        const response = await fetchNetwork(request);
+        // 416 is the new version's own answer: it is shorter than the part asked for.
+        const failed = response.type === "error" || (response.status >= 400 && response.status !== 416);
+        return saved && failed ? saved : response;
+      } catch (error) {
+        if (saved) return saved;
+        throw error;
+      }
     }
     const isShell = shellAsset(safeName(url));
     const stamped = url.searchParams.has("v");
@@ -579,8 +591,7 @@
       await within(warmUrls.get(urlKey).catch(() => {}), 20_000);
       await findSaved();
     }
-    // The page asks for another version than the saved one, which stays as the answer when the network fails.
-    const otherVersion = Boolean(gameVersion && cached && (entry.sha256 ? !matchesStamp(entry.sha256, gameVersion) : entry.version !== gameVersion));
+    const otherVersion = isOtherVersion();
     if (cached && !force && !otherVersion) {
       record(request.url, "device", cached);
       defer(addOwner(savedKey, group));

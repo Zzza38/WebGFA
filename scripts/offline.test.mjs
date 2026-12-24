@@ -207,9 +207,9 @@ async function storingWorker(server, { launcher = false, device, wait = ms => ms
     handlers.fetch = event => { if (proxy.eligible(event.request)) event.respondWith(proxy.respond(event)); };
   } else self.webgfaOffline.install();
   // Asks for a file from inside a game, and returns the answer and the background work.
-  const ask = async path => {
+  const ask = async (path, headers) => {
     let response, jobs;
-    handlers.fetch({ request: new Request(origin + path), clientId: 'game', respondWith(value) { response = value; }, waitUntil(value) { jobs = value; } });
+    handlers.fetch({ request: new Request(origin + path, { headers }), clientId: 'game', respondWith(value) { response = value; }, waitUntil(value) { jobs = value; } });
     return { response: await response, jobs };
   };
   const load = async path => {
@@ -300,6 +300,29 @@ test('a stamped game file is saved once, and a new stamp loads the new file at o
   assert.deepEqual(worker.downloads.map(([url]) => url), [path, second, second]);
   assert.deepEqual([...worker.stores.entries.keys()], [origin + path]);
   assert.deepEqual([...worker.cached.keys()], [origin + path]);
+});
+
+test('a part of a stamped game file comes from the version the page asks for', async () => {
+  const path = '/games/downloaded/1/game.js';
+  const stamped = text => path + '?v=' + createHash('sha256').update(text).digest('hex').slice(0, 10);
+  const server = { [path]: 'version 1' };
+  const worker = await storingWorker(server);
+  await worker.load(stamped('version 1'));
+  const part = async text => {
+    const { response } = await worker.ask(stamped(text), { range: 'bytes=8-8' });
+    return [response.status, await response.text()];
+  };
+  assert.deepEqual(await part('version 1'), [206, '1']);
+  assert.equal(worker.downloads.length, 1, 'the saved copy answers for its own version');
+  server[path] = 'version 2';
+  // This server ignores ranges and sends the whole file, which a browser accepts.
+  assert.deepEqual(await part('version 2'), [200, 'version 2']);
+  server.status = 502;
+  assert.deepEqual(await part('version 2'), [206, '1'], 'the saved copy is better than an error');
+  server.status = 416;
+  assert.equal((await part('version 2'))[0], 416, 'the new version can be too short for that part');
+  server.sending = () => { throw new TypeError('offline'); };
+  assert.deepEqual(await part('version 2'), [206, '1']);
 });
 
 test('a stamped game file saved without a checksum is not downloaded on every visit', async () => {

@@ -282,11 +282,18 @@ function setAppCookies(domains, cookies) {
     if (clean) jar[`${clean.domain}@${clean.path}@${clean.name}`] = clean;
   }
 }
-// Restoring another device's copy: this app's cookies become exactly that copy.
+// Restoring another device's copy: this app's cookies become exactly that copy. If that leaves the app without any, it
+// returns a function that undoes it and keeps what a site set in the meantime.
 function replaceAppCookies(domains, cookies) {
   const jar = scramjet.cookieStore.cookies;
-  for (const [key, cookie] of Object.entries(jar)) if (inDomains(cookieDomain(cookie), domains)) delete jar[key];
+  const held = () => Object.entries(jar).filter(([, cookie]) => inDomains(cookieDomain(cookie), domains));
+  const before = held();
+  for (const [key] of before) delete jar[key];
   setAppCookies(domains, cookies);
+  if (held().length) return null;
+  return () => {
+    for (const [key, cookie] of before) jar[key] ??= cookie;
+  };
 }
 // Merging while the app is open: change only what the other device changed.
 function patchAppCookies(domains, set, remove) {
@@ -296,6 +303,8 @@ function patchAppCookies(domains, set, remove) {
   }
   setAppCookies(domains, set);
 }
+// One request at a time, so none reads or saves the jar while a replace may still be undone.
+let appCookieJobs = Promise.resolve();
 self.addEventListener("message", event => {
   const data = event.data;
   if (data?.type !== "webgfa-app-cookies") return;
@@ -309,22 +318,29 @@ self.addEventListener("message", event => {
     reply.postMessage({ ok: false, error: "Not allowed." });
     return;
   }
-  event.waitUntil((async () => {
+  event.waitUntil(appCookieJobs = appCookieJobs.then(async () => {
     await jarLoaded;
     if (data.op === "get") {
       reply.postMessage({ ok: true, cookies: appCookies(domains) });
     } else if (data.op === "replace" || data.op === "patch") {
-      if (data.op === "replace") replaceAppCookies(domains, data.cookies);
+      let undo;
+      if (data.op === "replace") undo = replaceAppCookies(domains, data.cookies);
       else patchAppCookies(domains, data.set, data.remove);
       // Saved before answering, so a page that closes right after still finds the copy next time.
       await saveJar();
-      // The old cookies would be back once this worker restarts, and they can be another account's.
-      if (data.op === "replace" && jarError) throw jarError;
+      // The old cookies would be back once this worker restarts, and they can be another account's. When a clear fails,
+      // the page doesn't open the app, and an empty jar would be uploaded over that account's own copy when it comes
+      // back, so undo it. A copy with cookies is this account's own newer sign-in. The page opens the app with it but
+      // doesn't sync, so keep it for this visit.
+      if (data.op === "replace" && jarError) {
+        undo?.();
+        throw jarError;
+      }
       reply.postMessage({ ok: true });
     } else {
       reply.postMessage({ ok: false, error: "Unknown request." });
     }
-  })().catch(error => reply.postMessage({ ok: false, error: String(error?.message ?? error) })));
+  }).catch(error => reply.postMessage({ ok: false, error: String(error?.message ?? error) })));
 });
 
 const PROXY_PREFIX = "/scramjet/go/";

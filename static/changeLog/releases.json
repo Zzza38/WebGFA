@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.196",
+    "date": "2026-12-24",
+    "note": "A failed sign-out from an app tool can't erase your synced sign-in anymore."
+  },
+  {
     "version": "2.0.195",
     "date": "2026-12-24",
     "notes": [

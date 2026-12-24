@@ -462,6 +462,125 @@ test('cookies that could not be cleared for good are not reported as cleared', {
   await context.close();
 });
 
+/** Runs `run` with the real proxy worker, whose cookie database can be told that storage is full. */
+async function withRealWorker(run) {
+  const before = workerExtra;
+  workerExtra = `
+    const realPut = IDBObjectStore.prototype.put;
+    let full = false;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (full) throw new DOMException('Full', 'QuotaExceededError');
+      return realPut.apply(this, args);
+    };
+    self.addEventListener('message', ({ data, ports }) => {
+      if (data?.type === 'test-full') { full = data.full; ports[0].postMessage({ ok: true }); }
+    });`;
+  const contexts = [];
+  try {
+    await run(async () => contexts[contexts.push(await device()) - 1]);
+  } finally {
+    workerExtra = before;
+    for (const context of contexts) await context.close();
+  }
+}
+
+/** One visit to the tool page with the real worker: what opened, and the app's cookies then. */
+async function visit(context, name, { full = false, signIn } = {}) {
+  await login(context, name);
+  const page = await context.newPage();
+  await page.goto(origin + TOOL);
+  const result = await page.evaluate(async ({ name, password, full, signIn }) => {
+    const registration = await navigator.serviceWorker.register('/scramjet/sw.js', { scope: '/scramjet/' });
+    const worker = registration.installing ?? registration.waiting ?? registration.active;
+    if (worker.state !== 'activated') await new Promise(done => worker.addEventListener('statechange', () => worker.state === 'activated' && done()));
+    const ask = message => new Promise(done => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = event => done(event.data);
+      registration.active.postMessage({ type: 'webgfa-app-cookies', domains: ['spotify.com'], ...message }, [channel.port2]);
+    });
+    await ask({ type: 'test-full', full });
+    await WebGFAAppLogins.remember(name, password);
+    const at = id => document.getElementById(id);
+    const sync = WebGFAAppLogins.appSync({ app: 'spotify-web', name: 'Spotify', domains: ['spotify.com'],
+      ui: { username: name, status: at('status'), start: at('start'), setStatus() {} } });
+    const opened = await sync.prepare().then(() => sync.restore(registration)).then(() => 'open', error => 'refused: ' + error.message);
+    if (signIn) await ask({ op: 'patch', remove: [], set: { session: { name: 'session', value: signIn, domain: '.spotify.com', path: '/' } } });
+    const held = Object.values((await ask({ op: 'get' })).cookies).map(cookie => cookie.value);
+    if (opened === 'open') await sync.push();
+    return { opened, held };
+  }, { name, password: PASSWORD, full, signIn });
+  await page.close();
+  return result;
+}
+
+/** The cookies in `name`'s copy on the server. */
+async function synced(context, name) {
+  const page = await context.newPage();
+  await page.goto(origin + TOOL);
+  const values = await page.evaluate(async ({ name, password, blob }) => {
+    const key = await WebGFAAppLogins.deriveKey(name, password);
+    return Object.values((await WebGFAAppLogins.decrypt(key, name, 'spotify-web', blob)).cookies).map(cookie => cookie.value);
+  }, { name, password: PASSWORD, blob: JSON.parse(copy(name).blob) });
+  await page.close();
+  return values;
+}
+
+test('a clear that could not be saved leaves the first owner their sign-in, here and on the server', { timeout: 60_000 }, async () => {
+  account('Nora'); account('Omar');
+  await withRealWorker(async newDevice => {
+    const context = await newDevice();
+    assert.equal((await visit(context, 'Nora', { signIn: 'Nora-login' })).opened, 'open');
+    assert.deepEqual(await synced(context, 'Nora'), ['Nora-login']);
+    assert.match((await visit(context, 'Omar', { full: true })).opened, /^refused: WebGFA couldn't clear/);
+    assert.deepEqual(await visit(context, 'Nora'), { opened: 'open', held: ['Nora-login'] });
+    assert.deepEqual(await synced(context, 'Nora'), ['Nora-login']);
+    // Once it can be saved, the clear goes through.
+    assert.deepEqual(await visit(context, 'Omar'), { opened: 'open', held: [] });
+  });
+});
+
+test("an account's own newer sign-in works for the visit when it could not be saved", { timeout: 60_000 }, async () => {
+  account('Quinn');
+  await withRealWorker(async newDevice => {
+    const home = await newDevice(), school = await newDevice();
+    assert.equal((await visit(school, 'Quinn', { signIn: 'old-login' })).opened, 'open');
+    await later();
+    assert.equal((await visit(home, 'Quinn', { signIn: 'home-login' })).opened, 'open');
+    assert.deepEqual(await synced(home, 'Quinn'), ['home-login']);
+    // One device has an older sign-in, the other none.
+    for (const context of [school, await newDevice()]) {
+      assert.deepEqual(await visit(context, 'Quinn', { full: true }), { opened: 'open', held: ['home-login'] });
+      assert.deepEqual(await synced(context, 'Quinn'), ['home-login']);
+    }
+  });
+});
+
+test('an app only opens on an unmarked device once its owner is recorded', async () => {
+  account('Pia');
+  const full = context => context.addInitScript(() => {
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('webgfa-app-sync.owner')) throw new DOMException('Full', 'QuotaExceededError');
+      real.call(this, key, value);
+    };
+  });
+  for (const password of [PASSWORD, undefined]) {
+    const context = await device('Pia');
+    await full(context);
+    const page = await open(context, 'Pia', password);
+    if (!password) await notNow(page);
+    assert.match(await ready(page), /^refused: WebGFA couldn't save whose Spotify sign-in/);
+    await context.close();
+  }
+  // A device that is already marked as this account's keeps opening.
+  const context = await usedBy('Pia');
+  await full(context);
+  const page = await open(context, 'Pia', PASSWORD);
+  assert.equal(await ready(page), 'open');
+  assert.deepEqual(await held(page), ['Pia-login', 'Pia-login']);
+  await context.close();
+});
+
 test('sync carries on when a deploy replaces the proxy worker mid-visit', { timeout: 60_000 }, async () => {
   account('Mia');
   const context = await device('Mia');

@@ -22,7 +22,7 @@ function Channel() {
 
 function worker() {
   const jars = new Map(), listeners = [];
-  let windows = [], cut, ready = false;
+  let windows = [], cut, ready = false, full = false, failing;
   const request = result => {
     const req = { result };
     queueMicrotask(() => req.onsuccess?.());
@@ -31,7 +31,13 @@ function worker() {
   // Scramjet's own database never opens. The worker keeps its cookies in another one.
   const closed = { addEventListener() {}, then: () => new Promise(() => {}) };
   const indexedDB = { open: name => name === '$scramjet' ? closed : request({ close() {}, transaction() {
-    const tx = { objectStore: () => ({ get: key => request(jars.get(key)), put: (value, key) => request(jars.set(key, value) && key) }) };
+    const tx = { objectStore: () => ({ get: key => request(jars.get(key)), put(value, key) {
+      const once = failing;
+      failing = undefined;
+      once?.();
+      if (full || once) throw new DOMException('Full', 'QuotaExceededError');
+      return request(jars.set(key, value) && key);
+    } }) };
     setTimeout(() => tx.oncomplete?.());
     return tx;
   } }) };
@@ -65,7 +71,7 @@ function worker() {
   const store = api.scramjet.cookieStore;
   const send = (url, fromJs = false) => store.getCookies(new URL(url), fromJs);
   return { ...api, store, send, set: (url, ...cookies) => store.setCookies(cookies, new URL(url)), jars,
-    website(answer) { cut = answer; }, open(...list) { windows = list; },
+    fill(value) { full = value; }, failOnce(run) { failing = run; }, website(answer) { cut = answer; }, open(...list) { windows = list; },
     // A message from a tool page, as app sign-in sync sends them.
     postMessage(data, ports) {
       const event = { data: structuredClone(data), ports, source: { url: origin + '/tools/instagram/' }, waitUntil() {} };
@@ -189,6 +195,44 @@ test('a site that sends a cookie again does not undo a newer sign-in or sign-out
     assert.equal(held(await syncedDevice(server, key)), 'last=1; more=1; other=1', 'signed out everywhere');
   }));
   for (const { reason } of results) if (reason) throw reason;
+});
+
+test('a clear that could not be saved puts the old cookies back, and a newer sign-in stays for the visit', async () => {
+  const device = worker();
+  const ask = message => new Promise(done => {
+    const { port1, port2 } = Channel();
+    port1.onmessage = event => done(event.data);
+    device.postMessage({ type: 'webgfa-app-cookies', domains: ['instagram.com'], ...message }, [port2]);
+  });
+  const site = 'https://www.instagram.com/', held = () => device.send(site).split('; ').sort().join('; ');
+  const cookies = { x: { name: 'sid', value: 'copy', domain: '.instagram.com', path: '/' } };
+  device.set(site, 'sid=first; Domain=.instagram.com; Path=/', 'theme=dark; Path=/');
+  device.set('https://www.example.com/', 'other=1; Path=/');
+  await sleep(20);
+  device.fill(true);
+  // Two tabs of the next account at once, and a request between them.
+  const answers = [ask({ op: 'replace', cookies: {} }), ask({ op: 'get' }), ask({ op: 'replace', cookies: {} })];
+  const [first, between, second] = await Promise.all(answers);
+  assert.deepEqual([first.ok, second.ok], [false, false]);
+  assert.ok(Object.values(between.cookies).some(cookie => cookie.value === 'first'));
+  assert.equal(held(), 'sid=first; theme=dark');
+  assert.equal(device.send('https://www.example.com/'), 'other=1');
+  device.fill(false);
+  // Storage has room again just after the failed save, while a site's cookie has another save waiting.
+  const refused = ask({ op: 'replace', cookies: {} });
+  device.failOnce(() => device.set(site, 'theme=blue; Path=/'));
+  assert.equal((await refused).ok, false);
+  await sleep(50);
+  assert.equal(held(), 'sid=first; theme=blue');
+  assert.deepEqual(Object.values(JSON.parse(device.jars.get('cookies'))).map(cookie => cookie.value).sort(), ['1', 'blue', 'first']);
+  // The account's own newer sign-in from another device.
+  device.fill(true);
+  assert.equal((await ask({ op: 'replace', cookies })).ok, false);
+  assert.equal(held(), 'sid=copy');
+  device.fill(false);
+  assert.equal((await ask({ op: 'replace', cookies })).ok, true);
+  assert.equal(held(), 'sid=copy');
+  assert.deepEqual(Object.values(JSON.parse(device.jars.get('cookies'))).map(cookie => cookie.value).sort(), ['1', 'copy']);
 });
 
 test('a cookie goes to its own domain and the hosts under it, not to names that end the same way', () => {
