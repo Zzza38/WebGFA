@@ -9,12 +9,17 @@
 //   node scripts/games.mjs push [<dir|file>...]     upload changed local files and update the manifest
 //   node scripts/games.mjs rm <dir|file>...         drop files from the manifest
 //
+// static/games/.pulled.json remembers which copy of each file was last pulled or pushed. pull
+// keeps files edited since then, and push leaves out untouched copies the manifest has moved
+// past. A file you pushed is an edit again if the manifest goes back to what it held before.
+// --force makes pull replace edits and makes push publish those old copies.
+//
 // push reads R2 credentials from the environment (R2_ENDPOINT, R2_ACCESS_KEY_ID,
 // R2_SECRET_ACCESS_KEY, optional R2_BUCKET) or from ~/.config/webgfa/r2.env.
 // --from <dir> reads files from another static/games tree, such as the server's checkout.
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,8 +52,42 @@ async function writeManifest(entries) {
   await rename(manifestFile + '.tmp', manifestFile);
 }
 
+// name -> [sha256 of the copy last pulled or pushed, ...hashes that copy is newer than]. Only a
+// push adds the second part, with null for a file the manifest did not have. If the manifest
+// goes back to one of those, as after a merge conflict, the local file is an edit again.
+// A file with no record counts as edited.
+function readPulled(base) {
+  try { return JSON.parse(readFileSync(path.join(base, '.pulled.json'), 'utf8')) ?? {}; } catch { return {}; }
+}
+
+function isOutdated([copy, ...older] = [], sha256, entry) {
+  return copy === sha256 && !older.includes(entry?.[1] ?? null);
+}
+
+function pushedRecord(sha256, replaced, record = []) {
+  return [...new Set([sha256, replaced, ...record])];
+}
+
+// For a local file that already matches the manifest: what it is newer than stays known.
+function matchingRecord(sha256, record = []) {
+  return [...new Set([sha256, ...record])];
+}
+
+async function writePulled(base, changes) {
+  const names = Object.keys(changes);
+  const pulled = readPulled(base);
+  if (names.every(name => JSON.stringify(pulled[name]) === JSON.stringify(changes[name]))) return;
+  // JSON leaves out undefined values, which is how rm drops a record.
+  const file = path.join(base, '.pulled.json');
+  const temporary = `${file}.${randomUUID()}.part`;
+  await mkdir(base, { recursive: true });
+  await writeFile(temporary, JSON.stringify({ ...pulled, ...changes }));
+  await rename(temporary, file);
+}
+
 function normalize(arg) {
-  const name = arg.replace(/\\/g, '/').replace(/^\.?\/?(?:static\/)?(?:games\/)?/, '').replace(/^\/+/, '');
+  const name = arg.replace(/\\/g, '/').replace(/^\.?\/?(?:static\/)?(?:games\/)?/, '').replace(/^\/+/, '')
+    .replace(/\/{2,}/g, '/').replace(/\/$/, '');
   if (name.split('/').some(part => part === '..')) throw new Error('Paths must stay inside static/games: ' + arg);
   return name;
 }
@@ -59,14 +98,12 @@ function matches(name, prefixes) {
 
 async function hashFile(file) {
   const sha256 = createHash('sha256');
-  const md5 = createHash('md5');
   let size = 0;
   for await (const chunk of createReadStream(file)) {
     sha256.update(chunk);
-    md5.update(chunk);
     size += chunk.length;
   }
-  return { size, sha256: sha256.digest('base64url'), md5: md5.digest('base64') };
+  return { size, sha256: sha256.digest('base64url') };
 }
 
 // Walks a static/games tree. Top-level game libraries are often symlinks to a bigger disk.
@@ -140,18 +177,18 @@ async function exists(creds, key, size) {
   return Number(response.headers.get('content-length')) === size;
 }
 
-async function upload(creds, file, key, { size, md5 }) {
+async function upload(creds, file, key, { sha256 }) {
   const body = await readFile(file);
-  if (body.length !== size) throw new Error('File changed during upload: ' + file);
-  const payloadHash = createHash('sha256').update(body).digest('hex');
+  const digest = createHash('sha256').update(body).digest();
+  if (digest.toString('base64url') !== sha256) throw new Error('File changed during upload: ' + file);
   // Cloudflare rewrites HTML in transit: it swaps http links for https, hides email
   // addresses and replaces polyfill.io. The bytes then no longer match the manifest
   // and the server refuses the page. no-transform makes it pass pages through as stored.
   const request = signed(creds, 'PUT', key, {
     'cache-control': 'public, max-age=31536000, immutable' + (/\.html?$/i.test(key) ? ', no-transform' : ''),
-    'content-md5': md5,
+    'content-md5': createHash('md5').update(body).digest('base64'),
     'content-type': mime.getType(key) || 'application/octet-stream',
-  }, payloadHash);
+  }, digest.toString('hex'));
   for (let attempt = 1; ; attempt++) {
     const response = await fetch(request.url, { method: 'PUT', headers: request.headers, body }).catch(error => ({ ok: false, status: error.message }));
     if (response.ok) return;
@@ -160,8 +197,12 @@ async function upload(creds, file, key, { size, md5 }) {
   }
 }
 
-async function localChanges(base, prefixes, entries) {
+// Sorts local files into edits, copies the manifest has moved past, and copies that match it.
+async function localChanges(base, prefixes, entries, force) {
+  const pulled = readPulled(base);
   const changed = [];
+  const outdated = [];
+  const matching = {};
   const files = [];
   for (const prefix of prefixes.length ? prefixes : ['']) {
     const start = path.join(base, prefix);
@@ -171,23 +212,41 @@ async function localChanges(base, prefixes, entries) {
     else if (prefix) throw new Error('Not found: ' + start);
   }
   await pool(files, 16, async file => {
-    const entry = entries[file.name];
-    if (entry && entry[0] !== file.size) return void changed.push({ ...file, hash: await hashFile(path.join(base, file.name)) });
     const hash = await hashFile(path.join(base, file.name));
-    if (!entry || entry[1] !== hash.sha256) changed.push({ ...file, hash });
+    if (entries[file.name]?.[1] === hash.sha256) matching[file.name] = matchingRecord(hash.sha256, pulled[file.name]);
+    else (!force && isOutdated(pulled[file.name], hash.sha256, entries[file.name]) ? outdated : changed).push({ ...file, hash });
   });
-  return changed.sort((a, b) => a.name.localeCompare(b.name));
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  return { changed: changed.sort(byName), outdated: outdated.sort(byName), matching, pulled };
 }
 
-async function push(base, prefixes) {
+function listOutdated(outdated, entries, pulled) {
+  for (const { name } of outdated) {
+    const pushed = pulled[name].length > 1;
+    console.log(name + (entries[name] ? ` (out of date, run pull${pushed ? ', or push it with --force to keep the copy you pushed' : ''})` : ' (no longer in the manifest, delete it or push it with --force)'));
+  }
+}
+
+async function push(base, prefixes, { force, own }) {
   const entries = readManifest();
-  const changed = await localChanges(base, prefixes, entries);
-  if (!changed.length) return console.log('Every local game file already matches the CDN.');
+  const { changed, outdated, matching, pulled } = await localChanges(base, prefixes, entries, force);
+  listOutdated(outdated, entries, pulled);
+  if (outdated.length) console.log(`Left out ${outdated.length} files not edited since the last pull or push.`);
+  if (!changed.length) {
+    if (own) await writePulled(base, matching);
+    return console.log(outdated.length ? 'No edits to upload.' : 'Every local game file already matches the CDN.');
+  }
   const creds = credentials();
   const total = changed.reduce((sum, file) => sum + file.size, 0);
   console.log(`Uploading up to ${changed.length} files (${(total / 2 ** 20).toFixed(1)} MiB)`);
   let done = 0;
   let sent = 0;
+  const records = { ...matching };
+  const save = async () => {
+    await writeManifest(entries);
+    // Only after the manifest has the new files, or a failed push would make them look out of date.
+    if (own) await writePulled(base, records);
+  };
   await pool(changed, 12, async file => {
     const entry = [file.hash.size, file.hash.sha256];
     const key = 'games/' + objectKey(file.name, entry);
@@ -195,13 +254,14 @@ async function push(base, prefixes) {
       await upload(creds, path.join(base, file.name), key, file.hash);
       sent += file.hash.size;
     }
+    records[file.name] = pushedRecord(file.hash.sha256, entries[file.name]?.[1] ?? null, pulled[file.name]);
     entries[file.name] = entry;
     if (++done % 500 === 0) {
-      await writeManifest(entries);
+      await save();
       console.log(`${done}/${changed.length} (${(sent / 2 ** 20).toFixed(0)} MiB sent)`);
     }
   });
-  await writeManifest(entries);
+  await save();
   console.log(`Updated ${changed.length} manifest entries, sent ${(sent / 2 ** 20).toFixed(1)} MiB. Commit game-assets.json.`);
 }
 
@@ -218,36 +278,60 @@ export async function download(name, entry, target) {
   }
   if (!body) throw new Error('CDN copy does not match the manifest: ' + name);
   await mkdir(path.dirname(target), { recursive: true });
-  await writeFile(target + '.part', body);
-  await rename(target + '.part', target);
+  // Two processes can fetch the same file at once, so each needs its own temporary name.
+  const temporary = `${target}.${randomUUID()}.part`;
+  try {
+    await writeFile(temporary, body);
+    await rename(temporary, target);
+  } finally {
+    await rm(temporary, { force: true });
+  }
 }
+
+let pinned;
 
 // For tests: a local edit in static/games wins, otherwise the pinned CDN copy (cached like the server's).
 export async function readGameFile(name, encoding = 'utf8') {
   const key = normalize(name);
   const local = path.join(root, 'static/games', key);
   if (existsSync(local)) return readFile(local, encoding);
-  const entry = readManifest()[key];
+  const entry = (pinned ??= readManifest())[key];
   if (!entry) throw new Error('Not in game-assets.json: ' + key);
   const cached = path.join(process.env.WEBGFA_GAME_CACHE || path.join(root, '.game-cache'), entry[1], path.posix.basename(key));
   if ((await stat(cached).catch(() => null))?.size !== entry[0]) await download(key, entry, cached);
   return readFile(cached, encoding);
 }
 
-async function pull(base, prefixes) {
+async function pull(base, prefixes, { force }) {
   if (!prefixes.length) throw new Error('Name the games to pull, for example: pnpm games pull drift-boss');
   const entries = readManifest();
   const names = Object.keys(entries).filter(name => matches(name, prefixes));
   if (!names.length) throw new Error('No game files match ' + prefixes.join(', '));
+  const pulled = readPulled(base);
+  const current = {};
+  const kept = [];
   let fetched = 0;
-  await pool(names, 12, async name => {
-    const target = path.join(base, name);
-    const info = await stat(target).catch(() => null);
-    if (info?.size === entries[name][0] && (await hashFile(target)).sha256 === entries[name][1]) return;
-    await download(name, entries[name], target);
-    fetched++;
-  });
+  try {
+    await pool(names, 12, async name => {
+      const target = path.join(base, name);
+      const local = existsSync(target) && (await hashFile(target)).sha256;
+      if (local === entries[name][1]) {
+        current[name] = matchingRecord(local, pulled[name]);
+        return;
+      }
+      if (local && !force && !isOutdated(pulled[name], local, entries[name])) return void kept.push(name);
+      await download(name, entries[name], target);
+      fetched++;
+      current[name] = [entries[name][1]];
+    });
+  } finally {
+    await writePulled(base, current);
+  }
   console.log(`Pulled ${fetched} of ${names.length} files into ${path.relative(process.cwd(), base) || '.'}`);
+  if (kept.length) {
+    console.log(`Kept ${kept.length} local files that may have edits. Push them, or pull with --force to replace them:`);
+    for (const name of kept.sort()) console.log(name);
+  }
 }
 
 async function main() {
@@ -256,11 +340,17 @@ async function main() {
   let base = path.join(root, 'static/games');
   const from = args.indexOf('--from');
   if (from >= 0) base = path.resolve(args.splice(from, 2)[1]);
+  const forced = args.indexOf('--force');
+  if (forced >= 0) args.splice(forced, 1);
+  // push and rm only read a --from tree, so they leave its record alone.
+  const options = { force: forced >= 0, own: from < 0 };
   const prefixes = args.map(normalize);
-  if (command === 'push') return push(base, prefixes);
-  if (command === 'pull') return pull(base, prefixes);
+  if (command === 'push') return push(base, prefixes, options);
+  if (command === 'pull') return pull(base, prefixes, options);
   if (command === 'status') {
-    const changed = await localChanges(base, prefixes, readManifest());
+    const entries = readManifest();
+    const { changed, outdated, pulled } = await localChanges(base, prefixes, entries);
+    listOutdated(outdated, entries, pulled);
     for (const file of changed) console.log(file.name);
     return console.log(changed.length ? `${changed.length} files differ. Run push to upload them.` : 'No local changes.');
   }
@@ -270,9 +360,12 @@ async function main() {
     const names = Object.keys(entries).filter(name => matches(name, prefixes));
     for (const name of names) delete entries[name];
     await writeManifest(entries);
+    if (options.own) await writePulled(base, Object.fromEntries(names.map(name => [name, undefined])));
     return console.log(`Removed ${names.length} entries. The CDN keeps the old objects for older releases.`);
   }
-  console.error(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 15).map(line => line.replace(/^\/\/ ?/, '')).join('\n'));
+  // The usage text is the comment at the top of this file.
+  const lines = readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1);
+  console.error(lines.slice(0, lines.findIndex(line => !line.startsWith('//'))).map(line => line.replace(/^\/\/ ?/, '')).join('\n'));
   process.exitCode = 1;
 }
 

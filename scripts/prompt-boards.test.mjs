@@ -23,9 +23,9 @@ const snapshots = (board, player) => db.prepare('SELECT stat, value, ref FROM lb
 
 test('Krillion records judged answers and finished games', () => {
   const player = 'guest:krillion-player';
-  const today = krillion.krillionDay();
+  let at = Date.now();
+  const today = krillion.krillionDay(at);
   const tiers = ['krillion', 'deepcut', 'rare', 'schooler', 'tooclever', 'plankton', null];
-  let at = Date.now() - 60_000;
   const send = (path, sent, got) => krillion.observeKrillion(player, path, JSON.stringify(sent), 200, JSON.stringify(got), at++);
   // A spelling preview and a wrong guess before the real answer.
   send('/api/submit', { date: today, promptId: 'a1', runId: 'run-daily' }, { correction: 'x' });
@@ -55,7 +55,7 @@ test('Unkrillion records settled rounds of daily and archive ascents', async () 
   const player = 'guest:unkrillion-player';
   const now = Date.now();
   const today = unkrillion.unkrillionDay(now);
-  let at = now - 60_000;
+  let at = now;
   const observe = (path, sent, got) => unkrillion.observeUnkrillion(player, path, sent === '' ? '' : JSON.stringify(sent), 200, JSON.stringify(got), at++);
   const round = (puzzleId, roundIndex, tier, points, final) =>
     observe('/api/round/submit', { puzzleId, roundIndex, question: 'q', ...(final ? { final: true } : {}) }, { judgment: { rarity_tier: tier }, points });

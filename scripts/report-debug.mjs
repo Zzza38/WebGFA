@@ -30,4 +30,8 @@ if (!row) {
   process.exit(0);
 }
 if (idOnly) console.log(JSON.stringify({ state: 'found', gameReport: reportId, debugReport: row.id, createdAt: row.created_at }));
-else console.log(`Debug report ${row.id} for game report #${reportId} (${new Date(row.created_at).toISOString()})\n\n${row.report}`);
+else {
+  // Control and direction characters could rewrite the lines above or set the clipboard in a terminal.
+  const text = row.report.replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, '');
+  console.log(`Debug report ${row.id} for game report #${reportId} (${new Date(row.created_at).toISOString()})\n\n${text}`);
+}

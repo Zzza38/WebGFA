@@ -28,7 +28,7 @@ Run `pnpm exec playwright install chromium --only-shell` once, or set `CHROME` t
 
 After committing, run `pnpm run deploy` from the clean checkout. The script builds the committed server, Messages and static files in a new release, checks the build, switches the current link and restarts the user webgfa.service. A failed health check switches back automatically. Check `/api/version` against HEAD. Use `systemctl --user status webgfa` and `journalctl --user -u webgfa` for diagnostics. Older releases remain in `~/.local/share/webgfa/releases` for rollback.
 
-The checkout still holds configuration, databases, logs, downloaded game libraries and the dependency cache. Run `pnpm install --frozen-lockfile` after dependency changes. S3 launcher objects and external game loaders are published separately. The user webgfa-backup.timer stores up to 14 daily SQLite snapshots in `~/.local/share/webgfa/backups` on this host.
+The checkout still holds configuration, databases, logs, downloaded game libraries and the dependency cache. Run `pnpm install --frozen-lockfile` after dependency changes. S3 launcher objects and external game loaders are published separately. The user webgfa-backup.timer stores up to 14 daily SQLite snapshots each of the WebGFA and Messages databases in `~/.local/share/webgfa/backups` on this host.
 
 ## Architecture
 
@@ -126,13 +126,13 @@ Flat key-value maps:
 ### GitHub Auto-Pull Webhook
 Set `GITHUB_WEBHOOK_SECRET` and enable auto-pull to accept signed push events at `/webhook/github`. The production default is off.
 - Executes `git pull --ff-only` in the checkout
-- Optionally runs `config.features.githubAutoPull.restartCommand` (e.g., `systemd-run --user --collect --same-dir pnpm run deploy`). Don't use a bare `pnpm run deploy`: it runs inside webgfa.service, so restarting the service stops the deploy and it rolls back. `systemd-run` returns at once, so check the result with `journalctl --user`.
+- Optionally runs `config.features.githubAutoPull.restartCommand` (e.g., `pnpm run deploy`). Started from inside webgfa.service, the deploy script moves itself to its own `webgfa-deploy-<pid>` unit, so restarting the service doesn't stop it. The command then returns at once, so check the result with `journalctl --user -u 'webgfa-deploy-*'`. A push that arrives during a deploy waits for it, then deploys the newest commit.
 
 ## File Structure Notes
 
 - **Static files**: Served from `static/` (assets, HTML pages). Games are the exception, see below.
 - **Game files**: Not in Git. They live in the `webgfa-cdn` R2 bucket behind cdn.ziona.dev, and `game-assets.json` pins each path under `/games/` to its exact bytes. Pages, scripts, styles and small data files keep the site's URL: the server copies them from the CDN into `.game-cache/` (checked against the manifest's sha256) and serves them, with tags injected into pages. Everything else redirects to the CDN.
-  - Edit a game: `pnpm games pull <game>` copies it into `static/games/` (gitignored), `pnpm run dev` serves local copies first, `pnpm games push <game>` uploads changes and updates `game-assets.json`. Commit the manifest.
+  - Edit a game: `pnpm games pull <game>` copies it into `static/games/` (gitignored), `pnpm run dev` serves local copies first, `pnpm games push <game>` uploads changes and updates `game-assets.json`. Commit the manifest. `static/games/.pulled.json` records what was last pulled or pushed: pull keeps files edited since then, push leaves out untouched copies the manifest has moved past, and `--force` overrides either.
   - `pnpm games status` lists local files that differ from the manifest. `pnpm games rm <path>` drops entries. Push reads R2 keys from `~/.config/webgfa/r2.env`.
   - Tests read game files with `readGameFile()` from `scripts/games.mjs`.
 - **TypeScript config**: Strict mode enabled, targets ES2022 with NodeNext resolution

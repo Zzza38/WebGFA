@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.183",
+    "date": "2026-12-23",
+    "note": "Messages are now backed up every night along with everything else."
+  },
+  {
     "version": "2.0.182",
     "date": "2026-12-23",
     "notes": [

@@ -5,11 +5,35 @@ umask 077
 cd "$(dirname "$0")/.."
 root=$PWD
 [[ "$root" -ef "$HOME/webgfa" ]] || { echo 'Run this from the WebGFA service checkout.' >&2; exit 1; }
+# Started by the server itself, such as after a GitHub push, this script runs inside
+# webgfa.service and the restart below would stop it half way. Continue in a unit of its own.
+# Follow it with journalctl --user -u 'webgfa-deploy-*'.
+if grep -q '/webgfa\.service\(/\|$\)' /proc/self/cgroup; then
+  exec systemd-run --user --collect --unit="webgfa-deploy-$$" --working-directory="$PWD" \
+    --setenv=PATH="$PATH" --setenv=HOME="$HOME" bash scripts/deploy.sh
+fi
 base="$HOME/.local/share/webgfa"
 mkdir -p "$base/releases"
-exec 9>"$base/deploy.lock"
-flock -n 9 || { echo 'Another deployment is running.' >&2; exit 1; }
+waited=
+if [[ "${1:-}" == --waited ]]; then
+  # Restarted by the lines below, which left the lock open as 9.
+  waited=1
+  flock -n 9 || { echo 'Run this without --waited.' >&2; exit 1; }
+else
+  exec 9>"$base/deploy.lock"
+  if ! flock -n 9; then
+    echo 'Another deployment is running. Waiting for it to finish.' >&2
+    flock -w 1800 9 || { echo 'Another deployment is still running.' >&2; exit 1; }
+    # A push during the wait may have changed this script. Go on with the current one.
+    exec bash scripts/deploy.sh --waited
+  fi
+fi
+# Read the commit only now, so a deploy that waited takes the newest one.
 sha=$(git rev-parse HEAD)
+if [[ -n "$waited" && $(cat "$base/current/dist/revision" 2>/dev/null) == "$sha" ]]; then
+  echo "The other deployment already put $sha live."
+  exit 0
+fi
 [[ -z $(git status --porcelain) ]] || { echo 'Commit or set aside local edits before deploying.' >&2; exit 1; }
 release=$(mktemp -d "$base/releases/$sha.XXXXXXXX")
 git archive "$sha" | tar -x -C "$release"
@@ -30,6 +54,8 @@ for item in upstream node_modules installed-lock; do
   fi
 done
 node chat/build.mjs
+# Only the build uses these. The next deploy copies its mirror from the checkout.
+rm -rf .webgfa-chat/.next/cache .webgfa-chat/upstream
 (cd .webgfa-chat && /usr/local/bin/node -e "new (require('better-sqlite3'))(':memory:').close()")
 printf '%s\n' "$sha" > dist/revision
 node scripts/release-check.mjs --stamp

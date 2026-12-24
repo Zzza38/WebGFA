@@ -37,19 +37,17 @@ function insertChdir(filePath) {
 const apps = [{
     name: "webgfa",
     script: "./dist/server.js",
-    instances: 2,
+    // YouTube downloads live in the memory of the process that started them, so requests must
+    // all reach one worker. Cluster mode still lets pm2 reload swap it without downtime.
+    instances: 1,
     exec_mode: "cluster",
     out_file: path.join(__dirname, 'logs/webgfa.log'),
     error_file: path.join(__dirname, 'logs/webgfa.log'),
     merge_logs: true,
     log_date_format: "YYYY-MM-DD HH:mm Z",
     autorestart: true,
-    watch: true,
-    ignore_watch: [
-        "node_modules",
-        "static",
-        "logs"
-    ],
+    // The database and caches change inside this folder all the time.
+    watch: false,
     max_memory_restart: "1G",
     env: {
         NODE_ENV: "production"
