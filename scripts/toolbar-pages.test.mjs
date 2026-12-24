@@ -57,6 +57,11 @@ async function open(t, { pages = {}, head = '', assets = '', storage = {}, tour 
         assert.equal(address(), url);
     };
     const go = async path => {
+        // Opening a page in a frame that is still loading replaces the one there, in the browser's own history as well.
+        await page.waitForFunction(() => {
+            const page = document.getElementById('webgfa-page').contentDocument;
+            return !page || page.readyState === 'complete';
+        });
         await page.evaluate(path => { document.getElementById('webgfa-page').src = path; }, path);
         await at(new URL(path, base).href);
     };
@@ -105,6 +110,28 @@ test('Back steps through pages a page adds itself, and through the pages of a pr
     await back.click();
     await at(base + '/pushes/');
     assert.equal(await page.locator('#page-forward').isDisabled(), false);
+});
+
+test('leaving a page before it finishes loading keeps it in the list', async t => {
+    let slow = false;
+    const { page, frame, at, go, back } = await open(t, { pages: {
+        '/first/': '<a href="/second/">On</a><img src="/slow.png">', '/second/': 'Second',
+        '/slow.png': async route => { if (slow) await wait(3000); await route.fulfill({ status: 404 }).catch(() => {}); },
+    } });
+    await at(base + '/');
+    await go('/first/');
+    await page.waitForFunction(() => !document.getElementById('page-back').disabled);
+    await go('/second/');
+    await frame.getByText('Second').waitFor();
+    await page.waitForFunction(() => document.getElementById('webgfa-page').contentDocument.readyState === 'complete');
+    slow = true;
+    await back.click();
+    await at(base + '/first/');
+    await frame.getByText('On').click();
+    await at(base + '/second/');
+    await page.waitForFunction(() => document.getElementById('webgfa-page').contentDocument.readyState === 'complete');
+    await back.click();
+    await at(base + '/first/');
 });
 
 test('Back returns to the page whose link opened another site', async t => {

@@ -364,18 +364,19 @@ test('search says when the game list is loading or failed', async t => {
 test('the end of a list is clear of the fade at its bottom edge', async t => {
   for (const viewport of [{ width: 1200, height: 900 }, { width: 390, height: 800 }]) {
     const page = await home(t, site(numbered(90)), { viewport });
+    // 28 pixels, but a list scrolls to a whole pixel, which can take up to one off.
     const gap = selector => page.evaluate(selector => {
       const box = document.querySelector(selector);
       const last = [...box.querySelectorAll('.game-tile')].at(-1);
       return Math.round(box.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom);
     }, selector);
     await scrollToEnd(page);
-    assert.ok(await gap('#feed-scroll') >= 28);
+    assert.ok(await gap('#feed-scroll') >= 27);
     await page.fill('#searchG', 'title');
     await scrollToEnd(page, '#catalog-scroll');
-    assert.ok(await gap('#catalog-scroll') >= 28);
+    assert.ok(await gap('#catalog-scroll') >= 27);
     await page.fill('#searchG', 'title 001');
-    assert.ok(await gap('#catalog-scroll') >= 28);
+    assert.ok(await gap('#catalog-scroll') >= 27);
   }
 });
 

@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.205",
+    "date": "2026-12-24",
+    "note": "The toolbar's Back button no longer skips a page you left before it finished loading."
+  },
+  {
     "version": "2.0.204",
     "date": "2026-12-24",
     "notes": [

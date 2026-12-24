@@ -140,12 +140,21 @@ function updatePage(event) {
     if (url === "about:blank") return;
     showPageLabel();
 
-    const current = visitedPages[pageIndex];
     const replaced = event?.navigationType === "replace";
     // The page being left can still change its own address. The next one is recorded when it arrives.
     if (replaced && pendingPage && pendingPage.url !== url) return;
 
+    // Back or Forward opened its page, but the player followed a link there before it finished loading.
+    const history = frame.contentDocument?.defaultView?.navigation;
+    if (pendingPage?.index !== undefined && url !== pendingPage.url &&
+        history?.entries()[history.currentEntry?.index - 1]?.url === pendingPage.url) {
+        pageIndex = pendingPage.index;
+        visitedPages[pageIndex] = pendingPage.url;
+        pendingPage = undefined;
+    }
+
     const destination = url ?? pendingPage?.url;
+    const current = visitedPages[pageIndex];
     offsite = !destination && Boolean(current?.startsWith(home.href));
     if (destination && pendingPage?.index !== undefined) {
         pageIndex = pendingPage.index;
