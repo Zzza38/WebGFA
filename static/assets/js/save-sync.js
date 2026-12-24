@@ -15,8 +15,8 @@ const myGame = tag ? decodeURIComponent(tag.dataset.saveGame) : null;
 // The wrappers add their page frame a moment after load, so look it up each time instead of once.
 // The toolbar keeps it in a shadow root; the about:blank wrapper and older saved toolbars have it in the document.
 const pageFrame = () => document.getElementById("webgfa-page-host")?.shadowRoot?.getElementById("webgfa-page") ?? document.getElementById("webgfa-page");
-// Who has this game open since when.
-const player = myGame ? { user: null, game: myGame, since: Date.now() } : null;
+// Who has this game open.
+let player = null;
 const isWrapper = location.href === "about:blank" || location.pathname === "/toolbar.html";
 const isManager = Boolean(document.getElementById("save-manager"));
 const ACTIVE_KEY = "webgfa.saves.active";
@@ -44,6 +44,7 @@ const written = new Set();
 // localStorage keys this page or its frames set themselves. `written` can also hold what another tab changed.
 const setHere = new Set();
 const pendingWriteNotes = new Map();
+let playedHere = false;
 let lastWritesPersistAt = 0;
 let writesPersistTimer = 0;
 
@@ -53,12 +54,17 @@ function flushWrites() {
     if (!pendingWriteNotes.size) return;
     if (writesPersistTimer) { clearTimeout(writesPersistTimer); writesPersistTimer = 0; }
     engine.noteRecentWrites(pendingWriteNotes, myGame);
+    if (playedHere && player) {
+        engine.notePlayer(myGame, player);
+        playedHere = false;
+    }
     pendingWriteNotes.clear();
     lastWritesPersistAt = Date.now();
 }
 
-function noteWrite(id, at = Date.now()) {
+function noteWrite(id, at = Date.now(), mine = true) {
     if (myGame) written.add(id);
+    playedHere ||= mine;
     pendingWriteNotes.set(id, at);
     const now = Date.now();
     if (now - lastWritesPersistAt >= WRITES_PERSIST_MS) {
@@ -125,10 +131,10 @@ function refreshQuickSnapshot() {
     lastWriteSeq = engine.readState().writeSeq ?? 0;
 }
 
-function recordQuickDelta(id, at) {
+function recordQuickDelta(id, at, mine) {
     pendingQuickTimes.set(id, at);
     pendingQuickGames.delete(id);
-    noteWrite(id, at);
+    noteWrite(id, at, mine);
     scheduleQuickFlush();
 }
 
@@ -179,7 +185,6 @@ async function runQuickFlush() {
             unitTimes: unitTimes.size ? unitTimes : null,
             detectedAt: detectedAt || Date.now(),
             capturedSeq,
-            player,
         });
         if (changed.length) scheduleUploadCycle();
     } catch (error) {
@@ -203,7 +208,8 @@ function hasExternalWriteSeqChange() {
 
 // Zero-allocation fast path when nothing changed. Runs twice a second while visible, or every
 // 250ms while hidden, catching direct property assignments, deletes, and cookies.
-function checkQuickTick() {
+// `mine` is false when the change may be another tab's.
+function checkQuickTick(mine = true) {
     if (engine.isWriteSuppressed()) return;
     let now = 0;
     let seqChecked = false;
@@ -220,7 +226,7 @@ function checkQuickTick() {
                 if (!seqChecked) { seqChecked = true; if (hasExternalWriteSeqChange()) return; }
                 if (!now) now = Date.now();
                 lsSnapshot.set(key, val);
-                recordQuickDelta("ls:" + key, now);
+                recordQuickDelta("ls:" + key, now, mine);
             }
         }
         if (gameCount < lsSnapshot.size) {
@@ -229,7 +235,7 @@ function checkQuickTick() {
                     if (!seqChecked) { seqChecked = true; if (hasExternalWriteSeqChange()) return; }
                     if (!now) now = Date.now();
                     lsSnapshot.delete(key);
-                    recordQuickDelta("ls:" + key, now);
+                    recordQuickDelta("ls:" + key, now, mine);
                 }
             }
         }
@@ -245,7 +251,7 @@ function checkQuickTick() {
                 if (ckSnapshot.get(key) !== val) {
                     if (!now) now = Date.now();
                     ckSnapshot.set(key, val);
-                    recordQuickDelta("ck:" + key, now);
+                    recordQuickDelta("ck:" + key, now, mine);
                 }
             }
             if (cookieScratch.size < ckSnapshot.size) {
@@ -253,7 +259,7 @@ function checkQuickTick() {
                     if (!cookieScratch.has(key)) {
                         if (!now) now = Date.now();
                         ckSnapshot.delete(key);
-                        recordQuickDelta("ck:" + key, now);
+                        recordQuickDelta("ck:" + key, now, mine);
                     }
                 }
             }
@@ -266,7 +272,9 @@ const QUICK_TICK_MS = 500;
 let tickTimer = 0;
 function scheduleNextTick() {
     clearInterval(tickTimer);
-    tickTimer = setInterval(checkQuickTick, document.visibilityState === "visible" ? QUICK_TICK_MS : HIDDEN_TICK_MS);
+    // Nobody plays a hidden page, and its timer can see another tab's change before the event about it arrives.
+    const visible = document.visibilityState === "visible";
+    tickTimer = setInterval(() => checkQuickTick(visible), visible ? QUICK_TICK_MS : HIDDEN_TICK_MS);
 }
 
 // ---------- Targeted IndexedDB commit capture ----------
@@ -323,7 +331,7 @@ async function flushDatabase(dbName) {
         const changed = await engine.recordChanges(
             cleanData({ localStorage: {}, cookies: {}, databases: captured ? [captured] : [] }),
             attribute,
-            { scope: { db: dbName }, detectedAt: entry.at, capturedSeq, player },
+            { scope: { db: dbName }, detectedAt: entry.at, capturedSeq },
         );
         if (changed.length) scheduleUploadCycle();
     } catch (error) {
@@ -343,6 +351,7 @@ function onSuppressedEnd() {
     pendingQuickTimes.clear();
     pendingQuickGames.clear();
     pendingWriteNotes.clear();
+    playedHere = false;
     if (writesPersistTimer) { clearTimeout(writesPersistTimer); writesPersistTimer = 0; }
     for (const entry of dirtyDbs.values()) clearTimeout(entry.timer);
     dirtyDbs.clear();
@@ -577,7 +586,6 @@ async function fullScan() {
             detectedAt: Date.now(),
             capturedSeq,
             unreadable,
-            player,
         });
         if (changed.length) scheduleUploadCycle();
         return changed.length > 0;
@@ -652,7 +660,7 @@ function scheduleUploadCycle() {
 async function initUploadSchedule(before) {
     // What a player starts right after signing in counts as theirs, also when the game saves before this script runs.
     const user = await engine.currentUser();
-    if (player) player.user = user;
+    if (myGame) player = user;
     if (user && engine.readState().signedIn?.user !== user) await engine.noteUser(user, { before });
     const state = engine.readState();
     if (state.uploadDueAt) {
@@ -747,7 +755,7 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
             if (!uploadIsDue()) return scheduleUploadCycle();
         }
         const startedAt = Date.now();
-        const { state, groups, account, incomplete } = await engine.snapshotOverview(user, { attribute, player });
+        const { state, groups, account, incomplete } = await engine.snapshotOverview(user, { attribute });
         syncCaptures++;
         if (state.ownersDirty) await engine.pushOwners(user).catch(() => {});
 

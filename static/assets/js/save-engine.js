@@ -115,7 +115,7 @@ export function exactTime(at) {
 
 function blankState() {
     return {
-        v: 1, owners: {}, units: {}, gameEvents: {}, synced: {}, linked: {}, answered: {}, log: {}, active: {}, names: {}, holders: {}, players: {},
+        v: 1, owners: {}, units: {}, gameEvents: {}, synced: {}, linked: {}, answered: {}, log: {}, active: {}, names: {}, renamed: {}, holders: {},
         baselineAt: 0, lastUploadAt: 0, uploadDueAt: 0, lastCheckAt: 0, writeSeq: 0,
         deviceId: crypto.randomUUID?.() ?? String(Math.random()).slice(2),
     };
@@ -527,6 +527,30 @@ export function noteRecentWrites(entries, game) {
     try { localStorage.setItem(WRITES_KEY, JSON.stringify(writes)); } catch { /* full storage */ }
 }
 
+// The accounts that changed each game here since it was last synced or loaded. Only the page that makes a change notes
+// it, at once, so no other page can be first or take the credit.
+const PLAYERS_KEY = "webgfa.saves.players";
+
+function readPlayers() {
+    try { return JSON.parse(localStorage.getItem(PLAYERS_KEY) ?? "{}") ?? {}; } catch { return {}; }
+}
+
+function writePlayers(players) {
+    try { localStorage.setItem(PLAYERS_KEY, JSON.stringify(players)); } catch { /* full storage */ }
+}
+
+export function notePlayer(game, user) {
+    const players = readPlayers();
+    if (!players[game]?.includes(user)) writePlayers({ ...players, [game]: [...players[game] ?? [], user] });
+}
+
+function forgetPlayers(games) {
+    const players = readPlayers();
+    if (!games.some(game => players[game])) return;
+    for (const game of games) delete players[game];
+    writePlayers(players);
+}
+
 function writeKeyForUnit(unit) {
     return unit.kind === "db" ? "db:" + unit.db : unit.kind + ":" + unit.name;
 }
@@ -580,8 +604,7 @@ function guessGameFromId(id, matcher) {
 // Compares the current saves with what was seen last time. New, changed, or deleted pieces get
 // their exact change time, the site address, and (when known) the game that wrote them.
 // `options` may be a boolean (true = "full", false = "quick") or
-// `{ scope?: "full" | "quick" | { db: string }, unitTimes?: Map<string, number> | Record<string, number>, detectedAt?: number, capturedSeq?: number, matcher?: Function, unreadable?: (db: string) => boolean, player?: { user: string, game: string, since: number } }`.
-// `player` is who has which game open since when.
+// `{ scope?: "full" | "quick" | { db: string }, unitTimes?: Map<string, number> | Record<string, number>, detectedAt?: number, capturedSeq?: number, matcher?: Function, unreadable?: (db: string) => boolean }`.
 export async function recordChanges(data, attribute, options = true) {
     const opts = typeof options === "boolean"
         ? { scope: options ? "full" : "quick" }
@@ -696,8 +719,6 @@ export async function recordChanges(data, attribute, options = true) {
 
         for (const item of changed) {
             if (item.game !== null) addLog(state, item.game, `Changed while playing on ${label}`, item.at || now);
-            const { user, game, since } = opts.player ?? {};
-            if (user && item.game === game && item.at >= since && !state.players[game]?.includes(user)) (state.players[game] ??= []).push(user);
         }
         // Log once per game per minute, not once per key.
         for (const game of Object.keys(state.log)) {
@@ -1045,7 +1066,7 @@ export async function applyGame(game, incoming, meta, user) {
                     for (const unit of listUnits(stale)) delete next.units[unit.id];
                     if (next.gameEvents) delete next.gameEvents[game];
                     if (user) next.holders[game] = user;
-                    delete next.players[game];
+                    forgetPlayers([game]);
                     if (meta.from === "account" && user) markSynced(next, user, { [game]: hashData(clean) });
                     else if (meta.from !== "account") armUploadDue(next, now);
                     next.baselineAt ||= now;
@@ -1088,7 +1109,7 @@ export async function removeGameFromDevice(game, user) {
                     for (const unit of listUnits(mine)) delete next.units[unit.id];
                     if (next.gameEvents) delete next.gameEvents[game];
                     delete next.holders[game];
-                    delete next.players[game];
+                    forgetPlayers([game]);
                     addLog(next, game, "Deleted from this device (a copy was kept as a save state)", now);
                 }
                 writeState(next);
@@ -1162,13 +1183,10 @@ export function compareGame({ local, account, base }) {
 export const knownPieces = () => [...new Set([...Object.keys(readState().units), ...Object.keys(readWrites())])];
 
 // Remembers the hashes this account and this browser agree on, and that the copies here are this account's.
-// `players` lists the accounts that changed a game here since then.
 export function markSynced(state, user, hashes) {
     Object.assign(state.synced[user] ??= {}, hashes);
-    for (const game of Object.keys(hashes)) {
-        state.holders[game] = user;
-        delete state.players[game];
-    }
+    for (const game of Object.keys(hashes)) state.holders[game] = user;
+    forgetPlayers(Object.keys(hashes));
 }
 
 // Moves what this browser remembers about an account to its new name.
@@ -1178,7 +1196,10 @@ function renameUser(state, from, to) {
     delete state.synced[from];
     delete state.linked[from];
     for (const game of Object.keys(state.holders)) if (state.holders[game] === from) state.holders[game] = to;
-    for (const game of Object.keys(state.players)) state.players[game] = state.players[game].map(name => name === from ? to : name);
+    // A game left open keeps noting the old name.
+    for (const name of Object.keys(state.renamed)) if (state.renamed[name] === from) state.renamed[name] = to;
+    state.renamed[from] = to;
+    delete state.renamed[to];
     // Every key is three letters for the kind of question, then the name.
     for (const key of Object.keys(state.answered)) {
         if (!key.startsWith(from + ":", 4)) continue;
@@ -1200,7 +1221,10 @@ export const noteUser = (user, { id, before } = {}) => updateState(state => {
     }
     const signedIn = state.signedIn ??= { user, before: [] };
     const oldName = id && state.names[id] !== user ? state.names[id] : undefined;
-    if (id) state.names[id] = user;
+    if (id) {
+        state.names[id] = user;
+        delete state.renamed[user];
+    }
     if (oldName) {
         renameUser(state, oldName, user);
         if (signedIn.last === oldName) signedIn.before = [];
@@ -1215,7 +1239,7 @@ export function mayBeAnothers(state, user, game, data, remote) {
     const mine = state.synced[user]?.[game];
     const holder = state.holders[game];
     if (mine !== undefined || holder === user) {
-        if (state.players[game]?.some(name => name !== user)) return true;
+        if (readPlayers()[game]?.some(name => (state.renamed[name] ?? name) !== user)) return true;
         if (holder) return holder !== user && state.synced[holder]?.[game] !== mine;
         // Older versions kept no holder.
         const here = hashData(data);
@@ -1229,7 +1253,7 @@ export function mayBeAnothers(state, user, game, data, remote) {
 }
 
 // `incomplete` lists games whose data here is only partly readable. Never upload those.
-export async function snapshotOverview(user, { record = true, attribute = null, player = null } = {}) {
+export async function snapshotOverview(user, { record = true, attribute = null } = {}) {
     for (let attempt = 0; ; attempt++) {
         const initialState = readState();
         const capturedSeq = initialState.writeSeq ?? 0;
@@ -1238,7 +1262,7 @@ export async function snapshotOverview(user, { record = true, attribute = null, 
             const hasUnowned = listUnits(data).some(unit => !initialState.owners[unit.id])
                 || Object.keys(initialState.units ?? {}).some(id => !initialState.owners[id]);
             const matcher = hasUnowned ? await loadMatcher().catch(() => null) : null;
-            await recordChanges(data, attribute, { scope: "full", capturedSeq, matcher, unreadable, player });
+            await recordChanges(data, attribute, { scope: "full", capturedSeq, matcher, unreadable });
         }
         const state = readState();
         // The hashes synced before the capture. Later ones may describe a copy another tab uploaded since then.

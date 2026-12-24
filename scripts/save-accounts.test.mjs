@@ -210,12 +210,14 @@ test('a second player without a save of their own', async t => {
   await until(() => stored(alice, 'Alpha')['alpha-best'] === '90001', "Alice's next upload");
   await page.close();
 
-  // Carl only plays, so nothing reaches his account.
+  // Carl only plays, so nothing reaches his account. Another tab sees the change before the game's own check does.
   const carl = account('carl');
+  const tab = await open(carl, '/page');
   page = await open(carl);
-  await play(page, 'alpha-best', '4');
-  await until(async () => (await tracked(page)).players.Alpha?.includes(carl), 'the recorded change');
+  await page.evaluate(() => { localStorage['alpha-best'] = '4'; });
+  await until(() => page.evaluate(carl => localStorage.getItem('webgfa.saves.players')?.includes(carl), carl), 'the note');
   await page.close();
+  await tab.close();
   page = await open(alice);
   await play(page, 'alpha-best', '5');
   await sync(device);
@@ -356,6 +358,26 @@ test('a renamed account keeps syncing on every device without questions', async 
     await other.close();
     await page.close();
   }
+});
+
+test('a game left open during a rename does not stop uploads', async t => {
+  const { device, visit } = await computer(t);
+  const old = account('alice'), name = 'renamed' + count;
+  device.user = device.session = old;
+  const left = await visit('/games/alpha/');
+  await play(left, 'alpha-best', '1');
+  await until(() => stored(old, 'Alpha'), 'the first upload');
+  assert.equal(renameAccount(old, name, { by: 'admin', skipFilter: true }).ok, true);
+  device.user = name;
+  const page = await visit('/page');
+  await until(async () => Object.values((await tracked(page)).names).includes(name), 'the new name');
+  await page.close();
+  await play(left, 'alpha-best', '2');
+  await pause(300);
+  await left.close();
+  const game = await visit('/games/alpha/');
+  await play(game, 'alpha-best', '3');
+  await until(() => stored(name, 'Alpha')['alpha-best'] === '3', 'the next upload');
 });
 
 test('the device that wrote a shared piece last decides whose it is', async t => {
