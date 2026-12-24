@@ -260,7 +260,8 @@
     return first ? [first, ...ready.filter(client => client !== first)] : ready;
   }
 
-  async function save(url, response, size, group, hash) {
+  // `version` is the stamp a game file was asked for with. Without a checksum it is all that tells versions apart.
+  async function save(url, response, size, group, hash, version) {
     if (!Number.isSafeInteger(size) || size < 0) return false;
     const stored = await serialize(async () => {
       const state = await openIndex();
@@ -271,7 +272,7 @@
       const groups = group ? [...new Set([...(old?.games ?? []), group])] : [];
       if (old && old.size === size && ((hash && old.sha256 === hash) || (etag && old.etag === etag && old.sha256 === hash)) &&
           await state.cache.match(url)) {
-        const next = { ...old, stored: Date.now(), games: groups };
+        const next = { ...old, stored: Date.now(), games: groups, version };
         await changeIndex(state, ["entries"], store => store("entries").put(next, url));
         state.entries.set(url, next);
         void response.body?.cancel().catch(() => {});
@@ -295,7 +296,7 @@
       const entry = {
         size, type: response.headers.get("content-type") || "application/octet-stream",
         games: group ? [...new Set([...(current?.games ?? []), group])] : [],
-        sha256: hash, shareable: Boolean(hash), etag, stored: Date.now(),
+        sha256: hash, shareable: Boolean(hash), etag, stored: Date.now(), version,
       };
       try {
         const firstSeen = group && !state.games.has(group) ? Date.now() : 0;
@@ -439,14 +440,14 @@
       marked && /\bpublic\b/i.test(control) && !/^\s*(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get("content-type") || "");
   }
 
-  async function saveNetwork(url, response, group, hash, expectedSize) {
+  async function saveNetwork(url, response, group, hash, expectedSize, version) {
     if (hash && hash.size <= PEER_LIMIT) {
       const bytes = await response.arrayBuffer();
       const verified = bytes.byteLength === hash.size && await checksum(bytes) === hash.sha256;
-      return save(url, decoded(response, bytes, bytes.byteLength), bytes.byteLength, group, verified ? hash.sha256 : undefined);
+      return save(url, decoded(response, bytes, bytes.byteLength), bytes.byteLength, group, verified ? hash.sha256 : undefined, version);
     }
     const length = response.headers.has("content-encoding") ? null : response.headers.get("content-length");
-    if (length !== null) return save(url, decoded(response), Number(length), group);
+    if (length !== null) return save(url, decoded(response), Number(length), group, undefined, version);
     const knownSize = hash?.size ?? expectedSize;
     if (response.body && Number.isSafeInteger(knownSize)) {
       let size = 0;
@@ -460,7 +461,7 @@
           if (size !== knownSize) throw new Error("The file size changed during download");
         },
       }));
-      return save(url, decoded(response, stream, knownSize), knownSize, group);
+      return save(url, decoded(response, stream, knownSize), knownSize, group, undefined, version);
     }
     // When a response was compressed, the transfer length does not count the stored bytes.
     const reader = response.body?.getReader();
@@ -479,7 +480,7 @@
         void reader.cancel().catch(() => {});
       }
     }
-    return save(url, decoded(response, new Blob(parts), size), size, group);
+    return save(url, decoded(response, new Blob(parts), size), size, group, undefined, version);
   }
 
   async function asset(request, fetchNetwork, group, preferred, defer, expectedSize, force = false) {
@@ -499,7 +500,7 @@
     // New cartridges arrive while the site is open. Keep the last index for offline launches.
     if (url.pathname === "/games/99v-games/emu/cdn.json") force = true;
     // The page asks for another version than the saved one, which stays as the answer when the network fails.
-    const otherVersion = Boolean(gameVersion && cached && entry.sha256 && !matchesStamp(entry.sha256, gameVersion));
+    const otherVersion = Boolean(gameVersion && cached && (entry.sha256 ? !matchesStamp(entry.sha256, gameVersion) : entry.version !== gameVersion));
     if (cached && !force && !otherVersion) {
       record(request.url, "device", cached);
       defer(addOwner(urlKey, group));
@@ -546,7 +547,8 @@
 
   async function loadAsset(request, network, group, preferred, defer, size) {
     const url = toUrl(request.url);
-    const key = gameStamp(url) ? url.origin + url.pathname : request.url;
+    const gameVersion = gameStamp(url);
+    const key = gameVersion ? url.origin + url.pathname : request.url;
     const version = url.searchParams.get("v");
     const path = version && /^[a-z0-9]{7,}$/i.test(version) ? url.pathname + "?v=" + version : url.pathname;
     const pendingHash = url.origin === origin || isBundle(url.pathname) ? contentHash(path) : Promise.resolve();
@@ -563,7 +565,7 @@
     if (response.type === "error") throw new Error("The asset network request failed");
     if (publicBytes(response, url)) {
       const copy = response.clone();
-      defer(pendingHash.then(metadata => saveNetwork(key, copy, group, metadata, size)));
+      defer(pendingHash.then(metadata => saveNetwork(key, copy, group, metadata, size, gameVersion || undefined)));
       return decoded(response);
     }
     return response;

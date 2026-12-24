@@ -194,6 +194,16 @@ test('a save over the limit does not stop other games from syncing or go up agai
   assert.deepEqual(account.uploads, [['Beta']], 'the big save is never sent');
 });
 
+test('an account copy without progress is named instead of reported as loaded', async t => {
+  const { account, open } = await profile(t);
+  const page = await open('/blank');
+  account.games.set('Alpha', { data: {}, hash: 'cartridge', updatedAt: 1000 });
+  await page.route('**/api/saves/download', route => route.fulfill({ json: { games: {} } }));
+  await page.goto(base + '/page');
+  await page.getByRole('button', { name: 'Load all' }).click();
+  await page.getByText("The account copy of Alpha has no progress in it, so it wasn't loaded.").waitFor();
+});
+
 test('an offer left open does not replace a save the account got meanwhile', async t => {
   const { account, open } = await profile(t);
   const page = await open('/blank');

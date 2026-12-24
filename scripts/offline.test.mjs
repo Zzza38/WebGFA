@@ -281,6 +281,19 @@ test('a stamped game file saved without a checksum is not downloaded on every vi
   assert.equal(worker.downloads.length, 1);
 });
 
+test('a new stamp loads the new file even when the saved one has no checksum', async () => {
+  const path = '/games/downloaded/1/game.js';
+  const server = { [path]: 'version 1', hashes: false };
+  const worker = await storingWorker(server);
+  await worker.load(path + '?v=0123456789');
+  // The checksum lookup only failed that once. The new file has the same size.
+  Object.assign(server, { [path]: 'version 2', hashes: true });
+  const stamped = path + '?v=' + createHash('sha256').update('version 2').digest('hex').slice(0, 10);
+  assert.equal(await worker.load(stamped), 'version 2');
+  assert.equal(await worker.load(stamped), 'version 2');
+  assert.equal(worker.downloads.length, 2);
+});
+
 test('a new version of a site file replaces the saved old one', async () => {
   const site = '/assets/js/site.js', other = '/assets/js/site.js.map';
   const server = { [site]: 'first release', [other]: 'map' };

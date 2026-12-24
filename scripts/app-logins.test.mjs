@@ -440,6 +440,28 @@ test('requests name the account they are for, and older pages still work', async
   assert.equal((await send('?user=Kay&base=99999999999999')).statusCode, 200);
 });
 
+test('cookies that could not be cleared for good are not reported as cleared', { timeout: 60_000 }, async () => {
+  const context = await device();
+  const page = await context.newPage();
+  const before = workerExtra;
+  workerExtra = "\nIDBObjectStore.prototype.put = () => { throw new DOMException('Full', 'QuotaExceededError'); };\n";
+  await page.goto(origin + TOOL);
+  const answers = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.register('/scramjet/sw.js', { scope: '/scramjet/' });
+    const worker = registration.installing ?? registration.waiting ?? registration.active;
+    if (worker.state !== 'activated') await new Promise(done => worker.addEventListener('statechange', () => worker.state === 'activated' && done()));
+    const ask = message => new Promise(done => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = event => done(event.data.ok);
+      worker.postMessage({ type: 'webgfa-app-cookies', domains: ['spotify.com'], ...message }, [channel.port2]);
+    });
+    return [await ask({ op: 'get' }), await ask({ op: 'replace', cookies: {} })];
+  });
+  workerExtra = before;
+  assert.deepEqual(answers, [true, false]);
+  await context.close();
+});
+
 test('sync carries on when a deploy replaces the proxy worker mid-visit', { timeout: 60_000 }, async () => {
   account('Mia');
   const context = await device('Mia');

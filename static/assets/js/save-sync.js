@@ -940,6 +940,9 @@ function openPanel() {
     return panel;
 }
 
+// The server leaves out copies that hold only an emulator download.
+const noProgress = games => `The account copy of ${games.map(engine.gameLabel).join(", ")} has no progress in it, so it wasn't loaded.`;
+
 async function showOffer(user, offer) {
     const box = openPanel();
     const status = document.createElement("p");
@@ -973,7 +976,7 @@ async function showOffer(user, offer) {
         await engine.updateState(state => { state.linked[user] = Date.now(); });
     };
     const run = async all => {
-        const tooBig = [], kept = [];
+        const tooBig = [], kept = [], empty = [];
         actions.querySelectorAll("button").forEach(element => { element.disabled = true; });
         try {
             for (const { list, kind } of sections) {
@@ -982,6 +985,7 @@ async function showOffer(user, offer) {
                 if (kind === "load") {
                     status.textContent = `Loading ${count(games.length)}…`;
                     const copies = await engine.downloadAccount(games);
+                    empty.push(...games.filter(game => !Object.hasOwn(copies, game)));
                     for (const [game, copy] of Object.entries(copies)) {
                         await engine.applyGame(game, copy.data, { from: "account", source: copy.source, updatedAt: copy.updatedAt, label: "loading your account copy" }, user);
                     }
@@ -996,10 +1000,12 @@ async function showOffer(user, offer) {
                 }
             }
             await finish();
-            status.textContent = tooBig.length
-                ? `${tooBig.map(engine.gameLabel).join(", ")} ${tooBig.length === 1 ? "is" : "are"} over 10 MB, too big to upload. Export from the Save Data Manager instead.`
-                : kept.length ? `${kept.map(engine.gameLabel).join(", ")} couldn't be saved to your account. Check ${kept.length === 1 ? "it" : "them"} in the Save Data Manager.`
-                : "Done. Reopen a game to see its save.";
+            const names = list => list.map(engine.gameLabel).join(", ");
+            status.textContent = [
+                tooBig.length && `${names(tooBig)} ${tooBig.length === 1 ? "is" : "are"} over 10 MB, too big to upload. Export from the Save Data Manager instead.`,
+                kept.length && `${names(kept)} couldn't be saved to your account. Check ${kept.length === 1 ? "it" : "them"} in the Save Data Manager.`,
+                empty.length && noProgress(empty),
+            ].filter(Boolean).join(" ") || "Done. Reopen a game to see its save.";
             actions.replaceChildren(button("Close", true, () => box.remove()));
         } catch (error) {
             status.textContent = error.message || "Something went wrong. Try the Save Data Manager.";
@@ -1076,7 +1082,9 @@ async function showNotices(user, offer) {
                     await engine.applyGame(game, copy.data, { from: "account", source: copy.source, updatedAt: copy.updatedAt, label: "loading your account copy" }, user);
                 }
                 await answer();
-                status.textContent = "Loaded. Reopen the game to see the newer save.";
+                const empty = games.filter(game => !Object.hasOwn(copies, game));
+                status.textContent = [empty.length && noProgress(empty),
+                    empty.length < games.length && "Loaded. Reopen the game to see the newer save."].filter(Boolean).join(" ");
                 actions.replaceChildren(button("Close", true, () => box.remove()));
             } catch (error) {
                 status.textContent = error.message || "Couldn't load those saves.";

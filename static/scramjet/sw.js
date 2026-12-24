@@ -175,13 +175,17 @@ const jarLoaded = (async () => {
 })().catch(error => console.warn("Couldn't load saved cookies", error));
 let jarSaving = Promise.resolve();
 let jarDirty = false;
+let jarError = null;
 function saveJar() {
   if (jarDirty) return jarSaving;
   jarDirty = true;
   jarSaving = jarSaving.then(() => jarLoaded).then(() => {
     jarDirty = false;
     return jarRequest("readwrite", store => store.put(scramjet.cookieStore.dump(), "cookies"));
-  }).catch(error => console.warn("Couldn't save cookies", error));
+  }).then(() => { jarError = null; }, error => {
+    jarError = error;
+    console.warn("Couldn't save cookies", error);
+  });
   return jarSaving;
 }
 const setCookies = scramjet.cookieStore.setCookies.bind(scramjet.cookieStore);
@@ -269,6 +273,8 @@ self.addEventListener("message", event => {
       else patchAppCookies(domains, data.set, data.remove);
       // Saved before answering, so a page that closes right after still finds the copy next time.
       await saveJar();
+      // The old cookies would be back once this worker restarts, and they can be another account's.
+      if (data.op === "replace" && jarError) throw jarError;
       reply.postMessage({ ok: true });
     } else {
       reply.postMessage({ ok: false, error: "Unknown request." });

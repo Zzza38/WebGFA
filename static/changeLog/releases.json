@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.189",
+    "date": "2026-12-23",
+    "notes": [
+      "Game updates always reach you, even if a check failed the last time you played.",
+      "Loading and saving games now name any that were skipped."
+    ]
+  },
+  {
     "version": "2.0.188",
     "date": "2026-12-23",
     "notes": [
