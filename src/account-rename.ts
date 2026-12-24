@@ -53,10 +53,11 @@ export const PLAYER_COLUMNS: [table: string, column: string][] = [
   ["lb_flags", "player"], ["krillion_runs", "player"], ["unkrillion_runs", "player"],
 ];
 /** Metadata keys made from an account name. */
-export const METADATA_PREFIXES = ["cloak:", "saves_migrated:"];
+export const METADATA_PREFIXES = ["cloak:", "saves_migrated:", "app_owner:"];
 /**
  * Synced app sign-ins are encrypted in the browser with a key salted with the account name, so a copy under
- * the new name could never be decrypted. They are dropped; each device uploads them again after signing in.
+ * the new name could never be decrypted. They are dropped; each device keeps its own sign-ins, which it marks with
+ * the account's app_owner id (src/app-logins.ts), and uploads them again once the password is typed there.
  */
 export const DROPPED_TABLES = ["app_logins"];
 

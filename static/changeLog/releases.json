@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.184",
+    "date": "2026-12-23",
+    "notes": [
+      "On a shared device, app tools like Instagram and Spotify never open signed in as the last person who used WebGFA there.",
+      "Changing your username no longer signs you out of the app tools, and an old password on another device can't overwrite your newer sign-ins."
+    ]
+  },
+  {
     "version": "2.0.183",
     "date": "2026-12-23",
     "note": "Messages are now backed up every night along with everything else."

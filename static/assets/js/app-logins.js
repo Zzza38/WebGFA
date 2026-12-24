@@ -157,6 +157,10 @@
         method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(value), ...extra,
     });
 
+    // Names the account a request is for. If another one has logged in since this page opened, the server refuses with
+    // {wrongUser: true} instead of handing over or replacing that account's copy.
+    const forUser = username => "?user=" + encodeURIComponent(username);
+
     async function verifyPassword(password) {
         return api("/verify", jsonInit("POST", { password }));
     }
@@ -164,14 +168,15 @@
     // A password reset on a device that still holds the old key: decrypt every synced app with the old key and
     // store it again under the new one, so other devices keep their sign-ins once they learn the new password.
     async function reencrypt(username, oldKey, newKey) {
-        const list = await api("");
+        const list = await api(forUser(username));
         if (!list.ok) return;
         for (const app of Object.keys(list.body.apps ?? {})) {
             try {
-                const remote = await api("/" + encodeURIComponent(app));
+                const path = "/" + encodeURIComponent(app) + forUser(username);
+                const remote = await api(path);
                 if (!remote.ok) continue;
                 const value = await decrypt(oldKey, username, app, remote.body.blob);
-                await api("/" + encodeURIComponent(app), jsonInit("PUT", await encrypt(newKey, username, app, value)));
+                await api(path, jsonInit("PUT", await encrypt(newKey, username, app, value)));
             } catch { /* this device's next push for that app overwrites it */ }
         }
     }
@@ -184,7 +189,7 @@
         if (!oldKey || !newKey) return;
         try {
             const me = await fetch("/api/spotify-web/me", { credentials: "same-origin", cache: "no-store" }).then(res => res.json());
-            if (me.user && userId(me.user) === userId(username)) await reencrypt(username, oldKey, newKey);
+            if (me.user && userId(me.user) === userId(username)) await reencrypt(me.user, oldKey, newKey);
         } catch { /* offline: the next push overwrites */ }
     }
 
@@ -246,8 +251,18 @@
     }
 
     // Keys in localStorage that remember this device's sync. Nothing secret: times and a hash.
-    const metaKey = (username, app) => `webgfa-app-sync.${userId(username)}.${app}`;
+    // Accounts named like one of the other keys below get a longer one, so their sync times can't overwrite it.
+    const MARKER_NAMES = ["owner", "owner-id", "cleared", "snooze"];
+    const metaKey = (username, app) => {
+        const id = userId(username);
+        return `webgfa-app-sync.${MARKER_NAMES.includes(id) ? "user." : ""}${id}.${app}`;
+    };
     const ownerKey = app => `webgfa-app-sync.owner.${app}`;
+    // {name, id}: the owner's id on the server, which survives a rename. Only counts while name matches ownerKey, since
+    // pages from before it was added write ownerKey alone.
+    const ownerIdKey = app => `webgfa-app-sync.owner-id.${app}`;
+    // A new random value each time another account's sign-in is cleared here, so a tab that was open before can tell.
+    const clearedKey = app => `webgfa-app-sync.cleared.${app}`;
     const snoozeKey = username => `webgfa-app-sync.snooze.${userId(username)}`;
     function readJson(key) {
         try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; }
@@ -325,11 +340,44 @@
         let remote = null;
         let remoteData = null;
         let worker = null;
+        let accountId = null;
+        let idReady = null;
+        let cleared = null;
         let pushing = null;
         let again = false;
 
+        function loadAccountId() {
+            idReady = api(forUser(username), { signal: AbortSignal.timeout(8000) }).then(res => {
+                if (res.ok && typeof res.body.owner === "string") accountId = res.body.owner;
+            }).catch(() => {});
+            return idReady;
+        }
+
+        // Whose sign-in this device holds: "nobody" (never marked), "me", "other", or "unknown" when the name differs
+        // but this account may have been renamed and its id couldn't be fetched.
+        function holder() {
+            let name = localStorage.getItem(ownerKey(app));
+            if (name === null) return "nobody";
+            // Older pages wrote the account "owner"'s sync times over its marker.
+            if (name.startsWith("{")) name = "owner";
+            const mark = readJson(ownerIdKey(app));
+            const id = mark?.name === name && typeof mark.id === "string" ? mark.id : null;
+            if (id && accountId) return id === accountId ? "me" : "other";
+            if (name === userId(username)) return "me";
+            return id ? "unknown" : "other";
+        }
+
+        function markMine() {
+            const name = userId(username);
+            if (accountId) {
+                localStorage.removeItem(ownerIdKey(app));
+                writeJson(ownerIdKey(app), { name, id: accountId });
+            }
+            localStorage.setItem(ownerKey(app), name);
+        }
+
         async function readRemote() {
-            const res = await api("/" + encodeURIComponent(app));
+            const res = await api("/" + encodeURIComponent(app) + forUser(username));
             if (res.status === 404) return null;
             if (!res.ok) throw new Error("HTTP " + res.status);
             return res.body;
@@ -337,6 +385,7 @@
 
         // Before the app opens: make sure there's a key and fetch this account's copy.
         async function prepare() {
+            loadAccountId(); // restore() waits for it
             if (!canCrypt()) return;
             await forget(username);
             key = await getKey(username);
@@ -403,28 +452,52 @@
         let base = { updatedAt: 0, data: EMPTY };
         const section = (data, name) => (data && typeof data[name] === "object" && data[name]) || {};
 
-        // After Scramjet's worker is running and before the app's first page loads.
+        // After Scramjet's worker is running and before the app's first page loads. Throws only when this device may
+        // hold another account's sign-in that couldn't be cleared, and then the app must not open.
         async function restore(registration) {
-            if (!key) return;
-            worker = await newestWorker(registration);
+            await (idReady ?? loadAccountId());
+            if (holder() === "unknown") await loadAccountId();
+            const held = holder();
+            if (held === "unknown") {
+                throw new Error(`WebGFA couldn't check whose ${name} sign-in is on this device. Reload to try again.`);
+            }
+            cleared = localStorage.getItem(clearedKey(app));
+            // Only another account's sign-in is ever cleared, with or without a key: "Not now" and a failed fetch leave
+            // the player's own alone.
+            if (key || held === "other") worker = await newestWorker(registration);
+            if (held === "other") {
+                try {
+                    if (!worker) throw new Error("No service worker.");
+                    // Before clearing, so a tab that finds the sign-in gone also finds the new value.
+                    cleared = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+                    localStorage.removeItem(clearedKey(app));
+                    localStorage.setItem(clearedKey(app), cleared);
+                    await replaceLocal(null);
+                    // Forget what this account last synced here too, so its own copy loads below or on a later visit.
+                    localStorage.removeItem(metaKey(username, app));
+                    markMine();
+                } catch (error) {
+                    throw new Error(`WebGFA couldn't clear another account's ${name} sign-in from this device. Reload to try again.`, { cause: error });
+                }
+            }
+            if (!key) {
+                try { markMine(); } catch { /* full or blocked storage */ }
+                return;
+            }
             if (!worker) { key = null; return; }
+            // A deploy can replace the worker while the app is open, and the old one never answers again.
+            const first = worker;
+            worker = { postMessage: (...args) => (registration.active ?? first).postMessage(...args) };
             const meta = readJson(metaKey(username, app)) ?? {};
-            const owner = localStorage.getItem(ownerKey(app));
-            // The sign-in on this device belongs to another WebGFA account that synced it here. Don't let it reach
-            // this account: replace it with this account's copy, or clear it.
-            const someoneElses = owner !== null && owner !== userId(username);
             try {
-                if (remoteData && remote && (someoneElses || !(meta.syncedAt >= remote.updatedAt))) {
+                markMine();
+                if (remoteData && remote && !(meta.syncedAt >= remote.updatedAt)) {
                     ui.setStatus(`Loading your ${name} sign-in…`);
                     await replaceLocal(remoteData);
                     writeJson(metaKey(username, app), { syncedAt: remote.updatedAt, hash: await sha256(stable(await snapshot())) });
-                } else if (someoneElses) {
-                    await replaceLocal(null);
-                    writeJson(metaKey(username, app), {});
                 }
                 // A copy that didn't decrypt (saved under an old password) counts as empty, so the next push replaces it.
                 if (remote) base = { updatedAt: remote.updatedAt, data: remoteData ?? EMPTY };
-                localStorage.setItem(ownerKey(app), userId(username));
             } catch (error) {
                 // An older Scramjet worker without the sync handler (it updates within minutes). Skip sync this time.
                 console.warn(`[${app}] App sign-in sync is off for now`, error);
@@ -447,12 +520,13 @@
         const differs = (a, b) => stable(a) !== stable(b);
         // Another device saved a newer copy while this page was open. Start from that copy, put back what this page
         // changed since its base, and apply the result here too, so both devices end up with the same sign-in.
+        // False when the newer copy can't be read.
         async function mergeNewer() {
             const fresh = await readRemote();
-            if (!fresh) { base = { updatedAt: 0, data: EMPTY }; return; }
+            if (!fresh) { base = { updatedAt: 0, data: EMPTY }; return true; }
             let theirs;
             try { theirs = await decrypt(key, username, app, fresh.blob); }
-            catch { base = { updatedAt: fresh.updatedAt, data: EMPTY }; return; }
+            catch { return false; }
             const mine = await snapshot();
             const result = {};
             for (const part of ["cookies", "localStorage"]) {
@@ -475,18 +549,25 @@
                 try { localStorage.setItem(name, value); } catch { /* full storage */ }
             }
             base = { updatedAt: fresh.updatedAt, data: theirs };
+            return true;
         }
 
         async function pushOnce(leaving) {
             for (let attempt = 0; attempt < 3; attempt++) {
                 const data = await snapshot();
+                // Another account opened this app here since, so what this device holds isn't what this page was
+                // syncing, even if this account has come back in another tab.
+                if (localStorage.getItem(ownerKey(app)) !== userId(username) || localStorage.getItem(clearedKey(app)) !== cleared) {
+                    key = null;
+                    return;
+                }
                 const hash = await sha256(stable(data));
                 const meta = readJson(metaKey(username, app)) ?? {};
                 if (hash === meta.hash && meta.syncedAt === base.updatedAt) return;
                 const blob = await sealed({ ...data, updatedAt: Date.now() });
                 if (!blob) return;
                 const body = JSON.stringify(blob);
-                const res = await fetch(`/api/app-logins/${encodeURIComponent(app)}?base=${base.updatedAt}`, {
+                const res = await fetch(`/api/app-logins/${encodeURIComponent(app)}${forUser(username)}&base=${base.updatedAt}`, {
                     method: "PUT",
                     credentials: "same-origin",
                     headers: { "Content-Type": "application/json" },
@@ -498,9 +579,13 @@
                     // A closing page can't merge. Dropping its upload is safe: the newer copy stays, and this device
                     // loads it next time.
                     if (leaving) return;
-                    await mergeNewer();
+                    // Saved with a different WebGFA password, so it was changed on another device. Leave the copy that
+                    // device can read alone and stop syncing here; prepare() asks for the password on the next visit.
+                    if (!await mergeNewer()) { key = null; return; }
                     continue;
                 }
+                // Another account logged in while this page stayed open.
+                if (res.status === 403 && (await res.json().catch(() => ({}))).wrongUser) { key = null; return; }
                 if (!res.ok) return;
                 const { updatedAt } = await res.json().catch(() => ({}));
                 if (typeof updatedAt !== "number") return;

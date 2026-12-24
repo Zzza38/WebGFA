@@ -80,7 +80,7 @@ test('renaming moves every record and leaves nothing behind', async () => {
     if (table !== 'users' && table !== 'verified_emails' && table !== 'coin_history' && table !== 'user_sessions' && columns(table).length) plant(table, column, 'OldName');
   }
   for (const [table, column] of rename.PLAYER_COLUMNS) if (columns(table).length) plant(table, column, 'account:OldName');
-  db.prepare("INSERT INTO metadata (key, value) VALUES ('cloak:OldName', '{}'), ('saves_migrated:OldName', '1')").run();
+  db.prepare("INSERT INTO metadata (key, value) VALUES ('cloak:OldName', '{}'), ('saves_migrated:OldName', '1'), ('app_owner:OldName', 'x')").run();
   db.prepare("INSERT INTO app_logins (username, app, blob, updated_at) VALUES ('OldName', 'tiktok', '{}', 1)").run();
   chat.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)').run('chat-1', 'webgfa:' + JSON.stringify(['OldName', '2026-01-02T03:04:05.000Z']), 'x@webgfa.invalid', 'OldName', 'OldName', 'school');
   // Someone else's rows stay where they are.
@@ -96,7 +96,7 @@ test('renaming moves every record and leaves nothing behind', async () => {
   assert.equal(users.getBySessionId('session-OldName')?.username, 'Player48213', 'still signed in');
   assert.equal(db.prepare('SELECT count(*) n FROM coin_history WHERE username = ?').get('Player48213').n, 1);
   assert.equal(db.prepare('SELECT count(*) n FROM verified_emails WHERE username = ?').get('Player48213').n, 1);
-  assert.equal(db.prepare("SELECT count(*) n FROM metadata WHERE key IN ('cloak:Player48213', 'saves_migrated:Player48213')").get().n, 2);
+  assert.equal(db.prepare("SELECT count(*) n FROM metadata WHERE key IN ('cloak:Player48213', 'saves_migrated:Player48213', 'app_owner:Player48213')").get().n, 3);
   assert.equal(db.prepare('SELECT count(*) n FROM app_logins WHERE username = ?').get('Player48213').n, 0, 'name-bound app sign-ins are dropped');
   assert.equal(db.prepare('SELECT count(*) n FROM game_saves WHERE username = ?').get('Bystander').n, 1);
   assert.equal(db.prepare("SELECT count(*) n FROM lb_current WHERE player = 'account:Bystander'").get().n, 1);
