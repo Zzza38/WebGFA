@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.200",
+    "date": "2026-12-24",
+    "note": "Updates install faster and take up less space on the server."
+  },
+  {
     "version": "2.0.199",
     "date": "2026-12-24",
     "notes": [
