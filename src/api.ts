@@ -145,8 +145,7 @@ function readCloak(username: string): { title: string; icon: string; updatedAt: 
 // Password resets wait on a 6-digit code emailed to the account, typed back on the account page. Like email
 // changes they only live in memory, keyed by the exact username, so a restart just means sending a new code.
 const quasarCodes = new Map<string, { email: string; code: string; expires: number; tries: number }>();
-const pendingPasswordResets = new Map<string, { code: string; expires: number; tries: number }>();
-const lastResetSend = new Map<string, number>();
+const pendingPasswordResets = new Map<string, { code: string; sent: number; expires: number; tries: number }>();
 const resetResendGap = 60 * 1000;
 const genericResetReply = "If that account has an email, we sent it a 6-digit code.";
 
@@ -445,8 +444,9 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         }
 
         // Length validation
-        if (username.length > 50 || password.length > 100) {
-          return reply.code(400).send("Username or password too long");
+        if (username.length > 50) return reply.code(400).send("Username too long");
+        if (password.length < 6 || password.length > 100) {
+          return reply.code(400).send("Passwords need 6 to 100 characters.");
         }
 
         // Username format (alphanumeric + underscore/dash)
@@ -745,17 +745,16 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         if (!account?.email || account.creation_id || !emailPattern.test(account.email)) return reply.send(genericResetReply);
 
         // One email per account per minute, 5 per hour. Limited accounts get the same reply, so the
-        // answer never shows whether an account exists, and the code already sent keeps working.
+        // answer never shows whether an account exists, and the code already sent keeps working. Without a
+        // code that still works (too many wrong guesses, or the email failed) there is nothing to wait for.
         const now = Date.now();
-        if (now - (lastResetSend.get(account.username) ?? 0) < resetResendGap) return reply.send(genericResetReply);
+        if (now - (pendingPasswordResets.get(account.username)?.sent ?? 0) < resetResendGap) return reply.send(genericResetReply);
         if (!allowSignupSend([["reset:" + account.username, 5], ["email:" + account.email.toLowerCase(), 5]])) {
           return reply.send(genericResetReply);
         }
 
         const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-        const pending = { code, expires: now + signupCodeLifetime, tries: 0 };
-        if (lastResetSend.size > 10000) lastResetSend.clear();
-        lastResetSend.set(account.username, now);
+        const pending = { code, sent: now, expires: now + signupCodeLifetime, tries: 0 };
         pendingPasswordResets.set(account.username, pending);
         // Not awaited, so accounts with and without an email answer equally fast.
         sendPasswordResetCode(settings, account.email, account.username, code).catch(error => {
@@ -809,11 +808,8 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         }
 
         // Length validation
-        if (password.length === 0) {
-          return reply.code(400).send("Password cannot be empty");
-        }
-        if (password.length > 100) {
-          return reply.code(400).send("Password too long (max 100 characters)");
+        if (password.length < 6 || password.length > 100) {
+          return reply.code(400).send("Passwords need 6 to 100 characters.");
         }
 
         // Check if user exists
@@ -897,6 +893,7 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         if (!isAdmin(getCurrentUser())) return reply.code(403).send({ error: "Admin access required" });
         const { username: target, newUsername, requireNewName } = (request.body ?? {}) as Record<string, unknown>;
         if (typeof target !== "string" || typeof newUsername !== "string") return reply.code(400).send({ error: "Send the username and the new username." });
+        if (target === user && requireNewName === true) return reply.code(400).send({ error: "You can't lock yourself out." });
         const result = renameAccount(target, newUsername.trim(), { by: user, keepOldLogin: requireNewName === true || renameRequired(target) });
         if (!result.ok) return reply.code(result.status).send({ error: result.error });
         if (requireNewName === true) setRenameRequired(result.username, true, user);

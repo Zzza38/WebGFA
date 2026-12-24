@@ -22,7 +22,9 @@ writeFileSync(join(dir, 'config.json'), JSON.stringify(config));
 
 Resolver.prototype.resolveMx = async () => [{ exchange: 'mx.example', priority: 1 }];
 const mail = [];
+let mailDown = false;
 const smtp = createServer(socket => {
+  if (mailDown) return socket.destroy();
   let data = false, text = '';
   socket.on('error', () => {});
   socket.write('220 test\r\n');
@@ -288,6 +290,72 @@ test('an old name that still logs in can also reset the password', async () => {
   assert.equal((await login('Forgetful', 'pw-found')).statusCode, 200);
   // The login used the old name up.
   assert.equal((await post('confirm-password-reset', { username: 'Forgetful', code, password: 'pw-again' }, guest())).statusCode, 410);
+});
+
+const codeFrom = message => /\b\d{6}\b/.exec(message.replace(/^[\s\S]*?\r\n\r\n/, ''))[0];
+const until = async ready => { for (let i = 0; i < 150 && !await ready(); i++) await new Promise(done => setTimeout(done, 20)); };
+
+test('a password code can be asked for again right away once the last one is gone', async () => {
+  users.create({ username: 'Locked', password: 'x', email: 'locked@site.example', ...created });
+  const ask = username => post('request-password-reset', { username }, guest());
+  const guess = code => post('confirm-password-reset', { username: 'Locked', code, password: 'pw-new' }, guest());
+  let before = mail.length;
+  await ask('Locked');
+  await until(() => mail.length > before);
+  await ask('Locked');
+  await new Promise(done => setTimeout(done, 200));
+  assert.equal(mail.length, before + 1, 'the code just sent still works, so no second email');
+  const wrong = codeFrom(mail.at(-1)) === '000000' ? '111111' : '000000';
+  for (let i = 1; i <= 5; i++) assert.equal((await guess(wrong)).statusCode, i < 5 ? 400 : 429);
+  await ask('Locked');
+  await until(() => mail.length > before + 1);
+  assert.equal(mail.length, before + 2);
+  assert.equal((await guess(codeFrom(mail.at(-1)))).statusCode, 200);
+
+  // The first email fails and the next request goes through.
+  users.create({ username: 'Unlucky', password: 'x', email: 'unlucky@site.example', ...created });
+  before = mail.length;
+  mailDown = true;
+  assert.equal((await ask('Unlucky')).statusCode, 200);
+  await new Promise(done => setTimeout(done, 300));
+  mailDown = false;
+  await ask('Unlucky');
+  await until(() => mail.length > before);
+  assert.equal(mail.length, before + 1);
+});
+
+test('emailed links ask for the same password length as the popup', async () => {
+  users.create({ username: 'Linkmade', password: 'x', creation_id: 'made', ...created });
+  const make = password => post('create-account', { username: 'Linkmade', password, creationID: 'made' }, guest());
+  for (const password of ['a', '12345', 'x'.repeat(101)]) {
+    const response = await make(password);
+    assert.deepEqual([response.statusCode, response.body], [400, 'Passwords need 6 to 100 characters.']);
+  }
+  assert.equal((await make('123456')).statusCode, 200);
+  users.setResetId('Linkmade', 'reset-me');
+  const reset = password => post('reset-password', { username: 'Linkmade', password, resetID: 'reset-me' }, guest());
+  assert.deepEqual([(await reset('12345')).statusCode, (await reset('654321')).statusCode], [400, 200]);
+});
+
+test('admins can rename themselves but not lock themselves out', async () => {
+  users.create({ username: 'Chief', password: 'x', permissions: 'admin', session_id: 'chief-session', ...created });
+  const change = body => post('admin-rename-user', { username: 'Chief', newUsername: 'ChiefTwo', ...body }, 'chief-session');
+  const refused = await change({ requireNewName: true });
+  assert.deepEqual([refused.statusCode, refused.json()], [400, { error: "You can't lock yourself out." }]);
+  assert.ok(users.exists('Chief'), 'nothing was renamed');
+  assert.equal((await change({ requireNewName: false })).statusCode, 200);
+  assert.equal(rename.renameRequired('ChiefTwo'), false);
+});
+
+test('a lock left behind by an older delete is gone after a restart', async () => {
+  users.create({ username: 'Stays', password: 'x', ...created });
+  rename.setRenameRequired('Stays', true, 'Boss');
+  db.prepare("INSERT INTO rename_required VALUES ('Orphan', 1, 'Boss')").run();
+  db.prepare("INSERT INTO login_aliases (alias_hash, username, created_at) VALUES ('hash', 'Orphan', 1)").run();
+  await import(pathToFileURL(join(dir, 'src/account-rename.ts')) + '?restarted');
+  assert.equal(rename.renameRequired('Orphan'), false);
+  assert.equal(db.prepare("SELECT count(*) FROM login_aliases WHERE username = 'Orphan'").pluck().get(), 0);
+  assert.equal(rename.renameRequired('Stays'), true);
 });
 
 test('names every object has are not API services', async () => {

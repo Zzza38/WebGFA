@@ -38,7 +38,10 @@ function render(list) {
                 method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: item.id }),
             }).catch(() => null);
             const data = await response?.json().catch(() => null);
-            if (response?.ok && data) render(data.announcements); else end.disabled = false;
+            if (response?.ok && data) return render(data.announcements);
+            window.adminDialog({ title: "That didn't work", message: data?.error ?? "The server didn't answer. Try again.", cancel: false });
+            end.disabled = false;
+            if (response?.status === 404) load();
         });
         const state = on
             ? (item.ends_at ? `live until ${when(item.ends_at)}` : "live until ended")
@@ -98,16 +101,27 @@ const selfplayGlobal = document.getElementById("selfplay-global");
 const selfplayDefault = document.getElementById("selfplay-default");
 const p2pGlobal = document.getElementById("p2p-global");
 const controlsStatus = document.getElementById("site-controls-status");
+// Off until their state has loaded: unchecked would say a switch is off.
+const switches = [selfplayGlobal, selfplayDefault, p2pGlobal];
+let controlsLoaded = false;
+let changes = 0;
+let saving = 0;
 
 async function siteControls(body) {
+    // An answer from before the latest change must not undo it.
+    const change = body ? ++changes : changes;
+    if (body) saving++;
     const response = await fetch("/api/admin-site-controls", body
         ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
-        : { cache: "no-store" });
+        : { cache: "no-store" }).finally(() => { if (body) saving--; });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "That didn't work.");
+    if (change !== changes) return data;
     selfplayGlobal.checked = data.selfplayEnabled;
     selfplayDefault.checked = data.selfplayDefaultOn;
     p2pGlobal.checked = data.p2pEnabled;
+    if (!controlsLoaded) for (const input of switches) input.disabled = false;
+    controlsLoaded = true;
     return data;
 }
 
@@ -182,7 +196,16 @@ p2pGlobal.addEventListener("change", async () => {
     }
 });
 
-siteControls().catch(error => showControlsStatus(error.message, true));
+function loadControls() {
+    if (saving) return;
+    const before = changes;
+    // The status line belongs to a change made since.
+    const show = (...status) => { if (before === changes) showControlsStatus(...status); };
+    siteControls().then(() => {
+        if (controlsStatus.classList.contains("is-error")) show("");
+    }, () => show("Couldn't load the switches. Open this tab again to retry.", true));
+}
 
-document.querySelector('[data-tab="announcements"]').addEventListener("click", load);
+document.querySelector('[data-tab="announcements"]').addEventListener("click", () => { load(); loadControls(); });
 load();
+loadControls();

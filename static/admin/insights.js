@@ -87,7 +87,7 @@ function cover(name, map) {
 function playerButton(row) {
     const isGuest = row.kind === "guest" || String(row.player ?? row.key).startsWith("guest:");
     const key = row.player ?? row.key;
-    return h("button", { type: "button", class: "in-link", dataset: { player: key }, title: isGuest ? "Guest " + key.slice(6, 18) : undefined },
+    return h("button", { type: "button", class: "in-link", dataset: { player: key, exact: "" }, title: isGuest ? "Guest " + key.slice(6, 18) : undefined },
         isGuest ? h("span", { class: "in-tag in-tag-guest" }, "Guest") : null,
         isGuest ? h("span", { class: "in-mono" }, key.slice(6, 12)) : (row.name ?? key.slice(8)),
         row.admin ? h("span", { class: "in-tag" }, "Admin") : null,
@@ -357,24 +357,38 @@ function dataTable({ columns, source, pageSize = 25, sort, dir = "desc", searchT
     const syncSort = mobileSort(table);
     let timer;
     search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { st.q = search.value.trim().toLowerCase(); st.page = 0; refresh(); }, 160); });
-    prev.onclick = () => { st.page--; refresh(); };
-    next.onclick = () => { st.page++; refresh(); };
+    // One page at a time: holding Enter on a button must not run past the last page.
+    async function turn(step) {
+        if (st.loading) return;
+        const from = st.page;
+        st.page = Math.max(0, from + step);
+        if (await refresh() === false) st.page = from;
+    }
+    prev.onclick = () => turn(-1);
+    next.onclick = () => turn(1);
 
     async function refresh() {
         const request = ++st.request;
         let rows, total;
         if (typeof source === "function") {
+            st.loading = true;
             wrap.classList.add("in-loading");
             try {
                 ({ rows, total } = await source({ page: st.page, sort: st.sort, dir: st.dir, q: st.q }));
             } catch (error) {
-                if (request === st.request) body.replaceChildren(h("tr", {}, h("td", { colSpan: columns.length, class: "in-empty" }, "Couldn't load: " + error.message)));
-                return;
-            } finally { wrap.classList.remove("in-loading"); }
+                if (request !== st.request) return;
+                body.replaceChildren(h("tr", {}, h("td", { colSpan: columns.length, class: "in-empty" }, "Couldn't load: " + error.message)));
+                return false;
+            } finally {
+                if (request === st.request) {
+                    st.loading = false;
+                    wrap.classList.remove("in-loading");
+                }
+            }
             if (request !== st.request) return;
         } else {
             const col = columns.find(c => c.key === st.sort);
-            let list = st.q ? source.filter(r => (searchText ? searchText(r) : "").toLowerCase().includes(st.q)) : source.slice();
+            let list = st.q ? source.filter(r => (searchText ? searchText(r, st.q) : "").toLowerCase().includes(st.q)) : source.slice();
             if (col) {
                 const value = col.value ?? (r => r[col.key]);
                 list.sort((a, b) => {
@@ -390,7 +404,7 @@ function dataTable({ columns, source, pageSize = 25, sort, dir = "desc", searchT
         body.replaceChildren(...(rows.length ? rows.map(row => h("tr", rowAttrs?.(row) ?? {}, columns.map(col => {
             const content = col.render ? col.render(row) : row[col.key];
             return h("td", { class: (col.align === "right" ? "num " : "") + (col.className ?? "") }, content ?? "—");
-        }))) : [h("tr", {}, h("td", { colSpan: columns.length, class: "in-empty" }, empty))]));
+        }))) : [h("tr", {}, h("td", { colSpan: columns.length, class: "in-empty" }, st.q ? "No matches." : empty))]));
         labelRows(body);
         syncSort();
         const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -564,7 +578,7 @@ async function loadGames() {
     const table = dataTable({
         columns: [
             { key: "name", label: "Game", firstDir: "asc", className: "in-game-cell", value: g => plain(g.name).toLowerCase(),
-                render: g => h("span", { class: "in-game" }, cover(g.name, map), gameButton(g.name), g.url ? null : h("span", { class: "in-tag in-tag-muted" }, "Not in catalog")) },
+                render: g => h("span", { class: "in-game" }, cover(g.name, map), gameButton(g.name), g.inCatalog ? null : h("span", { class: "in-tag in-tag-muted" }, "Not in catalog")) },
             { key: "trend", label: "Trend · " + range, sort: false, render: g => sparkline(g.trendMs, data.slots) },
             { key: "windowPlays", label: "Plays · " + range, align: "right", render: g => fmt.n(g.windowPlays) },
             { key: "windowMs", label: "Playtime · " + range, align: "right", render: g => fmt.dur(g.windowMs) },
@@ -651,7 +665,7 @@ async function showPlayer(key) {
     try {
         [data, map] = await Promise.all([api("player", { key }), loadCovers()]);
     } catch (error) {
-        if (request === sheetRequest) sheetBody.append(h("p", { class: "in-empty" }, "Couldn't load this player. " + error.message));
+        if (request === sheetRequest) sheetBody.lastChild.textContent = "Couldn't load this player. " + error.message;
         return;
     }
     if (request !== sheetRequest) return;
@@ -676,7 +690,7 @@ function renderPlayer(d, map) {
     if (d.deleted) tags.push(badge("Deleted account", "in-tag-muted"));
     const info = [];
     if (d.kind === "guest") info.push(["Guest id", h("span", { class: "in-mono" }, d.key.slice(6, 18) + "…")], ["About guests", "Anonymous visitor tracked by a browser cookie. If they sign up, this history moves to their account."]);
-    if (a) info.push(["Email", a.email || "—"], ["Joined", fmt.date(a.created)], ["Signed in now", a.signedIn ? "Yes" : "No"], ["Coins", fmt.n(a.coins)]);
+    if (a) info.push(["Email", h("span", { "data-exact": true }, a.email || "—")], ["Joined", fmt.date(a.created)], ["Signed in now", a.signedIn ? "Yes" : "No"], ["Coins", fmt.n(a.coins)]);
     info.push(["First seen", fmt.dateTime(t.firstSeen)], ["Last seen", fmt.dateTime(t.lastSeen)]);
 
     const dailyEl = h("div");
@@ -696,7 +710,7 @@ function renderPlayer(d, map) {
     });
     sheetBody.replaceChildren(
         h("div", { class: "in-sheet-head" },
-            h("h2", { id: "sheet-title", tabIndex: -1 }, d.kind === "guest" ? "Guest " + d.short : d.name),
+            h("h2", { id: "sheet-title", tabIndex: -1, "data-exact": true }, d.kind === "guest" ? "Guest " + d.short : d.name),
             h("div", { class: "in-tags" }, tags)),
         h("dl", { class: "in-info" }, info.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)))),
         h("div", { class: "in-stats" },
@@ -813,7 +827,7 @@ async function showGame(name) {
     try {
         [data, map] = await Promise.all([api("game", { name, days: state.days }), loadCovers()]);
     } catch (error) {
-        if (request === sheetRequest) sheetBody.append(h("p", { class: "in-empty" }, "Couldn't load this game. " + error.message));
+        if (request === sheetRequest) sheetBody.lastChild.textContent = "Couldn't load this game. " + error.message;
         return;
     }
     if (request !== sheetRequest) return;
@@ -835,7 +849,10 @@ function renderGame(d, map) {
             { key: "ms", label: "Playtime", align: "right", render: r => fmt.dur(r.ms) },
             { key: "last", label: "Last played", align: "right", render: r => fmt.ago(r.last) },
         ],
-        source: d.topPlayers, sort: "ms", pageSize: 10, searchText: r => r.name + " " + r.player.replace(/^(?:account|guest):/, ""), placeholder: "Search players…", empty: "Nobody has played this yet.",
+        source: d.topPlayers, sort: "ms", pageSize: 10,
+        // The word "guest" only counts when the search starts with it, like in the dashboard's player search.
+        searchText: (r, q) => (r.kind !== "guest" || q.startsWith("guest") ? r.name + " " : "") + r.player.replace(/^(?:account|guest):/, ""),
+        placeholder: t.players > d.topPlayers.length ? `Search the top ${d.topPlayers.length}…` : "Search players…", empty: "Nobody has played this yet.",
     });
     const rangeEl = rangeControl(() => showGame(d.name));
     sheetBody.replaceChildren(
