@@ -62,18 +62,20 @@ test('deleting an account save always keeps a copy, even when the account is nea
 });
 
 test('an old page that counts an emulator download as a change does not replace newer progress', async () => {
-  const { upload, stored } = player();
-  const withDownload = value => ({ ...save(value), databases: [{ name: 'ejs-roms', version: 1, stores: [store('files', [record('rom')])] }] });
-  const first = await upload('A', save(1), { updatedAt: 1000 });
-  const newer = await upload('A', save(50), { baseHash: first.hash, updatedAt: 2000 });
-  // The old page found the download untracked, so its old progress carries the current time.
-  assert.equal((await upload('A', withDownload(1), { baseHash: first.hash, updatedAt: 3000 })).status, 'conflict');
-  assert.equal(stored('A').localStorage.score, '50');
-  // In step with the account, or when the player chose this copy, it still goes up.
-  const next = await upload('A', withDownload(51), { baseHash: newer.hash, updatedAt: 4000 });
-  assert.equal(next.status, 'saved');
-  assert.equal((await upload('A', withDownload(2), { baseHash: first.hash, updatedAt: 5000, force: true })).status, 'saved');
-  assert.deepEqual(stored('A').databases, []);
+  for (const name of ['ejs-roms', 'EM_PRELOAD_CACHE']) {
+    const { upload, stored } = player();
+    const withDownload = value => ({ ...save(value), databases: [{ name, version: 1, stores: [store('files', [record('rom')])] }] });
+    const first = await upload('A', save(1), { updatedAt: 1000 });
+    const newer = await upload('A', save(50), { baseHash: first.hash, updatedAt: 2000 });
+    // The old page found the download untracked, so its old progress carries the current time.
+    assert.equal((await upload('A', withDownload(1), { baseHash: first.hash, updatedAt: 3000 })).status, 'conflict');
+    assert.equal(stored('A').localStorage.score, '50');
+    // In step with the account, or when the player chose this copy, it still goes up.
+    const next = await upload('A', withDownload(51), { baseHash: newer.hash, updatedAt: 4000 });
+    assert.equal(next.status, 'saved');
+    assert.equal((await upload('A', withDownload(2), { baseHash: first.hash, updatedAt: 5000, force: true })).status, 'saved');
+    assert.deepEqual(stored('A').databases, []);
+  }
 });
 
 test('a copy that holds only an emulator download is never handed out', async () => {

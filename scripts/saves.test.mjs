@@ -10,7 +10,7 @@ test('routine saves retain bounded history without blocking uploads or displacin
   const dir = mkdtempSync(join(tmpdir(), 'webgfa-saves-'));
   process.env.WEBGFA_DB = join(dir, 'test.db');
   const { registerSaves, ACCOUNT_SAVE_LIMIT } = await import('../src/saves.ts');
-  const { db, users } = await import('../src/database.ts');
+  const { db, metadata, users } = await import('../src/database.ts');
   const { canonicalData, hashData, hashString } = await import('../static/assets/js/save-units.js');
   // Copies stored back when emulator downloads counted as part of a save.
   const encoded = root => ({ nodes: [], root });
@@ -24,6 +24,9 @@ test('routine saves retain bounded history without blocking uploads or displacin
   };
   const progress = { localStorage: { level: '50' }, cookies: {}, databases: [database('ejs-states')] };
   putOld('Emulated', { ...progress, databases: [database('ejs-roms'), database('EmulatorJS-core'), ...progress.databases] });
+  putOld('Shooter', { ...progress, databases: [database('EM_PRELOAD_CACHE'), ...progress.databases] });
+  // The first time this ran, it only knew the emulator ones.
+  metadata.set('saves_without_emulator_downloads', 'done');
   putOld('Only a cartridge', { localStorage: {}, cookies: {}, databases: [database('ejs-roms')] });
   putOld('Other', progress);
   const app = Fastify();
@@ -40,6 +43,7 @@ test('routine saves retain bounded history without blocking uploads or displacin
   assert.equal(old.Emulated.hash, hashData(progress));
   assert.equal(old.Emulated.size, JSON.stringify(progress).length);
   assert.deepEqual([old.Emulated.updated_at, old.Emulated.uploaded_at], [7, 8]);
+  assert.deepEqual([old.Shooter.data, old.Shooter.hash, old.Shooter.updated_at], [JSON.stringify(progress), hashData(progress), 7]);
   assert.equal(old.Other.hash, hashData(progress));
   assert.equal(JSON.parse(old['Only a cartridge'].data).databases.length, 1, 'nothing is emptied');
   users.delete('old');

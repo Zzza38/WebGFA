@@ -106,9 +106,7 @@ async function load() {
         snapshot = { ...(await engine.snapshotOverview(null)), accountError: error.message };
     }
     const { state, groups, account, incomplete } = snapshot;
-    let states = [];
-    if (user && account) states = account.states;
-    else states = await engine.listStates(null);
+    const states = await engine.listStates(account ? user : null, account);
 
     const accountGames = new Map((account?.games ?? []).map(entry => [entry.game, entry]));
     const base = user ? state.synced[user] ?? {} : {};
@@ -343,7 +341,7 @@ function renderDetails(game) {
                 el("span", { class: "sm-states__text" },
                     el("b", { text: entry.name }),
                     el("small", {
-                        text: [entry.auto ? "Automatic" : null, timeAgo(entry.createdAt), formatSize(entry.size), sourceText(entry.source)].filter(Boolean).join(" · "),
+                        text: [user && entry.local ? "On this device" : null, entry.auto ? "Automatic" : null, timeAgo(entry.createdAt), formatSize(entry.size), sourceText(entry.source)].filter(Boolean).join(" · "),
                         title: entry.createdAt ? exactTime(entry.createdAt) : undefined,
                     })),
                 el("span", { class: "sm-states__actions" },
@@ -447,6 +445,12 @@ async function runTask(label, task) {
     }
 }
 
+// What a task did, as an error when some games were left out.
+function report(count, done, problem) {
+    if (problem) throw new Error(count ? `${done} ${problem}` : problem);
+    return done;
+}
+
 function names(list) {
     const labels = list.map(gameLabel);
     return labels.length <= 3 ? labels.join(", ") : `${labels.slice(0, 2).join(", ")} and ${labels.length - 2} more`;
@@ -506,13 +510,8 @@ async function downloadGames(games) {
         if (!ok) return;
     }
     await runTask("Downloading…", async () => {
-        const copies = await engine.downloadAccount(items.map(item => item.game));
-        let count = 0;
-        for (const [game, copy] of Object.entries(copies)) {
-            await engine.applyGame(game, copy.data, { from: "account", source: copy.source, updatedAt: copy.updatedAt, label: "loading your account copy" }, model.user);
-            count++;
-        }
-        return `Loaded ${plural(count, "game")} onto this device. Reopen a game to see its save.`;
+        const { count, text } = await engine.loadCopies(items.map(item => item.game), model.user);
+        return report(count, `Loaded ${plural(count, "game")} onto this device. Reopen a game to see its save.`, text);
     });
 }
 
@@ -522,16 +521,19 @@ async function exportGames(games) {
     if (!items.length) return say("Nothing to export.", true);
     await runTask("Preparing your file…", async () => {
         const needAccount = items.filter(item => !item.local).map(item => item.game);
-        const copies = needAccount.length && model.user ? await engine.downloadAccount(needAccount) : {};
+        const copies = needAccount.length && model.user ? await engine.downloadAccount(needAccount, model.user) : {};
+        const left = needAccount.filter(game => !Object.hasOwn(copies, game));
+        const problem = left.length && engine.noProgress(left, "it isn't in the file");
         const entries = items.flatMap(item => {
             if (item.local) return [{ game: item.game, data: item.data, updatedAt: item.local.updatedAt, source: engine.currentSource() }];
             const copy = copies[item.game];
             return copy ? [{ game: item.game, data: copy.data, updatedAt: copy.updatedAt, source: copy.source }] : [];
         });
+        if (!entries.length) throw new Error(problem);
         const date = new Date().toISOString().slice(0, 10);
         const name = entries.length === 1 ? `${fileSlug(entries[0].game)}-save-${date}.json` : `webgfa-saves-${date}.json`;
         downloadFile(name, engine.buildExport(entries));
-        return `Exported ${plural(entries.length, "game")}.`;
+        return report(entries.length, `Exported ${plural(entries.length, "game")}.`, problem);
     });
 }
 
@@ -545,8 +547,9 @@ async function deleteDevice(games) {
     });
     if (!ok) return;
     await runTask("Deleting…", async () => {
-        for (const item of items) await engine.removeGameFromDevice(item.game, model.user);
-        return `Deleted ${plural(items.length, "game")} from this device.`;
+        const { failed, text } = await engine.eachGame(items.map(item => [item.game]), "delete", game => engine.removeGameFromDevice(game, model.user));
+        const count = items.length - failed.length;
+        return report(count, `Deleted ${plural(count, "game")} from this device.`, text);
     });
 }
 
@@ -668,10 +671,10 @@ $("import-file").addEventListener("change", async event => {
 async function importEntries(list) {
     if (!list.length) return;
     await runTask("Loading from file…", async () => {
-        for (const [game, entry] of list) {
-            await engine.applyGame(game, entry.data, { from: "file", source: entry.source, label: "importing a file" }, model.user);
-        }
-        return `Loaded ${plural(list.length, "game")} from the file. Reopen a game to see its save.`;
+        const { failed, text } = await engine.eachGame(list, "load", (game, entry) =>
+            engine.applyGame(game, entry.data, { from: "file", source: entry.source, label: "importing a file" }, model.user));
+        const count = list.length - failed.length;
+        return report(count, `Loaded ${plural(count, "game")} from the file. Reopen a game to see its save.`, text);
     });
 }
 

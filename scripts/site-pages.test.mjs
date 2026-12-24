@@ -512,6 +512,45 @@ test('the Save Data Manager says why a game was not deleted from the account', a
   }
 });
 
+test('the Save Data Manager names account copies it could not load or export', async t => {
+  const data = { localStorage: { best: '1' }, cookies: {}, databases: [] };
+  const copies = { Slope: { data, updatedAt: 1, source: null } };
+  const { page, sent } = await open(t, '/tools/fileSave/', { api: url => {
+    if (url.pathname === '/api/getGames') return { base: {} };
+    if (url.pathname === '/api/get-user') return { user: 'member' };
+    if (url.pathname === '/api/saves/download') return { games: copies };
+    if (url.pathname === '/api/saves') return {
+      user: 'member', states: [], owners: {}, usage: { used: 10, limit: 40 * 1024 * 1024 },
+      games: ['Slope', 'Cartridge'].map(game => ({ game, hash: 'x' + game, size: 10, updatedAt: 1, uploadedAt: 1, source: { site: '', device: '' } })),
+    };
+  } });
+  const downloads = [];
+  page.on('download', download => downloads.push(download.suggestedFilename()));
+  const status = page.locator('#status');
+  const press = async name => page.locator('#bulk-actions').getByRole('button', { name }).click();
+  await page.locator('.sm-card__check').nth(1).waitFor();
+  await page.locator('#select-all').check();
+  await press('Export as a file');
+  await status.getByText("The account copy of Cartridge was gone or had no progress in it, so it isn't in the file.").waitFor();
+  await pause(300);
+  assert.equal(downloads.length, 1);
+  assert.match(downloads[0], /^slope-save-/);
+  await press('Download to this device');
+  await status.getByText("The account copy of Cartridge was gone or had no progress in it, so it wasn't loaded.").waitFor();
+  assert.match(await status.textContent(), /^Loaded 1 /);
+  assert.equal(await page.evaluate(() => localStorage.getItem('best')), '1');
+  // Nothing to write: no file.
+  delete copies.Slope;
+  await page.locator('#select-all').uncheck();
+  await page.locator('.sm-card__check[value="Cartridge"]').check();
+  await press('Export as a file');
+  await status.getByText("so it isn't in the file.").waitFor();
+  assert.doesNotMatch(await status.textContent(), /Exported/);
+  await pause(300);
+  assert.equal(downloads.length, 1);
+  assert.ok(sent('/api/saves/download').every(body => body.user === 'member'));
+});
+
 test('the Save Data Manager leaves an open dialog and the focused checkbox alone', async t => {
   const { page } = await open(t, '/tools/fileSave/', { api: url => url.pathname === '/api/getGames' ? { base: {} } : url.pathname === '/api/get-user' ? { user: 'guest' } : undefined });
   await page.evaluate(() => localStorage.setItem('someGameKey', '123'));

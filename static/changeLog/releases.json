@@ -1,5 +1,16 @@
 [
   {
+    "version": "2.0.195",
+    "date": "2026-12-24",
+    "notes": [
+      "On a shared computer, the last player's saves no longer go into your account without asking.",
+      "Restarting A Dark Room or Progress Knight no longer deletes your other games' saves.",
+      "Saves from That's Not My Neighbor, Ultrapool and Silksong reach your account when opened directly.",
+      "One save that can't load no longer stops the others, and save states you made before logging in stay in the list.",
+      "Leaving the site open uses much less of your computer."
+    ]
+  },
+  {
     "version": "2.0.194",
     "date": "2026-12-24",
     "notes": [
