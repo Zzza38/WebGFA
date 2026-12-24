@@ -3,14 +3,14 @@
 // YouTube Music, fetched once as AAC with yt-dlp, and handed to the page, which keeps it in Cache Storage.
 //
 // Metadata comes from Spotify's public embed pages (open.spotify.com/embed/...), which need no account and
-// list up to 100 tracks. Setting SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET (a free app from
-// developer.spotify.com) switches search to Spotify's Web API and lets long playlists load in full. Without
-// them, search runs against YouTube Music.
+// list up to 100 tracks. Setting SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET (an app from
+// developer.spotify.com, whose owner needs Premium) switches search to Spotify's Web API and lets long playlists
+// load in full. Without them, search runs against YouTube Music.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { explain, run, runYtDlp, signedInUser, UserError, ytDlp } from "./youtube.js";
+import { explain, lookup, run, runYtDlp, signedInUser, UserError, ytDlp } from "./youtube.js";
 
 const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;
 const VIDEO_ID = /^[\w-]{11}$/;
@@ -30,6 +30,8 @@ const DISK_LIMIT_BYTES = 2 * 1024 ** 3;
 const META_TTL_MS = 30 * 60 * 1000;
 const MATCH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_MATCHES_SAVED = 20_000;
+const DEAD_VIDEO_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_DEAD_VIDEOS = 5000;
 const MAX_TRACK_META = 50_000;
 const ART_HOSTS = ["i.scdn.co", "mosaic.scdn.co", "image-cdn-ak.spotifycdn.com", "image-cdn-fa.spotifycdn.com", "i.ytimg.com"];
 const ART_HOST_SUFFIXES = [".spotifycdn.com", ".scdn.co", ".googleusercontent.com", ".ggpht.com"];
@@ -54,8 +56,9 @@ interface Job {
   videoId: string; owner: string; state: "queued" | "fetching" | "converting" | "ready" | "error";
   error?: string; file: string; size: number; downloaded: number; expected: number; lastUsed: number;
 }
-// v2: scoring that rejects weak matches without the artist. Older matches are redone on next play.
-const MATCH_VERSION = 2;
+// v2: scoring that rejects weak matches without the artist. v3: and other songs by the same artist.
+// Older matches are redone on next play.
+const MATCH_VERSION = 3;
 interface Match { videoId: string; at: number; v?: number }
 
 let workDir = "";
@@ -65,6 +68,8 @@ const jobs = new Map<string, Job>();
 const queue: Job[] = [];
 let active = 0;
 const matches = new Map<string, Match>();
+// Videos YouTube wouldn't give the server (removed, private, blocked here), and when. Its search may still list them.
+const deadVideos = new Map<string, number>();
 const matchInFlight = new Map<string, Promise<string>>();
 const matchingBy = new Map<string, number>();
 let matchingTotal = 0;
@@ -166,7 +171,7 @@ async function embedCollection(kind: Kind, id: string): Promise<Collection> {
   return {
     type: kind, id, name: entity.name ?? entity.title ?? "Untitled",
     subtitle: kind === "artist" ? "Top tracks" : entity.subtitle || owner, art: artUrl(cover), tracks,
-    total: tracks.length, truncated: kind === "playlist" && tracks.length >= 100,
+    total: tracks.length, truncated: kind !== "artist" && (entity.trackList?.length ?? 0) >= 100,
   };
 }
 
@@ -226,8 +231,8 @@ async function apiCollection(kind: Kind, id: string): Promise<Collection | null>
   if (kind === "playlist") {
     const meta = await spotifyApi<{ name: string; owner?: { display_name?: string }; images?: ApiImage[] }>(
       `/playlists/${id}?fields=name,owner(display_name),images`);
-    const { items, total } = await apiPages<{ track: ApiTrack | null }>(`/playlists/${id}/tracks?limit=100`);
-    const tracks = items.map(item => apiTrack(item.track)).filter((t): t is Track => Boolean(t));
+    const { items, total } = await apiPages<{ item: ApiTrack | null }>(`/playlists/${id}/items?limit=100`);
+    const tracks = items.map(entry => apiTrack(entry.item)).filter((t): t is Track => Boolean(t));
     const cover = biggest(meta.images?.map(i => ({ url: i.url, width: i.width })));
     return { type: kind, id, name: meta.name, subtitle: meta.owner?.display_name ?? "", art: artUrl(cover), tracks, total, truncated: total > tracks.length };
   }
@@ -330,7 +335,7 @@ async function ytmSearch(query: string): Promise<YtmSong[]> {
     const albumRun = parts.slice(1).flat().find(r => pageType(r) === "MUSIC_PAGE_TYPE_ALBUM");
     const thumbs = (item.thumbnail as { musicThumbnailRenderer?: { thumbnail?: { thumbnails?: Array<{ url?: string }> } } } | undefined)
       ?.musicThumbnailRenderer?.thumbnail?.thumbnails ?? [];
-    const thumb = thumbs[thumbs.length - 1]?.url?.replace(/=w\d+-h\d+[^&?]*$/, "=w400-h400-l90-rj");
+    const thumb = thumbs[thumbs.length - 1]?.url?.replace(/=w\d+-h\d+[^&?]*$/, "=w226-h226-l90-rj");
     songs.push({
       videoId, title, artists: artistRuns.map(r => r.text!.trim()), album: albumRun?.text, duration, thumb,
       official: artistRuns.some(r => pageType(r) === "MUSIC_PAGE_TYPE_ARTIST"),
@@ -340,8 +345,8 @@ async function ytmSearch(query: string): Promise<YtmSong[]> {
 }
 
 // Last resort when YouTube Music's search endpoint changes shape: plain YouTube search through yt-dlp.
-async function ytSearch(query: string): Promise<YtmSong[]> {
-  const { code, stdout, stderr } = await runYtDlp(["--flat-playlist", "-J", `ytsearch10:${query}`], 45_000);
+async function ytSearch(query: string, owner: string): Promise<YtmSong[]> {
+  const { code, stdout, stderr } = await lookup(owner, ["--flat-playlist", "-J", `ytsearch10:${query}`], 45_000);
   if (code !== 0) throw explain(stderr);
   const entries = (JSON.parse(stdout).entries ?? []) as Json[];
   return entries.filter(e => typeof e.id === "string" && VIDEO_ID.test(e.id) && e.live_status !== "is_live").map(e => {
@@ -359,12 +364,12 @@ const VERSION_WORDS = ["remix", "live", "cover", "karaoke", "instrumental", "aco
 
 function normalize(text: string): string {
   return text.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
-    .replace(/['’`´]/g, "").replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    .replace(/ß/g, "ss").replace(/['’`´]/g, "").replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 // "Song (feat. X) - Remastered 2011" → "song"
 function coreTitle(title: string): string {
-  return normalize(title.replace(/\s*[([][^)\]]*(feat|ft\.|with |remaster)[^)\]]*[)\]]/gi, "").replace(/\s+-\s+.*$/, ""));
+  return normalize(title.replace(/\s*[([][^)\]]*(feat|ft\.|with |remaster)[^)\]]*[)\]]/gi, "").replace(/\s+-\s+.*$/, "")) || normalize(title);
 }
 
 function wordOverlap(a: string, b: string): number {
@@ -376,7 +381,39 @@ function wordOverlap(a: string, b: string): number {
   return shared / Math.max(left.size, right.size);
 }
 
-function score(track: Track, song: YtmSong): number {
+const ALPHABETS = ["Latin", "Cyrillic", "Greek", "Hangul", "Arabic", "Hebrew", "Devanagari", "Thai"].map(name => new RegExp(`\\p{Script=${name}}`, "u"));
+const HAN_OR_KANA = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+// A title in Japanese and its English name have no letters in common. Neither do 桜 and さくら, or 爱 and 愛.
+function comparable(a: string, b: string): boolean {
+  if (!/\p{L}/u.test(a) || !/\p{L}/u.test(b)) return true; // "22" is written the same everywhere
+  if (HAN_OR_KANA.test(a) && HAN_OR_KANA.test(b)) return false;
+  return ALPHABETS.some(alphabet => alphabet.test(a) && alphabet.test(b));
+}
+
+// "gangsta" and "gansta": one letter added, missing or different. Too many short words are that close to another one.
+function nearlySameWord(a: string, b: string): boolean {
+  const shorter = Math.min(a.length, b.length);
+  if (shorter < 6) return false;
+  let start = 0, end = 0;
+  while (start < shorter && a[start] === b[start]) start++;
+  while (end < shorter - start && a.at(-1 - end) === b.at(-1 - end)) end++;
+  return Math.max(a.length, b.length) - start - end <= 1;
+}
+
+function couldBeSameTitle(wantedTitle: string, theirTitle: string): boolean {
+  const [a, b] = [coreTitle(wantedTitle), normalize(theirTitle)];
+  if (!a || !b) { // "!!!" has nothing to compare but the signs themselves
+    const [left, right] = [wantedTitle, theirTitle].map(title => title.normalize("NFKC").toLowerCase().split(/\s+-\s+|\s*[([]/).map(part => part.trim()).filter(Boolean));
+    return left.some(part => right.includes(part));
+  }
+  if (wordOverlap(a, b) || !comparable(a, b)) return true;
+  const [left, right] = [a, b].map(title => title.replaceAll(" ", "")); // "LoveGame" is "Love Game"
+  if (left.includes(right) || right.includes(left)) return true;
+  return a.split(" ").some(word => b.split(" ").some(other => nearlySameWord(word, other)));
+}
+
+export function score(track: Pick<Track, "title" | "artists" | "duration">, song: YtmSong): number {
   let total = 0;
   if (track.duration && song.duration) {
     // Smooth, so one second either side of a cutoff can't decide between two candidates.
@@ -393,6 +430,8 @@ function score(track: Track, song: YtmSong): number {
   // With no artist in common, only a near-identical title counts. Otherwise a different song that
   // shares a few words ("Cool Kids X Bad Piggies" for "Can't Hold Us x Bad Piggies") could win.
   if (!artistHits && !artistInTitle && titleMatch < 0.75) return -100;
+  // A song of the same length by the same artist isn't enough either.
+  if (!couldBeSameTitle(track.title, song.title)) return -100;
   total += artistHits ? 25 + Math.min(artistHits - 1, 2) * 3 : (artistInTitle ? 10 : -15);
   const plain = normalize(track.title);
   for (const word of VERSION_WORDS) if (got.includes(word) !== plain.includes(word)) total -= 20;
@@ -401,17 +440,18 @@ function score(track: Track, song: YtmSong): number {
 }
 
 function best(track: Track, songs: YtmSong[]) {
-  return songs.map(song => ({ song, score: score(track, song) })).sort((a, b) => b.score - a.score)[0];
+  const alive = songs.filter(song => Date.now() - (deadVideos.get(song.videoId) ?? 0) > DEAD_VIDEO_TTL_MS);
+  return alive.map(song => ({ song, score: score(track, song) })).sort((a, b) => b.score - a.score)[0];
 }
 
-async function findVideo(track: Track): Promise<string> {
+async function findVideo(track: Track, owner: string): Promise<string> {
   const query = `${track.artists.slice(0, 2).join(" ")} ${track.title}`.slice(0, 200);
   let top = await ytmSearch(query).then(songs => best(track, songs)).catch(error => {
     console.warn("[spotify] YouTube Music search failed:", error.message);
     return undefined;
   });
   if (!top || top.score < 55) {
-    const fallback = await ytSearch(`${track.artists[0] ?? ""} ${track.title} audio`).then(songs => best(track, songs)).catch(() => undefined);
+    const fallback = await ytSearch(`${track.artists[0] ?? ""} ${track.title} audio`, owner).then(songs => best(track, songs)).catch(() => undefined);
     if (fallback && (!top || fallback.score > top.score)) top = fallback;
   }
   if (!top || top.score < 30) throw new UserError(`Couldn't find "${track.title}" on YouTube.`, 404);
@@ -441,7 +481,7 @@ async function matchTrack(spotifyId: string, owner: string): Promise<string> {
   matchingTotal++;
   const work = (async () => {
     // Metadata comes from Spotify itself, never from the page, so nobody can point a track at another video.
-    const videoId = await findVideo(await spotifyTrack(spotifyId));
+    const videoId = await findVideo(await spotifyTrack(spotifyId), owner);
     remember(matches, spotifyId, { videoId, at: Date.now(), v: MATCH_VERSION }, MAX_MATCHES_SAVED);
     saveMatchesSoon();
     return videoId;
@@ -455,21 +495,29 @@ async function matchTrack(spotifyId: string, owner: string): Promise<string> {
   return work;
 }
 
+// The next play of a song matched to this video searches again.
+function forgetVideo(videoId: string) {
+  remember(deadVideos, videoId, Date.now(), MAX_DEAD_VIDEOS);
+  for (const [spotifyId, match] of matches) if (match.videoId === videoId) matches.delete(spotifyId);
+  saveMatchesSoon();
+}
+
 // ---------- Search ----------
 
-async function search(query: string): Promise<{ source: string; tracks: Track[] }> {
+async function search(query: string, owner: string): Promise<{ source: string; tracks: Track[] }> {
   const key = query.toLowerCase();
   const cached = searchCache.get(key);
   if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.value;
   let value: { source: string; tracks: Track[] } | null = null;
   if (hasCredentials()) {
-    value = await spotifyApi<{ tracks: Page<ApiTrack> }>(`/search?type=track&limit=30&q=${encodeURIComponent(query)}`)
+    // 10 is the most Spotify allows.
+    value = await spotifyApi<{ tracks: Page<ApiTrack> }>(`/search?type=track&limit=10&q=${encodeURIComponent(query)}`)
       .then(body => ({ source: "spotify", tracks: body.tracks.items.map(item => apiTrack(item)).filter((t): t is Track => Boolean(t)) }))
       .catch(error => { console.warn("[spotify]", error.message); return null; });
   }
   value ??= {
     source: "youtube-music",
-    tracks: (await ytmSearch(query).catch(async () => ytSearch(query))).map(song => ({
+    tracks: (await ytmSearch(query).catch(async () => ytSearch(query, owner))).map(song => ({
       key: `yt:${song.videoId}`, videoId: song.videoId, title: song.title, artists: song.artists,
       album: song.album, duration: song.duration, art: song.thumb ? artUrl(song.thumb) : artUrl(`https://i.ytimg.com/vi/${song.videoId}/mqdefault.jpg`),
     })),
@@ -498,6 +546,7 @@ function pump() {
       job.state = "error";
       job.error = error instanceof UserError ? error.message : "Something broke while getting this song.";
       if (!(error instanceof UserError)) console.warn("[spotify] job failed:", error);
+      else if (error.status === 403 || error.status === 404) forgetVideo(job.videoId);
     }).finally(() => { active--; pump(); });
   }
 }
@@ -605,6 +654,8 @@ async function cleanup() {
 // ---------- HTTP ----------
 
 function fail(reply: FastifyReply, error: unknown) {
+  // The route may have set a max-age already. A browser that kept the error would show it again without asking.
+  reply.header("Cache-Control", "private, no-store");
   if (error instanceof UserError) return reply.code(error.status).send({ error: error.message });
   console.warn("[spotify]", error);
   return reply.code(500).send({ error: "Something broke on the server." });
@@ -661,7 +712,8 @@ export function registerSpotify(app: FastifyInstance, projectRoot: string) {
   setInterval(() => void cleanup().catch(error => console.warn("[spotify] cleanup failed:", error)), 10 * 60_000).unref();
 
   app.addHook("onRequest", async (req, reply) => {
-    if (!req.url.startsWith("/api/spotify/")) return;
+    // The matched route, not req.url: the router also accepts /api/spotif%79/.
+    if (!req.routeOptions.url?.startsWith("/api/spotify/")) return;
     if (!signedInUser(req)) return reply.code(401).header("Cache-Control", "private, no-store").send({ error: "Log in to use music." });
   });
 
@@ -671,7 +723,7 @@ export function registerSpotify(app: FastifyInstance, projectRoot: string) {
   app.get("/api/spotify/search", async (req, reply) => {
     const query = String((req.query as Json).q ?? "").trim().slice(0, 200);
     if (!query) return reply.code(400).send({ error: "Type something to search for." });
-    try { return reply.header("Cache-Control", "private, max-age=600").send(await search(query)); }
+    try { return reply.header("Cache-Control", "private, max-age=600").send(await search(query, signedInUser(req)!)); }
     catch (error) { return fail(reply, error); }
   });
 

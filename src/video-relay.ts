@@ -21,6 +21,9 @@ const MAX_USERS = Math.floor(Number(process.env.WEBGFA_VIDEO_MAX_USERS)) || 0;
 const ACTIVE_MS = 60_000;
 const REPORT_MS = 60_000;
 const CLOSE_MS = 10_000;
+// How much may wait for a browser that is slower than the sites. Past this the relay stops reading from the sites, so
+// a big download can't fill the memory here, and a small request doesn't wait behind all of it.
+const MAX_WAITING_BYTES = 256 * 1024;
 
 // Whole domains, or patterns for exact host shapes.
 let videoDomains: (string | RegExp)[] = [];
@@ -65,7 +68,8 @@ function delayFor(entry: UserVideo, bytes: number): number {
 type SocketClass = new (hostname: string, port: number) => {
   hostname: string; socket: net.Socket | null; paused: boolean;
   connect(ip?: string | null): Promise<void>; recv(): Promise<Buffer | null | undefined>;
-  pause(): void; close(): Promise<void>;
+  send(data: Uint8Array): Promise<void>; pause(): void; close(): Promise<void>;
+  data_queue: { size: number; put_callbacks: unknown[]; close(): void };
 };
 let NodeTCPSocket: SocketClass | null = null;
 try {
@@ -76,14 +80,34 @@ try {
   console.warn("[spotify-web] video usage counting is off:", error instanceof Error ? error.message : error);
 }
 
-const socketClasses = new Map<string, SocketClass>();
-function socketClassFor(user: string): SocketClass | null {
+function socketClassFor(user: string, browser: Duplex): SocketClass | null {
   const Base = NodeTCPSocket;
   if (!Base) return null;
-  let cls = socketClasses.get(user);
-  if (cls) return cls;
-  cls = class extends Base {
+  // Resolves when the browser has taken everything sent so far, or is gone. Shared by all of the connection's streams.
+  let draining: Promise<void> | null = null;
+  const drained = () => draining ??= new Promise<void>(resolve => {
+    const done = () => {
+      browser.off("drain", done).off("close", done);
+      draining = null;
+      resolve();
+    };
+    browser.on("drain", done).on("close", done);
+  });
+  return class extends Base {
     private video = isVideoHost(this.hostname);
+    private cancelled = false;
+    private ended = false;
+    constructor(hostname: string, port: number) {
+      super(hostname, port);
+      // wisp-js empties the queue as soon as the site closes the connection. While the browser is slower than the
+      // site, the end of the response is still in there, so recv() closes the queue once it's all read.
+      const queue = this.data_queue;
+      const close = queue.close.bind(queue);
+      queue.close = () => {
+        if (!this.cancelled && (queue.size || queue.put_callbacks.length)) this.ended = true;
+        else close();
+      };
+    }
     async connect(ip?: string | null) {
       if (this.video && MAX_USERS) {
         const active = activeUsers();
@@ -97,19 +121,30 @@ function socketClassFor(user: string): SocketClass | null {
     }
     async recv() {
       const data = await super.recv();
-      if (!this.video || !data) return data;
-      const entry = userVideo(user);
-      entry.bytes += data.length;
-      entry.lastActive = Date.now();
-      const wait = delayFor(entry, data.length);
-      if (wait > 0) {
+      if (this.ended) this.data_queue.close();
+      if (!data) return data;
+      let wait = 0;
+      if (this.video) {
+        const entry = userVideo(user);
+        entry.bytes += data.length;
+        entry.lastActive = Date.now();
+        wait = delayFor(entry, data.length);
+      }
+      const behind = () => browser.writableLength > MAX_WAITING_BYTES && !browser.destroyed;
+      if (wait > 0 || behind()) {
         // Stop reading from the site meanwhile, so the hold-up reaches the site as TCP backpressure instead of
         // piling up in memory here.
         this.socket?.pause();
-        await sleep(wait);
+        if (wait > 0) await sleep(wait);
+        while (behind()) await drained();
         if (!this.paused) this.socket?.resume();
       }
-      return data;
+      return this.cancelled ? undefined : data;
+    }
+    // The site can be gone while the end of its response is still on the way to the browser. wisp-js would fail on
+    // the missing socket and drop the stream.
+    async send(data: Uint8Array) {
+      if (this.socket) await super.send(data);
     }
     // The browser can close a stream while the relay is still passing on what the site sent. wisp-js's close() lets
     // go of the socket, its pause() then fails on null, and a socket that was already paused stayed open for good.
@@ -118,6 +153,9 @@ function socketClassFor(user: string): SocketClass | null {
     }
     async close() {
       const socket = this.socket;
+      // What the site already sent has nowhere to go now.
+      this.cancelled = true;
+      this.data_queue.close();
       await super.close();
       if (!socket) return;
       // Whatever the browser already sent still goes out first, unless the site stops taking it.
@@ -127,13 +165,11 @@ function socketClassFor(user: string): SocketClass | null {
       socket.once("close", () => clearTimeout(timer));
     }
   };
-  socketClasses.set(user, cls);
-  return cls;
 }
 
-// Options for wisp's routeRequest() for one user's relay connection.
-export function videoRelayOptions(user: string): Record<string, unknown> {
-  const TCPSocket = socketClassFor(user);
+// Options for wisp's routeRequest() for one user's relay connection. `browser` is the connection's own socket.
+export function videoRelayOptions(user: string, browser: Duplex): Record<string, unknown> {
+  const TCPSocket = socketClassFor(user, browser);
   return TCPSocket ? { TCPSocket } : {};
 }
 
@@ -169,10 +205,7 @@ function report() {
       lines.push(`${user} ${mbps(entry.bytes)}`);
     }
     entry.bytes = 0;
-    if (now - entry.lastActive > ACTIVE_MS * 10) {
-      usage.delete(user);
-      socketClasses.delete(user);
-    }
+    if (now - entry.lastActive > ACTIVE_MS * 10) usage.delete(user);
   }
   if (all < 1_000_000 && !total) return;
   console.log(`[spotify-web] relay, last minute: ${mbps(all)} Mbps average to browsers, ${mbps(total)} Mbps of it video`

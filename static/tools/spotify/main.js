@@ -108,25 +108,46 @@ const audioKey = videoId => `/spotify-cache/audio/${videoId}.m4a`;
 const openCache = () => caches.open(CACHE_NAME);
 const isSaved = track => Boolean(library.tracks[track.key]?.size);
 
+async function readIndex(cache) {
+    const res = await cache.match(INDEX_KEY);
+    const data = await res?.json().catch(() => null);
+    return { tracks: data?.tracks ?? {}, collections: data?.collections ?? {} };
+}
+
 async function loadLibrary() {
     if (!canCache) return;
-    try {
-        const res = await (await openCache()).match(INDEX_KEY);
-        const data = res ? await res.json() : {};
-        library = { tracks: data.tracks ?? {}, collections: data.collections ?? {} };
-    } catch {
-        library = { tracks: {}, collections: {} };
-    }
+    try { library = await readIndex(await openCache()); } catch { library = { tracks: {}, collections: {} }; }
 }
+
+// Other tabs save to the same index. So every change to the library goes through edit(), and a save repeats this tab's
+// changes on the index as it is by then.
+const edits = new Set();
+function edit(change) {
+    change(library);
+    if (canCache) edits.add(change);
+}
+
+async function writeIndex() {
+    const cache = await openCache();
+    const index = await readIndex(cache);
+    const saving = [...edits];
+    saving.forEach(change => change(index));
+    await cache.put(INDEX_KEY, new Response(JSON.stringify(index), { headers: { "Content-Type": "application/json" } }));
+    saving.forEach(change => edits.delete(change));
+    edits.forEach(change => change(index));
+    library = index;
+}
+
+// One at a time across tabs, or within this one where the browser has no locks.
+let lastTurn = Promise.resolve();
+const inTurn = task => navigator.locks ? navigator.locks.request(CACHE_NAME, task) : lastTurn = lastTurn.then(task, task);
 
 let saveTimer = null;
 async function saveLibrary() {
-    if (!canCache) return;
+    if (!canCache) return false;
     clearTimeout(saveTimer);
     saveTimer = null;
-    try {
-        await (await openCache()).put(INDEX_KEY, new Response(JSON.stringify(library), { headers: { "Content-Type": "application/json" } }));
-    } catch { /* storage full; the files are still there */ }
+    try { await inTurn(writeIndex); return true; } catch { return false; /* storage full; the files are still there */ }
 }
 
 function saveLibrarySoon() {
@@ -195,13 +216,21 @@ function ensureAudio(track, onProgress = () => {}) {
     return promise;
 }
 
+// Spotify songs always go to the server by their Spotify ID. The video a saved one was matched to can be out of date.
+const songId = track => track.spotifyId ? { spotifyId: track.spotifyId } : { videoId: track.videoId };
+
 async function fetchAudio(track, report) {
-    const known = library.tracks[track.key]?.videoId ?? track.videoId;
+    const known = library.tracks[track.key]?.videoId ?? songId(track).videoId;
     const hit = await cachedAudio(known);
     if (hit) return hit.blob();
+    const { videoId, blob } = await fetchFromServer(track, report);
+    await keepAudio(track, videoId, blob);
+    return blob;
+}
 
+async function fetchFromServer(track, report = () => {}) {
     report("Finding the song…", 0);
-    const body = track.videoId ? { videoId: track.videoId } : { spotifyId: track.spotifyId };
+    const body = songId(track);
     let job;
     for (let tries = 0; ; tries++) {
         try {
@@ -215,11 +244,7 @@ async function fetchAudio(track, report) {
     }
     // The server may have matched this song to one that's already saved under another name.
     const shared = await cachedAudio(job.videoId);
-    if (shared) {
-        const blob = await shared.blob();
-        await remember(track, job.videoId, blob.size);
-        return blob;
-    }
+    if (shared) return { videoId: job.videoId, blob: await shared.blob() };
     while (job.state !== "ready") {
         if (job.state === "error") throw new Error(job.error || "The server couldn't get this song.");
         report(job.state === "queued" ? "Waiting for the server…" : job.state === "converting" ? "Almost there…"
@@ -247,54 +272,73 @@ async function fetchAudio(track, report) {
         received += value.byteLength;
         report(`Downloading to this device · ${total ? Math.round((received / total) * 100) : 0}%`, 0.7 + (total ? (received / total) * 0.3 : 0));
     }
-    const blob = new Blob(chunks, { type: "audio/mp4" });
-    if (canCache) {
-        try {
-            const cache = await openCache();
-            await cache.put(audioKey(job.videoId), new Response(blob, { headers: { "Content-Type": "audio/mp4" } }));
-            await keepArt(cache, track.art);
-            await remember(track, job.videoId, blob.size);
-            navigator.storage?.persist?.().catch(() => {});
-        } catch (error) {
-            console.warn("Couldn't save song", error);
-        }
+    return { videoId: job.videoId, blob: new Blob(chunks, { type: "audio/mp4" }) };
+}
+
+// True once the song and the index that lists it are both stored.
+async function keepAudio(track, videoId, blob) {
+    if (!canCache) return false;
+    try {
+        const cache = await openCache();
+        if (!await cachedAudio(videoId)) await cache.put(audioKey(videoId), new Response(blob, { headers: { "Content-Type": "audio/mp4" } }));
+        await keepArt(cache, track.art);
+        const saved = await remember(track, videoId, blob.size);
+        navigator.storage?.persist?.().catch(() => {});
+        return saved;
+    } catch (error) {
+        console.warn("Couldn't save song", error);
+        return false;
     }
-    return blob;
 }
 
 async function remember(track, videoId, size) {
-    const old = library.tracks[track.key];
-    library.tracks[track.key] = { track: { ...track, videoId }, videoId, size, savedAt: old?.savedAt ?? Date.now(), playedAt: old?.playedAt ?? 0 };
-    await saveLibrary();
+    const now = Date.now();
+    edit(({ tracks }) => {
+        const old = tracks[track.key];
+        tracks[track.key] = { track: { ...track, videoId }, videoId, size, savedAt: old?.savedAt ?? now, playedAt: old?.playedAt ?? 0 };
+    });
+    const saved = await saveLibrary();
     renderLibrarySoon();
+    return saved;
 }
 
 // A song saved earlier may have been matched to the wrong YouTube video by older matching.
 // When a saved Spotify song plays, ask the server once which video it matches now, and swap it if that changed.
+// The saved copy stays until the new one is on this device.
 const checkedMatches = new Set();
 async function checkMatch(track) {
     const entry = library.tracks[track.key];
     if (!track.spotifyId || !entry || checkedMatches.has(track.key)) return;
     checkedMatches.add(track.key);
-    let videoId;
+    let videoId, found;
     try { ({ videoId } = await api(`/api/spotify/match/${track.spotifyId}`)); } catch { return; }
     if (!videoId || videoId === entry.videoId) return;
-    await removeTrack(track.key, { render: false });
-    renderLibrarySoon();
-    if (player.current?.key === track.key) playTrack(track);
+    try {
+        found = await fetchFromServer(track);
+    } catch {
+        checkedMatches.delete(track.key); // the next play tries again
+        return;
+    }
+    await saveLibrary(); // picks up what other tabs saved or removed
+    if (found.videoId === entry.videoId || library.tracks[track.key]?.videoId !== entry.videoId) return;
+    if (!await keepAudio(track, found.videoId, found.blob)) return; // no room for it
+    await removeUnused(entry);
+    if (player.current?.key === track.key && !audio.paused) playTrack(track);
 }
 
-async function removeTrack(key, { render = true } = {}) {
+// Deletes the files of a song that was removed or replaced, unless another saved song has the same ones.
+async function removeUnused({ videoId, track }) {
+    const cache = await openCache();
+    if (!Object.values(library.tracks).some(other => other.videoId === videoId)) await cache.delete(audioKey(videoId));
+    await forgetArt(cache, track.art);
+}
+
+// Save the library before and after this. The first save picks up what other tabs saved, which can still need the files.
+async function removeTrack(key) {
     const entry = library.tracks[key];
     if (!entry || !canCache) return;
-    delete library.tracks[key];
-    const cache = await openCache();
-    if (!Object.values(library.tracks).some(other => other.videoId === entry.videoId)) await cache.delete(audioKey(entry.videoId));
-    await forgetArt(cache, entry.track.art);
-    if (render) {
-        await saveLibrary();
-        refreshViews();
-    }
+    edit(({ tracks }) => { delete tracks[key]; });
+    await removeUnused(entry);
 }
 
 // ---------- Rendering track lists ----------
@@ -318,7 +362,13 @@ function trackRow(track, index, { onPlay, numbered = true, removable = false } =
             el("button", { class: "sp-icon sp-icon--sm", type: "button", title: "Add to queue", "aria-label": `Add ${track.title} to queue`, onclick: event => { event.stopPropagation(); addToQueue(track); } }, svg(ICON_ADD)),
             removable || saved ? el("button", {
                 class: "sp-icon sp-icon--sm", type: "button", title: "Remove from this device", "aria-label": `Remove ${track.title} from this device`, hidden: !saved,
-                onclick: event => { event.stopPropagation(); removeTrack(track.key); },
+                onclick: async event => {
+                    event.stopPropagation();
+                    await saveLibrary();
+                    await removeTrack(track.key);
+                    await saveLibrary();
+                    refreshViews();
+                },
             }, svg(ICON_REMOVE)) : null));
     row.addEventListener("click", event => { if (event.target === row || !event.target.closest("button")) onPlay(); });
     return row;
@@ -387,7 +437,8 @@ function showCollection(collection) {
     $("collection-name").textContent = collection.name;
     setArt($("collection-art"), collection.art);
     const length = collection.tracks.reduce((sum, track) => sum + (track.duration ?? 0), 0);
-    const note = collection.truncated ? ` (Spotify only shares the first ${collection.tracks.length} of ${collection.total} without an API key)` : "";
+    const shown = collection.tracks.length;
+    const note = collection.truncated ? ` (Spotify only shares the first ${shown}${collection.total > shown ? ` of ${collection.total}` : ""})` : "";
     $("collection-meta").textContent = [collection.subtitle, `${collection.tracks.length} song${collection.tracks.length === 1 ? "" : "s"}${note}`, length ? formatTime(length) : ""].filter(Boolean).join(" · ");
     document.title = `${collection.name} · WebGFA`;
     renderCollection();
@@ -404,13 +455,21 @@ function renderCollection() {
     const busy = offlineJob?.key === collectionKey(collection);
     $("collection-save").textContent = busy ? "Stop saving" : savedCount === collection.tracks.length && collection.tracks.length ? "Saved for offline" : "Save for offline";
     const waiting = Boolean(offlineJob) && !busy;
+    if (saveProblem?.key === collectionKey(collection) && savedCount === collection.tracks.length) saveProblem = null;
+    const problem = saveProblem?.key === collectionKey(collection) ? saveProblem : null;
+    const missing = problem?.failed.filter(track => !isSaved(track)).length;
     $("collection-save").disabled = !canCache || waiting || (!busy && savedCount === collection.tracks.length && Boolean(kept));
     $("collection-remove").hidden = !kept && !savedCount;
     if (!busy) $("collection-progress").textContent = [
         savedCount ? `${savedCount} of ${collection.tracks.length} songs on this device` : "",
         waiting && savedCount < collection.tracks.length ? "Another playlist is saving right now" : "",
+        missing ? `${missing} couldn't be found on YouTube` : "",
+        problem?.full ? "The browser may be out of space" : "",
     ].filter(Boolean).join(" · ");
 }
+
+// What went wrong the last time a playlist was saved. renderCollection() shows it until every song is on this device.
+let saveProblem = null;
 
 async function saveCollection(collection) {
     const key = collectionKey(collection);
@@ -418,17 +477,19 @@ async function saveCollection(collection) {
         if (offlineJob.key === key) offlineJob.stop = true;
         return;
     }
-    const job = { key, stop: false };
+    const job = { key, stop: false, full: false };
     offlineJob = job;
-    library.collections[key] = {
+    saveProblem = null;
+    const entry = {
         type: collection.type, id: collection.id, name: collection.name, subtitle: collection.subtitle, art: collection.art,
         tracks: collection.tracks, total: collection.total, truncated: collection.truncated, savedAt: Date.now(),
     };
+    edit(({ collections }) => { collections[key] = entry; });
     if (canCache) await keepArt(await openCache(), collection.art);
     await saveLibrary();
     renderCollection();
     renderLibrary();
-    let failed = 0;
+    const failed = [];
     let done = 0;
     let nextIndex = 0;
     const todo = collection.tracks.filter(track => !isSaved(track));
@@ -445,8 +506,10 @@ async function saveCollection(collection) {
             const track = todo[nextIndex++];
             try {
                 await ensureAudio(track);
+                // It arrived but couldn't be kept, so the rest would be fetched for nothing too.
+                if (!isSaved(track) && !job.stop) job.full = job.stop = true;
             } catch (error) {
-                failed++;
+                failed.push(track);
                 console.warn(`Couldn't save ${track.title}:`, error.message);
             }
             done++;
@@ -455,10 +518,8 @@ async function saveCollection(collection) {
     };
     await Promise.all(Array.from({ length: Math.min(SAVE_AT_ONCE, todo.length) }, saveNext));
     offlineJob = null;
+    if (failed.length || job.full) saveProblem = { key, failed, full: job.full };
     renderCollection();
-    if (shownCollection && collectionKey(shownCollection) === key && failed) {
-        $("collection-progress").textContent += ` · ${failed} couldn't be found on YouTube`;
-    }
     renderLibrary();
 }
 
@@ -477,11 +538,13 @@ async function removeCollection(collection) {
     const key = collectionKey(collection);
     if (offlineJob?.key === key) offlineJob.stop = true;
     if (!await ask(`Remove "${collection.name}"?`, "Its songs will be deleted from this device, except ones another saved playlist still uses.", "Remove download")) return;
+    await saveLibrary(); // picks up what other tabs saved
+    if (saveProblem?.key === key) saveProblem = null;
     const art = library.collections[key]?.art;
-    delete library.collections[key];
+    edit(({ collections }) => { delete collections[key]; });
     // Songs that another saved playlist still needs stay put.
     const stillNeeded = new Set(Object.values(library.collections).flatMap(entry => entry.tracks.map(t => t.key)));
-    for (const track of collection.tracks) if (!stillNeeded.has(track.key)) await removeTrack(track.key, { render: false });
+    for (const track of collection.tracks) if (!stillNeeded.has(track.key)) await removeTrack(track.key);
     if (canCache) await forgetArt(await openCache(), art);
     await saveLibrary();
     refreshViews();
@@ -602,9 +665,14 @@ async function playTrack(track, { auto = false } = {}) {
         await audio.play().catch(() => {});
         setLoading(false);
         checkMatch(track);
-        const entry = library.tracks[track.key];
-        setStatus($("bar-status"), entry ? "" : canCache ? "Couldn't save this one. The browser may be out of space." : "");
-        if (entry) { entry.playedAt = Date.now(); saveLibrarySoon(); renderLibrarySoon(); }
+        const saved = Boolean(library.tracks[track.key]);
+        setStatus($("bar-status"), saved ? "" : canCache ? "Couldn't save this one. The browser may be out of space." : "");
+        if (saved) {
+            const playedAt = Date.now();
+            edit(({ tracks }) => { if (tracks[track.key]) tracks[track.key].playedAt = playedAt; });
+            saveLibrarySoon();
+            renderLibrarySoon();
+        }
         prefetchNext();
     } catch (error) {
         if (token !== player.token) return;
@@ -626,7 +694,7 @@ function upcoming() {
 async function prefetchNext() {
     const track = upcoming();
     if (!track || isSaved(track) || inFlight.has(track.key)) return;
-    const body = track.videoId ? { videoId: track.videoId } : { spotifyId: track.spotifyId };
+    const body = songId(track);
     fetch("/api/spotify/prepare", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
 }
 
@@ -761,8 +829,10 @@ $("collection-remove").addEventListener("click", () => shownCollection && remove
 $("clear").addEventListener("click", async () => {
     if (!await ask("Remove every saved song?", "Every song and playlist will be deleted from this device. They'll download again the next time you play them.", "Remove all")) return;
     if (offlineJob) offlineJob.stop = true;
-    await caches.delete(CACHE_NAME);
+    await inTurn(() => caches.delete(CACHE_NAME));
+    edits.clear();
     library = { tracks: {}, collections: {} };
+    saveProblem = null;
     artMemo.forEach(url => url && URL.revokeObjectURL(url));
     artMemo.clear();
     refreshViews();
@@ -773,7 +843,7 @@ $("next").addEventListener("click", () => next());
 $("prev").addEventListener("click", prev);
 $("shuffle").addEventListener("click", () => {
     player.shuffle = !player.shuffle;
-    if (player.context.tracks.length) buildOrder(player.fromQueue ? -1 : player.order[player.pos]);
+    if (player.context.tracks.length) buildOrder(player.order[player.pos] ?? -1);
     syncModeButtons();
     writePrefs();
     renderQueue();
