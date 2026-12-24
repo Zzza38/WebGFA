@@ -184,7 +184,7 @@ export function createQuasarController({ frame, openQuasar }) {
                 checkAfterSave = false;
                 revalidate(error.status === 401);
             } else schedule();
-            throw new Error(error.status ? error.message : "Couldn't confirm the save. Try again.");
+            throw Object.assign(new Error(error.status ? error.message : "Couldn't confirm the save. Try again."), { status: error.status });
         }
     }
 

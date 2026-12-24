@@ -128,23 +128,36 @@ const status = nav.querySelector(".search-status");
 const visitedPages = [];
 let pageIndex = -1;
 let pendingPage;
+let offsite = false; // A link on the current page took the frame to another site, whose address can't be read.
 
-function updatePage() {
+// Proxied apps report each page they open by replacing their own ?to= address, so those stay separate pages.
+const isProxied = url => new URL(url).searchParams.has("to");
+const previousIndex = () => offsite ? pageIndex : pageIndex - 1;
+
+function updatePage(event) {
     const url = frame.contentDocument?.location.href;
     reload.disabled = !url || url === "about:blank";
     if (url === "about:blank") return;
     showPageLabel();
 
+    const current = visitedPages[pageIndex];
+    const replaced = event?.navigationType === "replace";
+    // The page being left can still change its own address. The next one is recorded when it arrives.
+    if (replaced && pendingPage && pendingPage.url !== url) return;
+
     const destination = url ?? pendingPage?.url;
+    offsite = !destination && Boolean(current?.startsWith(home.href));
     if (destination && pendingPage?.index !== undefined) {
         pageIndex = pendingPage.index;
         visitedPages[pageIndex] = destination;
-    } else if (destination && destination !== visitedPages[pageIndex]) {
+    } else if (replaced && destination && current && !pendingPage && !(isProxied(current) && isProxied(destination))) {
+        visitedPages[pageIndex] = destination;
+    } else if (destination && destination !== current) {
         pageIndex += 1;
         visitedPages.splice(pageIndex, visitedPages.length - pageIndex, destination);
     }
     pendingPage = undefined;
-    back.disabled = pageIndex < 1;
+    back.disabled = previousIndex() < 0;
     forward.disabled = pageIndex >= visitedPages.length - 1;
 }
 
@@ -161,11 +174,18 @@ function watchPage() {
 
 function visit(url, index) {
     if (!url || frame.contentDocument?.location.href === url) return;
-    pendingPage = { url, index };
+    const pending = pendingPage = { url, index };
+    // A page can stay open after all, as when the player answers its leave prompt with Cancel.
+    const navigation = frame.contentDocument?.defaultView?.navigation;
+    const watchCancel = event => event.signal.addEventListener("abort", () => {
+        if (pendingPage === pending) pendingPage = undefined;
+    });
+    navigation?.addEventListener("navigate", watchCancel);
     frame.src = url;
+    navigation?.removeEventListener("navigate", watchCancel);
 }
 
-back.addEventListener("click", () => visit(visitedPages[pageIndex - 1], pageIndex - 1));
+back.addEventListener("click", () => visit(visitedPages[previousIndex()], previousIndex()));
 forward.addEventListener("click", () => visit(visitedPages[pageIndex + 1], pageIndex + 1));
 reload.addEventListener("click", () => frame.contentDocument?.location.reload());
 nav.querySelector("#page-home").addEventListener("click", () => visit(home.href));
@@ -276,16 +296,14 @@ function selectResult(index) {
     option.scrollIntoView({ block: "nearest" });
 }
 
-async function openResult(entry) {
+function openResult(entry) {
     search.blur();
-    const events = [];
-    if (entry.group) events.push(record({ type: "choice", name: entry.name, group: entry.group, lane: entry.lane, fromSearch: true }));
-    if (entry.category === "App" && entry.url.origin !== home.origin) events.push(record({ type: "tool", name: entry.name }));
+    if (entry.group) record({ type: "choice", name: entry.name, group: entry.group, lane: entry.lane, fromSearch: true });
+    if (entry.category === "App" && entry.url.origin !== home.origin) record({ type: "tool", name: entry.name });
     if (entry.cloudGame) {
         window.open(entry.url.href, "_blank", "noopener,noreferrer");
         return;
     }
-    await Promise.all(events);
     visit(entry.url.href);
 }
 
@@ -365,9 +383,11 @@ search.addEventListener("keydown", event => {
     }
 });
 
-const sources = [["games", "getGames", "Game"], ["tools", "getTools", "App"]];
+// The server names the same versioned lists the home page asks for, so the browser's copy answers here too.
+const lists = document.querySelector('meta[name="webgfa-catalog"]')?.dataset;
+const sources = [["games", lists?.games || "/api/getGames", "Game"], ["tools", lists?.tools || "/api/getTools", "App"]];
 Promise.allSettled(sources.map(async ([kind, endpoint, category]) => {
-    const { base } = await loadCatalog(kind, new URL(`/api/${endpoint}`, home));
+    const { base } = await loadCatalog(kind, new URL(endpoint, home));
     return catalogEntries(base, category);
 })).then(loaded => {
     for (const source of loaded) {
@@ -446,9 +466,10 @@ function updateTabAppearance() {
 }
 
 window.addEventListener("storage", event => {
-    if (![null, "nameAB", "icoAB"].includes(event.key)) return;
     try { if (event.storageArea !== localStorage) return; } catch { return; }
-    updateTabAppearance();
+    if ([null, "nameAB", "icoAB"].includes(event.key)) updateTabAppearance();
+    // Colors picked in Settings, which is open in the page frame.
+    if (event.key === null || event.key.startsWith("cus-")) window.WebGFA?.applyCustomization?.();
 });
 updateTabAppearance();
 
@@ -462,7 +483,12 @@ updateTabAppearance();
         const localAt = Number(localStorage.getItem("webgfa-cloak-at")) || 0;
         const localName = localStorage.getItem("nameAB");
         const localIcon = localStorage.getItem("icoAB");
+        // Settings leaves the username here until the account has the cloak. On a shared browser, a cloak that
+        // someone else picked must not replace this account's own.
+        const user = document.querySelector('meta[name="webgfa-user"]')?.content;
+        const unsent = Boolean(signedIn && user) && localStorage.getItem("webgfa-cloak-pending") === user;
         if (cloak && cloak.updatedAt > localAt) {
+            if (unsent) localStorage.removeItem("webgfa-cloak-pending");
             if (cloak.title === localName && cloak.icon === localIcon) {
                 localStorage.setItem("webgfa-cloak-at", String(cloak.updatedAt));
                 return;
@@ -471,8 +497,8 @@ updateTabAppearance();
             localStorage.setItem("icoAB", cloak.icon);
             localStorage.setItem("webgfa-cloak-at", String(cloak.updatedAt));
             updateTabAppearance();
-        } else if (!cloak && localName && localIcon && signedIn) {
-            // A cloak picked before it was saved to the account: upload it once.
+        } else if (localName && localIcon && signedIn && (!cloak || (unsent && localAt > cloak.updatedAt))) {
+            // A cloak picked before it was saved to the account, or whose upload failed: upload it once.
             const up = await fetch("/api/cloak", {
                 method: "POST",
                 credentials: "same-origin",
@@ -480,7 +506,10 @@ updateTabAppearance();
                 body: JSON.stringify({ title: localName, icon: localIcon }),
             });
             const saved = up.ok ? (await up.json()).cloak : null;
-            if (saved) localStorage.setItem("webgfa-cloak-at", String(saved.updatedAt));
+            if (saved) {
+                localStorage.setItem("webgfa-cloak-at", String(saved.updatedAt));
+                if (unsent) localStorage.removeItem("webgfa-cloak-pending");
+            }
         }
     } catch { /* offline: keep this browser's cloak */ }
 })();
@@ -588,29 +617,33 @@ frame.addEventListener("load", closeReport);
 reportPanel.addEventListener("submit", async event => {
     event.preventDefault();
     if (!reportTarget) return;
+    // The panel can be closed and opened for another report before the answer comes.
+    const target = reportTarget;
+    const reason = new FormData(reportPanel).get("report-reason");
     reportSend.disabled = true;
     reportStatus.className = "report-status";
     reportStatus.textContent = "Sending…";
     try {
         const response = await fetch(new URL("/api/report-game", home), {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...reportTarget, reason: new FormData(reportPanel).get("report-reason"), note: reportNote.value }),
+            body: JSON.stringify({ ...target, reason, note: reportNote.value }),
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Couldn't send that. Try again.");
         // The debug report rides along afterwards and never holds up (or fails) the report itself.
         if (data.debugTicket) {
-            const page = new URL(reportTarget.url, home).pathname;
-            const reason = new FormData(reportPanel).get("report-reason");
+            const page = new URL(target.url, home).pathname;
             loadFrameDebug()
                 .then(debug => debug.sendWithGameReport({ ticket: data.debugTicket, report: data.report, page, reason, closing: () => pageClosing }))
                 .then(result => logFrame(`report #${data.report}: debug report ${result?.sent ? result.id + (result.profile ? " with " + result.profile : "") : "not sent"}`))
                 .catch(() => logFrame(`report #${data.report}: debug report not sent`));
         }
+        if (reportTarget !== target) return;
         reportStatus.className = "report-status is-done";
         reportStatus.textContent = "Thanks! We'll take a look.";
-        setTimeout(closeReport, 1600);
+        setTimeout(() => { if (reportTarget === target) closeReport(); }, 1600);
     } catch (error) {
+        if (reportTarget !== target) return;
         reportStatus.className = "report-status is-error";
         reportStatus.textContent = error.message === "Failed to fetch" ? "Couldn't send that. Try again." : error.message;
         reportSend.disabled = false;
@@ -710,9 +743,30 @@ let statesToken = 0;
 
 function loadSaveEngine() {
     // The page's import map stamps this URL, so it shares the module save-sync already loaded.
-    saveEngine ??= import(new URL("/assets/js/save-engine.js", home).href);
+    saveEngine ??= import(new URL("/assets/js/save-engine.js", home).href).catch(error => {
+        saveEngine = undefined;
+        throw error;
+    });
     return saveEngine;
 }
+
+// The account the open page belongs to, or null for a guest. Signing in or out in the page frame doesn't reload the
+// toolbar, and the save engine credits what changes to the account it knows, so it has to hear about a new one.
+async function pageAccount(engine) {
+    const user = frame.contentDocument?.querySelector('meta[name="webgfa-user"]')?.content;
+    const getUser = window.WebGFA?.getUser;
+    if (user && getUser) {
+        const known = await getUser() === user ? user : await getUser(true);
+        if (!known) throw new Error("Couldn't check your account. Try again.");
+        if (known !== user) {
+            await engine.currentUser();
+            throw new Error("A different account is signed in now. Reload the page and try again.");
+        }
+    }
+    return engine.currentUser();
+}
+// save-sync.js shares the engine and records changes at any time, not only while Save states is open.
+frame.addEventListener("load", () => { loadSaveEngine().then(pageAccount).catch(() => {}); });
 
 async function openGameName() {
     let doc;
@@ -816,14 +870,27 @@ async function openStates() {
     statesForm.hidden = true;
     statesList.replaceChildren();
     statesGame.textContent = "Checking…";
-    const engine = await loadSaveEngine();
-    statesGameName = await openGameName();
-    if (statesPanel.hidden) return;
-    if (!statesGameName) {
-        statesGame.textContent = "Open a game first, then save states for it here.";
+    let engine;
+    try {
+        engine = await loadSaveEngine();
+        statesGameName = await openGameName();
+        if (statesPanel.hidden) return;
+        if (!statesGameName) {
+            statesGame.textContent = "Open a game first, then save states for it here.";
+            return;
+        }
+    } catch {
+        // Browsers can keep a failed module, so trying again in this tab may not help.
+        statesGame.textContent = "Couldn't load save states. Reload this tab and try again.";
         return;
     }
-    statesUser = await engine.currentUser();
+    try {
+        statesUser = await pageAccount(engine);
+    } catch (error) {
+        statesGame.textContent = error.message;
+        return;
+    }
+    if (statesPanel.hidden) return;
     statesGame.textContent = engine.gameLabel(statesGameName) + (statesUser ? "" : " · saved in this browser only");
     stateName.value = "";
     stateName.placeholder = engine.defaultStateName();
@@ -861,11 +928,36 @@ statesForm.addEventListener("submit", async event => {
     }
 });
 
-function navigateFrame(url) {
-    return new Promise(resolve => {
-        frame.addEventListener("load", resolve, { once: true });
-        frame.src = url;
+// With a limit, gives up when the page is still open after that long: the player can answer a game's own leave
+// prompt with Cancel. Browsers hold the timer while the prompt is showing.
+function navigateFrame(url, limit) {
+    return new Promise((resolve, reject) => {
+        let timer;
+        const loaded = () => {
+            clearTimeout(timer);
+            resolve();
+        };
+        frame.addEventListener("load", loaded, { once: true });
+        // Replaced, so the browser's Back button never lands on the blank page in between.
+        if (frame.contentDocument) frame.contentWindow.location.replace(url);
+        else frame.src = url;
+        if (limit) timer = setTimeout(() => {
+            frame.removeEventListener("load", loaded);
+            reject(new Error("The game is still open, so nothing was loaded."));
+        }, limit);
     });
+}
+
+async function closeGame(url) {
+    try {
+        await navigateFrame("about:blank", 3000);
+    } catch (error) {
+        // A slow page may still close after this. Open the game again then, unless another load is closing it.
+        frame.addEventListener("load", () => {
+            if (!statesBusy && frame.contentDocument?.location.href === "about:blank") navigateFrame(url);
+        }, { once: true });
+        throw error;
+    }
 }
 
 async function loadState(entry) {
@@ -879,7 +971,7 @@ async function loadState(entry) {
         const full = await engine.getState(statesUser, entry.id);
         if (!full?.data) throw new Error("That save state is gone.");
         // Close the game so it lets go of its save database and can't save over the restore.
-        await navigateFrame("about:blank");
+        await closeGame(url);
         closed = true;
         await engine.applyGame(game, full.data, { from: "state", source: full.source, label: `restoring "${entry.name}"` }, statesUser);
         await navigateFrame(url);
@@ -951,6 +1043,14 @@ async function updateLeaderboardButton() {
         leaderboardButton.hidden = false;
     } catch { /* No board available. Check again on the next navigation. */ }
 }
+// Links out of the scores open in the page frame. In the panel, Play would run a second copy of the game.
+async function leaveScores(url) {
+    leaderboardPanel.close();
+    // The game's link can differ from the address it is open on. Leave a game that is already running alone.
+    const running = await Promise.all([openGameName(), loadSaveEngine().then(engine => engine.gameForUrl(url))])
+        .then(([open, linked]) => Boolean(open) && open === linked, () => false);
+    if (!running) visit(url);
+}
 leaderboardButton.addEventListener("click", () => {
     if (!leaderboardUrl || leaderboardPanel.open) return;
     const scores = document.createElement("iframe");
@@ -967,6 +1067,15 @@ leaderboardButton.addEventListener("click", () => {
     scores.addEventListener("load", () => {
         scores.contentDocument?.addEventListener("keydown", event => {
             if (event.key === "Escape" && !event.defaultPrevented) leaderboardPanel.close();
+        });
+        scores.contentDocument?.addEventListener("click", event => {
+            const link = event.target.closest?.("a[href]");
+            if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+            if (link.target || link.hasAttribute("download")) return;
+            const url = new URL(link.href, home);
+            if (url.origin !== home.origin || /^\/leaderboards(?:\/|$)/.test(url.pathname)) return;
+            event.preventDefault();
+            leaveScores(url.href);
         });
     });
     leaderboardPanel.append(host);
@@ -1249,6 +1358,12 @@ function startTourWhenReady() {
         if (started) return;
         started = true;
         setTimeout(function whenVisible() {
+            // The tour takes the keyboard, which would clear what someone is typing in search. Look again a moment
+            // after they finish, so it doesn't cover the result they just opened either.
+            if (document.activeElement === search) {
+                search.addEventListener("blur", () => setTimeout(whenVisible, 900), { once: true });
+                return;
+            }
             if (!document.hidden) return showTour();
             document.addEventListener("visibilitychange", whenVisible, { once: true });
         }, 900);

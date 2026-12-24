@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.193",
+    "date": "2026-12-24",
+    "notes": [
+      "The panic key works right away in a new tab, and while a slider or checkbox is selected.",
+      "The toolbar's Back button no longer gets stuck or skips pages.",
+      "Save states follow the account you signed in to, and a cancelled load no longer locks the panel.",
+      "Playing from the toolbar's leaderboard no longer starts a second copy of the game."
+    ]
+  },
+  {
     "version": "2.0.192",
     "date": "2026-12-24",
     "notes": [

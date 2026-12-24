@@ -308,7 +308,9 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
     let open = false,
         held = false,
         leaveTimer,
-        editing = null;
+        editing = null,
+        outdated = false; // A save was refused because the assignment changed on another device.
+    const filled = {}; // What each field held when the form was filled, to tell which ones the student changed.
     let snapshot = { status: "loading" },
         savedAt = 0,
         activeSave = null;
@@ -320,6 +322,7 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
 
     function finishEdit() {
         editing = null;
+        outdated = false;
         form.reset();
         form.hidden = true;
         list.hidden = false;
@@ -353,23 +356,31 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         motion.set(true);
     }
 
-    function edit(task = null) {
-        if (activeSave) return;
-        held = true;
-        editing = task;
-        fields.title.value = task?.title || "";
-        fields.notes.value = task?.notes || "";
-        fields.due.value = task?.dueDate || "";
-        fields.dueTime.value = task?.dueTime || "";
-        fields.classId.replaceChildren(new Option("No class", ""));
-        for (const item of snapshot.classes || []) fields.classId.add(new Option(item.name, item.id));
+    function fill(task, untouchedOnly = false) {
         if (
             task?.classId &&
             !Array.from(fields.classId.options).some((item) => item.value === String(task.classId))
         ) {
             fields.classId.add(new Option(task.className || "Current class", task.classId));
         }
-        fields.classId.value = task?.classId || "";
+        const values = {
+            title: task?.title, notes: task?.notes, due: task?.dueDate, dueTime: task?.dueTime, classId: task?.classId,
+        };
+        for (const [name, value] of Object.entries(values)) {
+            if (untouchedOnly && fields[name].value !== filled[name]) continue;
+            fields[name].value = value || "";
+            filled[name] = fields[name].value;
+        }
+    }
+
+    function edit(task = null) {
+        if (activeSave) return;
+        held = true;
+        editing = task;
+        outdated = false;
+        fields.classId.replaceChildren(new Option("No class", ""));
+        for (const item of snapshot.classes || []) fields.classId.add(new Option(item.name, item.id));
+        fill(task);
         message("");
         add.hidden = list.hidden = true;
         form.hidden = false;
@@ -395,7 +406,10 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
             }
             list.scrollTop = 0;
         } catch (error) {
-            if (activeSave === request) message(error.message || "Couldn’t save your assignment. Try again.");
+            if (activeSave === request) {
+                message(error.message || "Couldn’t save your assignment. Try again.");
+                outdated = !!editing && error.status === 409;
+            }
         } finally {
             if (activeSave === request) {
                 activeSave = null;
@@ -525,6 +539,17 @@ export function mountQuasarIsland({ trigger, controller, onOpen }) {
         if (ready) {
             if (redraw) renderList();
             if (firstLoad) list.scrollTop = 0;
+            // Another device changed the assignment being edited. The message says so, and the next Save goes
+            // out against the new version with only the student's own changes. The reminder summary that arrives
+            // while the panel is closed has no notes, so wait for the full list.
+            if (outdated && open) {
+                outdated = false;
+                const fresh = data.tasks.find((task) => task.id === editing.id);
+                if (fresh) {
+                    fill(fresh, true);
+                    editing = fresh;
+                }
+            }
             if (activeSave) setBusy(true);
         } else {
             const [text, label] = states[data.status] || states.error;
