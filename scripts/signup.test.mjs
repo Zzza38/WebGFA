@@ -44,7 +44,7 @@ process.env.SMTP_URL = `smtp://127.0.0.1:${smtp.address().port}`;
 process.env.WEBGFA_DB = join(dir, 'synthetic.db');
 process.env.WEBGFA_CHAT_DB = join(dir, 'no-chat.db');
 const load = file => import(pathToFileURL(join(dir, 'src', file)));
-const { db, users, metadata } = await load('database.ts');
+const { coinHistory, db, users, metadata } = await load('database.ts');
 const { handleLogin, handleApiRequest } = await load('api.ts');
 const { registerSaves } = await load('saves.ts');
 const rename = await load('account-rename.ts');
@@ -155,22 +155,24 @@ test('the export and the user details hold the current saves', async () => {
   assert.equal(list.json().users.find(user => user.username === 'Untouched').password, 'x');
 });
 
-test('an account renamed during the export keeps its own details and saves', async () => {
-  for (const name of ['Mover', 'Zed']) {
-    users.create({ username: name, password: 'pw-' + name, session_id: name + '-session', ...created });
-    await post('saves/upload', { games: [{ game: 'Slope', data: { localStorage: { best: name } } }] }, name + '-session');
-  }
-  const pending = app.inject({ url: '/api/admin-export-database', cookies: { uid: 'boss-session' } });
-  await new Promise(done => setImmediate(done));
-  assert.equal(rename.renameAccount('Mover', 'Moved', { by: 'Boss' }).ok, true);
-  users.create({ username: 'Mover', password: 'someone else', ...created });
-  const { users: exported, gamePopularity } = (await pending).json();
+test('an account renamed during the export is listed once, with its own saves', async t => {
+  users.create({ username: 'Mover', password: 'pw-Mover', session_id: 'mover-session', ...created });
+  await post('saves/upload', { games: [{ game: 'Slope', data: { localStorage: { best: 'Mover' } } }] }, 'mover-session');
+  const history = coinHistory.get;
+  t.after(() => { coinHistory.get = history; });
+  // The coin history is the last thing read for an account, so the rename lands right after its turn.
+  coinHistory.get = name => {
+    if (name === 'Mover') setImmediate(() => {
+      coinHistory.get = history;
+      assert.equal(rename.renameAccount('Mover', 'Moved', { by: 'Boss' }).ok, true);
+      users.create({ username: 'Mover', password: 'someone else', ...created });
+    });
+    return history(name);
+  };
+  const { users: exported, gamePopularity } = (await app.inject({ url: '/api/admin-export-database', cookies: { uid: 'boss-session' } })).json();
   assert.ok(gamePopularity.updated);
-  const found = Object.values(exported).filter(user => user.password === 'pw-Mover');
-  assert.ok(found.length);
-  for (const user of found) assert.equal(user.save.localStorage.best, 'Mover');
-  for (const user of Object.values(exported)) if (user.password === 'someone else') assert.deepEqual(user.save, {});
-  assert.equal(exported.Zed.save.localStorage.best, 'Zed');
+  assert.ok(users.exists('Moved'));
+  assert.deepEqual(Object.values(exported).filter(user => user.password === 'pw-Mover').map(user => user.save.localStorage.best), ['Mover']);
 });
 
 test('account lookups leave the old backup out, and updates and renames keep it', () => {

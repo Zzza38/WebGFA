@@ -162,6 +162,8 @@ const statements = {
     `),
     getUserByEmail: db.prepare(`SELECT ${userColumns} FROM users WHERE email = ? COLLATE NOCASE LIMIT 1`),
     getAllUsers: db.prepare(`SELECT ${userColumns} FROM users`),
+    getNextRow: db.prepare(`SELECT users.rowid AS row, ${userColumns} FROM users WHERE users.rowid > ? AND users.rowid <= ? ORDER BY users.rowid LIMIT 1`),
+    getLastRow: db.prepare('SELECT max(rowid) FROM users').pluck(),
     getUsernames: db.prepare('SELECT username FROM users').pluck(),
     getPermissions: db.prepare('SELECT permissions FROM users WHERE username = ?'),
     getSignupsByName: db.prepare('SELECT username, creation_id FROM users WHERE username = ? COLLATE NOCASE'),
@@ -328,6 +330,9 @@ export const users = {
     get: (username: string): DbUser | undefined => statements.getUserByUsername.get(username) as DbUser | undefined,
     getBySessionId: (sessionId: string): DbUser | undefined => statements.getUserBySessionId.get(sessionId) as DbUser | undefined,
     getAll: () => statements.getAllUsers.all() as DbUser[],
+    /** The account in the first row after `row`, up to `last`, for reading them all with other work in between. */
+    nextRow: (row: number, last: number) => statements.getNextRow.get(row, last) as (DbUser & { row: number }) | undefined,
+    lastRow: () => statements.getLastRow.get() as number ?? 0,
     /** Just the names, which SQLite reads without touching the rows or the old backups in them. */
     getUsernames: () => statements.getUsernames.all() as string[],
     /** The old whole-account backup (see src/saves.ts). Not on DbUser, because it can be 10 MB. */

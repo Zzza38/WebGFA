@@ -615,13 +615,13 @@ export async function recordChanges(data, attribute, options = true) {
         for (const id of Object.keys(state.units)) {
             if (present.has(id) || !inScope(id, scope)) continue;
             const db = id.startsWith("db:") ? parseUnitId(id)?.db : undefined;
-            if (db !== undefined && unreadable(db)) continue;
+            // An older version tracked databases that no longer count as saves. Nothing changed on this device, so that is no
+            // change to record. The entry stays: an old page, or a rollback, that didn't find it would date the database
+            // now and let an old save here replace a newer one in the account.
+            if (db !== undefined && (unreadable(db) || !isGameDatabase(db))) continue;
             const prev = state.units[id];
             delete state.units[id];
             dirty = true;
-            // Tracked by an older version that still counted this database as a save. Nothing changed on this device, and
-            // calling it a change now would let an old save here replace a newer one in the account.
-            if (db !== undefined && !isGameDatabase(db)) continue;
 
             const explicitAt = getUnitTime(unitTimes, id);
             if (firstRun && !(prev?.at > 0) && explicitAt === null) continue;
@@ -719,9 +719,7 @@ export function accountOverview() {
 
 export async function downloadAccount(games) {
     if (!games.length) return {};
-    const { games: copies } = await api("/api/saves/download", { games });
-    // An old copy can hold only an emulator download. There is nothing in it to load.
-    return Object.fromEntries(Object.entries(copies).filter(([, copy]) => !isEmptyData(cleanData(copy.data))));
+    return (await api("/api/saves/download", { games })).games;
 }
 
 // The server's limit for one game (GAME_SAVE_LIMIT in src/saves.ts), in UTF-8 bytes.

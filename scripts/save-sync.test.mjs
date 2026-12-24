@@ -142,12 +142,13 @@ test('an emulator download tracked by an older version does not make an old save
   // Another device played on an hour ago.
   account.games.set('Alpha', { data: save('LEVEL 50'), hash: hashData(save('LEVEL 50')), updatedAt: Date.now() - hour });
   await page.goto(base + '/games/beta/');
-  await until(async () => !(await readState(page)).units[dbUnit('ejs-roms')], 'the first scan');
   await until(() => account.overviews > 0, 'the sync');
   await page.waitForTimeout(2500);
   assert.deepEqual(account.uploads, []);
   assert.equal(account.games.get('Alpha').data.localStorage['alpha-key'], 'LEVEL 50');
-  assert.equal((await readState(page)).gameEvents.Alpha, undefined);
+  const after = await readState(page);
+  assert.equal(after.gameEvents.Alpha, undefined);
+  assert.equal(after.units[dbUnit('ejs-roms')].hash, 'rom', 'an old page still finds what it tracked');
   const verdict = () => page.evaluate(async user => {
     const engine = await import('/assets/js/save-engine.js');
     const { state, groups, account } = await engine.snapshotOverview(user);
@@ -167,15 +168,13 @@ test('a copy that holds only an emulator download never replaces progress', asyn
   await seed(page, { local: { 'alpha-key': 'LEVEL 9' }, owners: { 'ls:alpha-key': 'Alpha' } });
   const rom = { name: 'ejs-roms', version: 1, stores: [{ name: 'files', keyPath: null, autoIncrement: false, indexes: [],
     records: [{ key: { nodes: [], root: 'save' }, value: { nodes: [], root: 'ROM' } }] }] };
-  await page.route('**/api/saves/download', route => route.fulfill({ json: { games: { Alpha: { data: { databases: [rom] } }, Beta: { data: { localStorage: { b: '1' } } } } } }));
-  const [error, level, loaded] = await page.evaluate(async ({ rom, user }) => {
+  const [error, level] = await page.evaluate(async ({ rom, user }) => {
     const engine = await import('/assets/js/save-engine.js');
     const error = await engine.applyGame('Alpha', { databases: [rom] }, { from: 'state' }, user).then(() => null, error => error.message);
-    return [error, localStorage.getItem('alpha-key'), Object.keys(await engine.downloadAccount(['Alpha', 'Beta']))];
+    return [error, localStorage.getItem('alpha-key')];
   }, { rom, user });
   assert.match(error, /no game progress/);
   assert.equal(level, 'LEVEL 9');
-  assert.deepEqual(loaded, ['Beta']);
 });
 
 test('a save over the limit does not stop other games from syncing or go up again', async t => {
@@ -193,6 +192,26 @@ test('a save over the limit does not stop other games from syncing or go up agai
   assert.equal(state.synced[user].Beta, account.games.get('Beta').hash);
   assert.equal(state.uploadDueAt, 0, 'nothing is scheduled until something changes');
   assert.deepEqual(account.uploads, [['Beta']], 'the big save is never sent');
+});
+
+test('an offer left open does not replace a save the account got meanwhile', async t => {
+  const { account, open } = await profile(t);
+  const page = await open('/blank');
+  await seed(page, { local: { 'alpha-key': 'LEVEL 1' } });
+  await page.evaluate(() => localStorage.removeItem('webgfa.saves'));
+  await page.goto(base + '/page');
+  const save = page.getByRole('button', { name: 'Save all' });
+  await save.waitFor();
+  // Another tab uploads newer progress from this browser, so the synced hash is the account's.
+  const data = { localStorage: { 'alpha-key': 'LEVEL 50' }, cookies: {}, databases: [] };
+  account.games.set('Alpha', { data, hash: hashData(data), updatedAt: Date.now() });
+  await page.evaluate(async ({ hash, user }) => {
+    const engine = await import('/assets/js/save-engine.js');
+    await engine.updateState(state => { (state.synced[user] ??= {}).Alpha = hash; });
+  }, { hash: hashData(data), user });
+  await save.click();
+  await page.getByText("Alpha couldn't be saved to your account.").waitFor();
+  assert.equal(account.games.get('Alpha').data.localStorage['alpha-key'], 'LEVEL 50');
 });
 
 test('the offer to save this device names a save that is too big', async t => {

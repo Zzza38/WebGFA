@@ -209,6 +209,11 @@ test("an app doesn't open on a sign-in another WebGFA account may have left on t
     await page.getByText(/Instagram didn't start: WebGFA couldn't check whose Instagram sign-in/).waitFor();
     assert.equal(await page.locator('#instagram-frame').count(), 0);
     await page.close();
+    // The name is right, but only the script can check the id beside it. Names get reused.
+    page = await visit('sample');
+    await page.getByText(/Instagram didn't start: WebGFA couldn't check whose Instagram sign-in/).waitFor();
+    await page.close();
+    await context.addInitScript(() => localStorage.removeItem('webgfa-app-sync.owner-id.instagram'));
     page = await visit('sample');
     await page.frameLocator('#instagram-frame').getByText('The app').waitFor();
 });

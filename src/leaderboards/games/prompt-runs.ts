@@ -141,17 +141,17 @@ export function promptRunBoard(config: PromptBoardConfig) {
    * Games an admin took out of Best used to be one list of run ids for everyone, although players can share an id
    * ("puzzle:<n>"). Marks each listed id in the table once. The list doesn't say whose game was meant, so everyone
    * with a listed id keeps it out of Best, as before. The list stays for the release before this one, which adds to it
-   * if it runs again after a rollback, so the ids already moved are remembered instead of just that it happened.
+   * if it runs again after a rollback, so the ids already moved are remembered instead of just that it happened. That
+   * release doesn't know the marks either, so the few players who have one are rebuilt on every start.
    */
   function moveExcludedRuns() {
     const movedKey = `${config.excludedKey}_moved`;
     const moved = readIds(movedKey);
     const added = [...readIds(config.excludedKey)].filter(id => !moved.has(id));
-    if (!added.length) return;
-    const mark = db.prepare(`UPDATE ${table} SET excluded = 1 WHERE run_id = ? RETURNING player`).pluck();
+    const mark = db.prepare(`UPDATE ${table} SET excluded = 1 WHERE run_id = ?`);
     db.transaction(() => {
-      const players = new Set(added.flatMap(id => mark.all(id) as string[]));
-      for (const player of players) rebuild(player);
+      for (const id of added) mark.run(id);
+      for (const player of db.prepare(`SELECT DISTINCT player FROM ${table} WHERE excluded = 1`).pluck().all() as string[]) rebuild(player);
       metadata.set(movedKey, JSON.stringify([...moved, ...added]));
     }).immediate();
   }

@@ -58,7 +58,7 @@ test('an open terminal or Roblox socket ends when the admin loses access', async
     return String((await once(socket, 'data', { signal: AbortSignal.timeout(1000) }))[0]);
   };
   const ends = {
-    'signing out': name => { users.endSession(name + '-session'); users.setSessionId(name, ''); },
+    'signing out': name => { users.endSession(name, name + '-session'); },
     'losing the admin role': name => { db.prepare("UPDATE users SET permissions = '' WHERE username = ?").run(name); },
     'a deleted account': name => { users.delete(name); },
   };

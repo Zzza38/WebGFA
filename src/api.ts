@@ -1439,28 +1439,24 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
         // Export database in the old JSON format for compatibility. All saves together can be larger than one string may
         // be, so accounts are read and sent one at a time, with other requests in between.
         const usersJson = async function* () {
-          const seen = new Set<string>();
           let comma = "";
-          // An account renamed on the way is picked up under its new name in the next round.
-          for (let names = users.getUsernames(); names.length; names = users.getUsernames().filter(name => !seen.has(name))) {
-            for (const name of names) {
-              await nextTurn();
-              // Read everything about an account at once, or a rename in between could mix two people up.
-              const u = users.get(name);
-              seen.add(name);
-              if (!u) continue;
-              yield comma + JSON.stringify(name) + ":" + JSON.stringify({
-                permissions: u.permissions,
-                password: u.password,
-                save: legacyAccountBackup(name),
-                sessionID: u.session_id,
-                email: u.email,
-                creationDate: u.creation_date,
-                coins: u.coins,
-                coinHistory: coinHistory.get(name),
-              });
-              comma = ",";
-            }
+          // By row number, which a rename doesn't change, so everyone is listed once. Accounts made since the start are left
+          // out, because one can have a name that was already listed. Everything about an account is read at once, or a
+          // rename in between could mix two people up.
+          const last = users.lastRow();
+          for (let u = users.nextRow(0, last); u; u = users.nextRow(u.row, last)) {
+            yield comma + JSON.stringify(u.username) + ":" + JSON.stringify({
+              permissions: u.permissions,
+              password: u.password,
+              save: legacyAccountBackup(u.username),
+              sessionID: u.session_id,
+              email: u.email,
+              creationDate: u.creation_date,
+              coins: u.coins,
+              coinHistory: coinHistory.get(u.username),
+            });
+            comma = ",";
+            await nextTurn();
           }
         };
 

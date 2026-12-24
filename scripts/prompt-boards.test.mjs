@@ -160,6 +160,10 @@ test('games dropped before the marks were per player stay dropped', () => {
   unkrillion.default.init();
   assert.equal(rows('unkrillion', old).best, 420);
   assert.deepEqual(rows('unkrillion', other), {}, 'nothing of theirs was dropped, so nothing is rebuilt');
+  // The release before this one ran again and put the dropped game back into Best.
+  db.prepare("UPDATE lb_current SET value = 700 WHERE board = 'unkrillion' AND player = ? AND stat = 'best'").run(old);
+  unkrillion.default.init();
+  assert.equal(rows('unkrillion', old).best, 420);
   // Once: a later start doesn't read the list again.
   db.prepare("UPDATE unkrillion_runs SET excluded = 0 WHERE player = ?").run(old);
   unkrillion.default.init();

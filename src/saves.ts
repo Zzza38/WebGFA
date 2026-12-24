@@ -402,7 +402,10 @@ export function registerSaves(fastify: FastifyInstance) {
       const game = gameName(entry);
       if (game === null) continue;
       const row = sql.getSave.get(username, game) as GameSaveRow | undefined;
-      if (row) result[game] = { ...summary(row), data: JSON.parse(row.data) };
+      if (!row) continue;
+      // An old copy can hold only an emulator download. Loading that would clear the progress on the device.
+      const data = cleanData(row.data);
+      if (!isEmptyData(data)) result[game] = { ...summary(row), data };
     }
     return reply.header("Cache-Control", "private, no-store").send({ games: result });
   });
@@ -564,7 +567,9 @@ export function registerSaves(fastify: FastifyInstance) {
     const id = Number((request.query as Record<string, unknown>).id);
     const row = Number.isSafeInteger(id) ? sql.getState.get(username, id) as StateRow | undefined : undefined;
     if (!row) return reply.code(404).send({ error: "That save state is gone." });
-    return reply.header("Cache-Control", "private, no-store").send({ ...stateSummary(row), data: JSON.parse(row.data) });
+    const data = cleanData(row.data);
+    if (isEmptyData(data)) return reply.code(404).send({ error: "That save state has no game progress in it." });
+    return reply.header("Cache-Control", "private, no-store").send({ ...stateSummary(row), data });
   });
 
   fastify.post("/api/saves/states", { bodyLimit: BODY_LIMIT }, async (request, reply) => {

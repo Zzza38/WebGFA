@@ -128,13 +128,14 @@ const adapter: Adapter = {
       id: "levels", label: "Levels completed", type: "level", sort: "desc", format: "int", keep: "max",
       description: `Levels beaten across every tunnel path (${RUN3_LEVELS} in all).`,
       period: { agg: "delta" },
-      bounds: { min: 1, max: RUN3_LEVELS, integer: true, maxJump: 100 },
+      // No maxJump on either: progress from the other site or the launcher arrives all at once.
+      bounds: { min: 1, max: RUN3_LEVELS, integer: true },
     },
     {
       id: "infinite", label: "Infinite distance", type: "score", sort: "desc", format: "int", keep: "max",
       description: "Longest Infinite Mode run, as the game shows it.",
       period: { agg: "max" },
-      bounds: { min: 1, max: 500_000, integer: true, maxJump: 100_000 },
+      bounds: { min: 1, max: 500_000, integer: true },
     },
   ],
   fromSave(data) {

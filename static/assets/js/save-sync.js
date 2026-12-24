@@ -973,7 +973,7 @@ async function showOffer(user, offer) {
         await engine.updateState(state => { state.linked[user] = Date.now(); });
     };
     const run = async all => {
-        const tooBig = [];
+        const tooBig = [], kept = [];
         actions.querySelectorAll("button").forEach(element => { element.disabled = true; });
         try {
             for (const { list, kind } of sections) {
@@ -988,14 +988,17 @@ async function showOffer(user, offer) {
                 } else {
                     status.textContent = `Saving ${count(games.length)} to your account…`;
                     const entries = offer.localOnly.filter(item => games.includes(item.game))
-                        .map(item => ({ game: item.game, data: item.data, updatedAt: item.local.updatedAt }));
+                        // The account had no copy when this was offered. If it has one by now, it stays.
+                        .map(item => ({ game: item.game, data: item.data, updatedAt: item.local.updatedAt, baseHash: "" }));
                     const results = await engine.uploadGames(entries, user);
                     tooBig.push(...Object.keys(results).filter(game => results[game].status === "too-large"));
+                    kept.push(...Object.keys(results).filter(game => ["stale", "conflict", "full"].includes(results[game].status)));
                 }
             }
             await finish();
             status.textContent = tooBig.length
                 ? `${tooBig.map(engine.gameLabel).join(", ")} ${tooBig.length === 1 ? "is" : "are"} over 10 MB, too big to upload. Export from the Save Data Manager instead.`
+                : kept.length ? `${kept.map(engine.gameLabel).join(", ")} couldn't be saved to your account. Check ${kept.length === 1 ? "it" : "them"} in the Save Data Manager.`
                 : "Done. Reopen a game to see its save.";
             actions.replaceChildren(button("Close", true, () => box.remove()));
         } catch (error) {

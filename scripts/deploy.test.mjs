@@ -85,24 +85,8 @@ test('a deploy goes live without the files only the build needs', { skip, timeou
   assert.notEqual(readlinkSync(join(base, 'current')), release);
 });
 
-test('pushes during a deploy end with the newest commit live', { skip, timeout: 120_000 }, async t => {
-  const { home, base, push, deploy, until, live } = host(t);
-  push();
-  writeFileSync(join(home, 'hold'), '');
-  const first = deploy();
-  await until(() => existsSync(join(home, 'building')) || first.status !== undefined, 'first build');
-  const newest = push();
-  const later = [deploy(), deploy()];
-  await until(() => later.every(run => run.output || run.status !== undefined), 'later deploys');
-  rmSync(join(home, 'hold'));
-  assert.equal(await first.done, 1, 'the commit it built is no longer the newest');
-  assert.deepEqual(await Promise.all(later.map(run => run.done)), [0, 0], later.map(run => run.output).join('\n'));
-  assert.equal(live(), newest);
-  assert.equal(readdirSync(join(base, 'releases')).length, 2, 'the second waiting deploy had nothing left to do');
-});
-
-test('a deploy that waited uses the deploy script of the commit it takes', { skip, timeout: 120_000 }, async t => {
-  const { home, root, push, deploy, until, live } = host(t);
+test('deploys that waited take the newest commit and its deploy script, and only one builds', { skip, timeout: 120_000 }, async t => {
+  const { home, root, base, push, deploy, until, live } = host(t);
   push();
   writeFileSync(join(home, 'hold'), '');
   const first = deploy();
@@ -124,6 +108,7 @@ test('a deploy that waited uses the deploy script of the commit it takes', { ski
   assert.equal(live(), newest);
   assert.ok(existsSync(join(home, 'new-step')), 'the new step ran');
   assert.equal([second, third].filter(run => /already put/.test(run.output)).length, 1, 'only one of them built');
+  assert.equal(readdirSync(join(base, 'releases')).length, 2);
 });
 
 test('a deploy started by the server continues outside the service it restarts', { skip, timeout: 120_000 }, async t => {

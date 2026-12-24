@@ -112,7 +112,7 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
     // this device may still hold another WebGFA account's sign-in.
     const APP = path.split("/").filter(Boolean).pop();
     let sync = null;
-    // app-logins.js didn't load, and the sign-in on this device is marked with another name.
+    // app-logins.js didn't load, and the sign-in on this device is marked with another name or with an id only it can check.
     let ownerUnchecked = false;
     // The Open button waits for this, so the app never opens before this account's sign-in is in place.
     let syncReady = Promise.resolve();
@@ -132,9 +132,9 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         } catch (error) {
             console.warn(`[${frameId}] App sign-in sync is off`, error);
             sync = null;
-            let owner = null;
-            try { owner = localStorage.getItem("webgfa-app-sync.owner." + APP); } catch { /* blocked storage */ }
-            ownerUnchecked = owner !== null && owner !== user.toLowerCase();
+            const mark = kind => { try { return localStorage.getItem(`webgfa-app-sync.${kind}.${APP}`); } catch { return null; /* blocked storage */ } };
+            const owner = mark("owner");
+            ownerUnchecked = owner !== null && (owner !== user.toLowerCase() || mark("owner-id") !== null);
         }
     }
 

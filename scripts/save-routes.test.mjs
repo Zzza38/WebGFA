@@ -76,6 +76,18 @@ test('an old page that counts an emulator download as a change does not replace 
   assert.deepEqual(stored('A').databases, []);
 });
 
+test('a copy that holds only an emulator download is never handed out', async () => {
+  const { username, post, upload } = player();
+  await upload('Real', save(1));
+  const data = JSON.stringify({ localStorage: {}, cookies: {}, databases: [{ name: 'ejs-roms', version: 1, stores: [store('files', [record('rom')])] }] });
+  db.prepare("INSERT INTO game_saves (username, game, data, hash, size, updated_at, uploaded_at) VALUES (?, 'Cartridge', ?, 'x', 1, 1, 1)").run(username, data);
+  const { lastInsertRowid } = db.prepare("INSERT INTO save_states (username, game, name, data, hash, size, created_at) VALUES (?, 'Cartridge', 'Mine', ?, 'x', 1, 1)").run(username, data);
+  assert.deepEqual(Object.keys((await post('download', { games: ['Cartridge', 'Real'] })).games), ['Real']);
+  const state = await app.inject({ url: '/api/saves/state?id=' + lastInsertRowid, cookies: { uid: 'session-' + username } });
+  assert.equal(state.statusCode, 404);
+  assert.match(state.json().error, /no game progress/);
+});
+
 test('named save states are never dropped, and a 31st is refused', async () => {
   const { post, send, upload, overview } = player();
   let current = await upload('A', save(0));
