@@ -115,7 +115,7 @@ export function exactTime(at) {
 
 function blankState() {
     return {
-        v: 1, owners: {}, units: {}, gameEvents: {}, synced: {}, linked: {}, answered: {}, log: {}, active: {}, names: {},
+        v: 1, owners: {}, units: {}, gameEvents: {}, synced: {}, linked: {}, answered: {}, log: {}, active: {}, names: {}, holders: {},
         baselineAt: 0, lastUploadAt: 0, uploadDueAt: 0, lastCheckAt: 0, writeSeq: 0,
         deviceId: crypto.randomUUID?.() ?? String(Math.random()).slice(2),
     };
@@ -822,10 +822,9 @@ export async function uploadGames(entries, user) {
     }
     // Record what the server accepted even when a later request failed.
     await updateState(next => {
-        const map = next.synced[user] ??= {};
         for (const [game, result] of Object.entries(results)) {
             if (result.status === "saved" || result.status === "same") {
-                map[game] = result.hash;
+                markSynced(next, user, { [game]: result.hash });
                 if (result.status === "saved") addLog(next, game, `Uploaded to your account from ${currentSource().site}`);
             }
         }
@@ -1042,7 +1041,8 @@ export async function applyGame(game, incoming, meta, user) {
                     }
                     for (const unit of listUnits(stale)) delete next.units[unit.id];
                     if (next.gameEvents) delete next.gameEvents[game];
-                    if (meta.from === "account" && user) (next.synced[user] ??= {})[game] = hashData(clean);
+                    if (user) next.holders[game] = user;
+                    if (meta.from === "account" && user) markSynced(next, user, { [game]: hashData(clean) });
                     else if (meta.from !== "account") armUploadDue(next, now);
                     next.baselineAt ||= now;
                     const label = meta.from === "account" ? "Loaded from your account"
@@ -1083,6 +1083,7 @@ export async function removeGameFromDevice(game, user) {
                     const now = Date.now();
                     for (const unit of listUnits(mine)) delete next.units[unit.id];
                     if (next.gameEvents) delete next.gameEvents[game];
+                    delete next.holders[game];
                     addLog(next, game, "Deleted from this device (a copy was kept as a save state)", now);
                 }
                 writeState(next);
@@ -1155,12 +1156,19 @@ export function compareGame({ local, account, base }) {
 // The pieces tracked here so far, and those a page noted writing just before it closed.
 export const knownPieces = () => [...new Set([...Object.keys(readState().units), ...Object.keys(readWrites())])];
 
+// Remembers the hashes this account and this browser agree on, and that the copies here are this account's.
+export function markSynced(state, user, hashes) {
+    Object.assign(state.synced[user] ??= {}, hashes);
+    for (const game of Object.keys(hashes)) state.holders[game] = user;
+}
+
 // Moves what this browser remembers about an account to its new name.
 function renameUser(state, from, to) {
     state.synced[to] = { ...state.synced[from], ...state.synced[to] };
     if (state.linked[from]) state.linked[to] ??= state.linked[from];
     delete state.synced[from];
     delete state.linked[from];
+    for (const game of Object.keys(state.holders)) if (state.holders[game] === from) state.holders[game] = to;
     // Every key is three letters for the kind of question, then the name.
     for (const key of Object.keys(state.answered)) {
         if (!key.startsWith(from + ":", 4)) continue;
@@ -1170,7 +1178,7 @@ function renameUser(state, from, to) {
 }
 
 // Remembers who synced here last. When someone else signs in, the pieces already here may be another player's: sync asks
-// before it uploads a game that has one, until this account has a synced copy. Older versions kept no name.
+// before it uploads a game that has one (mayBeAnothers). Older versions kept no name.
 // `id` stays the same when an account is renamed, so it tells a new name from another player. Only the account knows it.
 // `before` lists the pieces already here. A game page passes the ones from when it opened, without its own first saves.
 export const noteUser = (user, { id, before } = {}) => updateState(state => {
@@ -1190,9 +1198,12 @@ export const noteUser = (user, { id, before } = {}) => updateState(state => {
     return { signedIn, oldName };
 });
 
-// True when a game this account never synced here holds a piece from before it signed in. `remote` is the account's copy.
+// True when the copy here may be another player's. For a game this account synced here before, that is when someone else
+// synced or loaded theirs since. For any other game, when it holds a piece from before this account signed in.
+// `remote` is the account's copy.
 export function mayBeAnothers(state, user, game, data, remote) {
-    const before = state.synced[user]?.[game] === undefined ? state.signedIn?.before ?? [] : [];
+    if (state.synced[user]?.[game] !== undefined) return (state.holders[game] ?? user) !== user;
+    const before = state.signedIn?.before ?? [];
     if (!before.length || !listUnits(data).some(unit => !unit.shared && (before.includes(unit.id) || before.includes(writeKeyForUnit(unit))))) return false;
     // A name from before ids were kept may be this account's old one. It is when it synced the very copy the account has.
     const known = Object.values(state.names);

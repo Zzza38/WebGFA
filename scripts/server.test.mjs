@@ -382,7 +382,10 @@ test('HEAD answers like GET and records nothing', async () => {
 test('a password in the address of the login page never reaches the request log', async () => {
   for (const path of ['/login/', '/login/index.html', '/%6cogin/', '/login//']) await get(path + '?username=ann&password=secret1');
   await get('/settings/?tab=a');
-  const log = readFileSync(join(dir, 'logs/webgfa.csv'), 'utf8');
+  // The server writes the line just after it answers.
+  const read = () => readFileSync(join(dir, 'logs/webgfa.csv'), 'utf8');
+  for (let i = 0; i < 50 && !read().includes('?tab=a'); i++) await new Promise(resolve => setTimeout(resolve, 50));
+  const log = read();
   assert.doesNotMatch(log, /secret1/);
   assert.match(log, /"\/login\/index\.html"/);
   assert.match(log, /"\/settings\/index\.html\?tab=a"/, 'other pages keep theirs');

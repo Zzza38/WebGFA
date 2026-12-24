@@ -782,8 +782,7 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
         if (uploads.length) {
             if (allowUpload || force) {
                 const claimed = await engine.updateState(next => {
-                    const map = next.synced[user] ??= {};
-                    Object.assign(map, same);
+                    engine.markSynced(next, user, same);
                     const now = Date.now();
                     if (!force) {
                         if (now - (next.lastUploadAt ?? 0) < UPLOAD_INTERVAL_MS) return false;
@@ -818,16 +817,14 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
                 }
             } else {
                 await engine.updateState(next => {
-                    const map = next.synced[user] ??= {};
-                    Object.assign(map, same);
+                    engine.markSynced(next, user, same);
                     engine.armUploadDue(next, Date.now());
                 });
                 scheduleUploadCycle();
             }
         } else {
             await engine.updateState(next => {
-                const map = next.synced[user] ??= {};
-                Object.assign(map, same);
+                engine.markSynced(next, user, same);
                 if (allowUpload && next.uploadDueAt && next.uploadDueAt <= Date.now()) {
                     settleUpload(next, startedAt);
                 }

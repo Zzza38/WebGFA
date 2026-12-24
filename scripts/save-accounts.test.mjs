@@ -150,6 +150,44 @@ test('another player signing in is asked before saves already here go to their a
   }
 });
 
+test("a returning player's save is not replaced by what someone else played meanwhile", async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  // What the Save Data Manager does when a player picks the account copy.
+  const load = (page, user) => page.evaluate(async user => (await import('/assets/js/save-engine.js')).loadCopies(['Alpha'], user), user);
+  await app.inject({ method: 'POST', url: '/api/saves/upload', cookies: { uid: 'session-' + bob },
+    payload: { games: [{ game: 'Alpha', data: { localStorage: { 'alpha-best': '5' } }, updatedAt: Date.now() - 86400_000 }] } });
+  device.user = alice;
+  let page = await visit('/games/alpha/');
+  await play(page, 'alpha-best', '90000');
+  await until(() => stored(alice, 'Alpha'), "Alice's upload");
+  await page.close();
+
+  // Bob loads his own copy on the same browser and plays on.
+  device.user = bob;
+  page = await visit('/page');
+  await load(page, bob);
+  assert.equal(await page.evaluate(() => localStorage.getItem('alpha-best')), '5');
+  await page.goto(base + '/games/alpha/');
+  await page.waitForFunction(() => window.__webgfaSaveSync);
+  await play(page, 'alpha-best', '6');
+  await until(() => stored(bob, 'Alpha')['alpha-best'] === '6', "Bob's upload");
+  await page.close();
+
+  device.user = alice;
+  page = await visit('/page');
+  await sync(device).catch(() => {});
+  await pause(3000);
+  assert.deepEqual(stored(alice, 'Alpha'), { 'alpha-best': '90000' });
+  // Once she has her own copy back, it syncs on its own again.
+  await load(page, alice);
+  await page.goto(base + '/games/alpha/');
+  await page.waitForFunction(() => window.__webgfaSaveSync);
+  await play(page, 'alpha-best', '90001');
+  await until(() => stored(alice, 'Alpha')['alpha-best'] === '90001', "Alice's next upload");
+  assert.deepEqual(stored(bob, 'Alpha'), { 'alpha-best': '6' });
+});
+
 test('a game left open does not save into the next account', async t => {
   for (const late of [false, true]) {
     const { device, visit } = await computer(t);

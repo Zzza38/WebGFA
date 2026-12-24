@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.201",
+    "date": "2026-12-24",
+    "note": "On a shared browser, what someone else played while you were signed out no longer replaces the save in your account."
+  },
+  {
     "version": "2.0.200",
     "date": "2026-12-24",
     "note": "Updates install faster and take up less space on the server."
