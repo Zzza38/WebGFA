@@ -5,12 +5,15 @@
   const CAP = 1536 * MiB;
   const PEER_LIMIT = 128 * MiB;
   const REFRESH = 5 * 60_000;
+  // Browsers stop a worker whose event runs for five minutes, and every download it is passing on stops with it.
+  const EVENT_LIMIT = 4 * 60_000;
+  const CATALOG = "/assets/json/public-catalog.json";
   const origin = self.location.origin;
   const cdnOrigin = "https://cdn.ziona.dev";
   const bundleHosts = new Set(["cdn.ziona.dev", "fastly.jsdelivr.net", "gcore.jsdelivr.net", "cdn.jsdelivr.net", "rawcdn.githack.com"]);
   const rootFiles = new Set(["/main.js", "/home-feed.js", "/style.css", "/favicon.ico", "/changeLog/releases.json"]);
   const shell = [
-    ...rootFiles, "/assets/json/public-catalog.json", "/assets/css/webgfa.css", "/assets/css/about-blank.css",
+    ...rootFiles, CATALOG, "/assets/css/webgfa.css", "/assets/css/about-blank.css",
     "/assets/js/site.js", "/assets/js/panic-key.js", "/assets/js/frame-debug.js", "/assets/js/app-logins.js",
     "/assets/js/about-blank-navigation.js", "/assets/js/offline-catalog.js",
     "/assets/js/announcements.js", "/assets/js/message-toasts.js", "/assets/css/messages.css",
@@ -51,7 +54,7 @@
         // The launcher's worker marks what it fetched, because the responses it builds lose their URL.
         const marked = response.headers?.get?.("x-webgfa-delivery");
         const host = response.url ? new URL(response.url).hostname : "";
-        from = response.type === "error" || response.status >= 400 || response.status === 0 && response.type !== "opaque" ? "failed"
+        from = response.type === "error" || response.status >= 400 || response.status === 0 && !/^opaque/.test(response.type) ? "failed"
           : marked === "cdn" || marked === "server" ? marked : bundleHosts.has(host) ? "cdn" : "server";
       }
       deliveries.push({ href, source: from, at: Date.now(), status: response?.status ?? null, launcher: viaLauncher, detail: detail ?? null });
@@ -65,6 +68,15 @@
   const htmlPath = name => /\.html?$/i.test(name) || !/\.[a-z\d]+$/i.test(name.split("/").pop());
   const playable = name => name.startsWith("/games/") &&
     !/^\/games\/(?:roblox|catalog)(?:\/|$)|^\/games\/(?:un)?krillion\/play(?:\/|$)/i.test(name);
+  const gameFile = name => playable(name) && name !== "/games/" && (isBundle(name) ? !/\.html?$/i.test(name) : !htmlPath(name));
+  // The answers Cloudflare or the gateway gives when the site is down. 530 is a tunnel that isn't connected.
+  const gatewayDown = status => (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
+
+  /** Waits for a promise, but no longer than this. */
+  function within(promise, ms) {
+    let timer;
+    return Promise.race([promise, new Promise(resolve => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer));
+  }
 
   function safeName(url) {
     try {
@@ -84,6 +96,18 @@
   function gameStamp(url) {
     const stamp = url.searchParams.get("v");
     return url.searchParams.size === 1 && /^[0-9a-f]{10}$/.test(stamp) && playable(safeName(url)) ? stamp : "";
+  }
+
+  // Some games add the time or a random number to a file's address, so that no cache keeps it.
+  const cacheBuster = /^\?(?:(?:_|t|ts|time|timestamp|cb|r|rnd|rand|random|nocache)=)?(?:\d{13}|0\.\d+)$/i;
+
+  // The name a file is saved under. A game can write "lib@2.js" where the list in warmGame has "lib%402.js".
+  // A stamped game file is saved under its plain URL, the one in that list, so it is never saved twice.
+  function assetKey(url) {
+    const name = safeName(url);
+    if (!gameFile(name)) return gameStamp(url) ? url.origin + url.pathname : url.href;
+    return url.origin + name.split("/").map(encodeURIComponent).join("/") +
+      (gameStamp(url) || cacheBuster.test(url.search) ? "" : url.search);
   }
 
   function matchesStamp(sha256, stamp) {
@@ -129,6 +153,45 @@
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
+  }
+
+  // A game on this origin can delete every cache of the site, and the index then lists files that are gone. One file
+  // tells: an open cache still answers after it was deleted, so ask for it by the cache's name.
+  async function filesGone(state) {
+    const keys = [...state.entries.keys()];
+    if (!keys.length) return false;
+    const key = keys[Math.floor(Math.random() * keys.length)];
+    return !await caches.match(key, { cacheName: CACHE });
+  }
+
+  // Drops what is gone from the index, so those files are saved again.
+  async function dropGoneFiles(state) {
+    state.cache = await caches.open(CACHE);
+    const kept = new Set((await state.cache.keys()).map(request => request.url));
+    const gone = [...state.entries].filter(([url]) => !kept.has(url));
+    for (const [url, entry] of gone) {
+      state.entries.delete(url);
+      state.total -= entry.size;
+    }
+    const played = new Set([...state.entries.values()].flatMap(entry => entry.games));
+    const games = [...state.games.keys()].filter(game => !played.has(game));
+    for (const game of games) state.games.delete(game);
+    await changeIndex(state, ["entries", "games", "byHash"], store => {
+      for (const [url] of gone) store("entries").delete(url);
+      for (const game of games) store("games").delete(game);
+      for (const hash of new Set(gone.map(([, entry]) => entry.sha256))) setHash(store("byHash"), state.entries, hash);
+    });
+    woken.clear();
+    shellUpdated = 0;
+    quota = undefined;
+  }
+
+  // Runs when a page opens, not for every file.
+  async function restoreCache() {
+    try {
+      const state = await openIndex();
+      if (await filesGone(state)) await serialize(async () => { if (await filesGone(state)) await dropGoneFiles(state); });
+    } catch { /* The site works without saved files. */ }
   }
 
   function openIndex() {
@@ -378,8 +441,13 @@
     }
   }
 
-  function metadataRequest(path) {
-    return fetch(upstream + path, { credentials: "omit", signal: AbortSignal.timeout(5000) });
+  function metadataRequest(path, ms = 5000) {
+    return fetch(upstream + path, { credentials: "omit", signal: AbortSignal.timeout(ms) });
+  }
+
+  function rememberHash(path, hash) {
+    if (hashEntries.size > 5000) hashEntries.delete(hashEntries.keys().next().value);
+    hashEntries.set(path, { hash, until: Date.now() + (hash ? REFRESH : 60_000) });
   }
 
   function contentHash(path) {
@@ -397,6 +465,8 @@
     hashTimer = undefined;
     const batch = [...hashQueue].slice(0, 24);
     for (const [path] of batch) hashQueue.delete(path);
+    // Ask for the rest at the same time, not one answer later.
+    if (hashQueue.size) hashTimer = setTimeout(flushHashes, 0);
     let hashes = {};
     try {
       const query = new URLSearchParams(batch.map(([path]) => ["u", path]));
@@ -405,11 +475,9 @@
     } catch { /* The ordinary fetch can still work if the metadata route is unavailable. */ }
     for (const [path, { resolve }] of batch) {
       const hash = Object.hasOwn(hashes, path) ? hashes[path] : undefined;
-      if (hashEntries.size > 5000) hashEntries.delete(hashEntries.keys().next().value);
-      hashEntries.set(path, { hash, until: Date.now() + (hash ? REFRESH : 60_000) });
+      rememberHash(path, hash);
       resolve(hash);
     }
-    if (hashQueue.size && !hashTimer) hashTimer = setTimeout(flushHashes, 12);
   }
 
   async function rangeResponse(request, response) {
@@ -486,12 +554,19 @@
   async function asset(request, fetchNetwork, group, preferred, defer, expectedSize, force = false) {
     const url = new URL(request.url);
     // Keep version stamps and other queries. Redirects still use the requested site URL as their key.
-    // A stamped game file is saved under its plain URL, the one the list in warmGame has, so it is never saved twice.
     const gameVersion = gameStamp(url);
-    const urlKey = gameVersion ? url.origin + url.pathname : url.href;
+    const urlKey = assetKey(url);
     const state = await openIndex().catch(() => null);
-    const entry = state?.entries.get(urlKey);
-    const cached = entry && await state.cache.match(urlKey).catch(() => undefined);
+    let entry, cached, savedKey;
+    async function findSaved() {
+      // Files saved before assetKey() are under the address as the game wrote it, without a ?v= stamp.
+      for (savedKey of new Set([urlKey, gameVersion ? url.origin + url.pathname : url.href])) {
+        entry = state?.entries.get(savedKey);
+        cached = entry && await state.cache.match(savedKey).catch(() => undefined);
+        if (cached) return;
+      }
+    }
+    await findSaved();
     if (request.headers.has("range")) {
       return (cached && await rangeResponse(request, cached)) || fetchNetwork(request);
     }
@@ -499,11 +574,16 @@
     const stamped = url.searchParams.has("v");
     // New cartridges arrive while the site is open. Keep the last index for offline launches.
     if (url.pathname === "/games/99v-games/emu/cdn.json") force = true;
+    // Already on its way for offline play. Downloading it again next to that takes both twice as long.
+    if (!cached && !force && warmUrls.has(urlKey)) {
+      await within(warmUrls.get(urlKey).catch(() => {}), 20_000);
+      await findSaved();
+    }
     // The page asks for another version than the saved one, which stays as the answer when the network fails.
     const otherVersion = Boolean(gameVersion && cached && (entry.sha256 ? !matchesStamp(entry.sha256, gameVersion) : entry.version !== gameVersion));
     if (cached && !force && !otherVersion) {
       record(request.url, "device", cached);
-      defer(addOwner(urlKey, group));
+      defer(addOwner(savedKey, group));
       if (!stamped && isShell && Date.now() - entry.stored > 60_000) {
         defer(refreshAsset(request, fetchNetwork, "", preferred, expectedSize));
       } else if ((!stamped || (gameVersion && !entry.sha256)) && !isShell && Date.now() - entry.stored > REFRESH) {
@@ -529,7 +609,7 @@
       if (cached) return record(request.url, "device", cached, "network failed"), cached;
       if (state && (!url.search || (stamped && url.searchParams.size === 1))) {
         url.search = "";
-        const fallback = await state.cache.match(url.href);
+        const fallback = await state.cache.match(assetKey(url));
         if (fallback) return record(request.url, "device", fallback, "older saved copy"), fallback;
         if (isShell) {
           const newest = [...state.entries].filter(([key]) => key.startsWith(url.href + "?v=") &&
@@ -540,6 +620,8 @@
           }
         }
       }
+      // Nothing saved, so the page gets the gateway's own answer.
+      if (error.response) return error.response;
       record(request.url, "failed", null);
       throw error;
     }
@@ -548,7 +630,7 @@
   async function loadAsset(request, network, group, preferred, defer, size) {
     const url = toUrl(request.url);
     const gameVersion = gameStamp(url);
-    const key = gameVersion ? url.origin + url.pathname : request.url;
+    const key = assetKey(url);
     const version = url.searchParams.get("v");
     const path = version && /^[a-z0-9]{7,}$/i.test(version) ? url.pathname + "?v=" + version : url.pathname;
     const pendingHash = url.origin === origin || isBundle(url.pathname) ? contentHash(path) : Promise.resolve();
@@ -563,6 +645,7 @@
     const response = await network(request, true);
     record(request.url, "network", response);
     if (response.type === "error") throw new Error("The asset network request failed");
+    if (gatewayDown(response.status)) throw Object.assign(new Error("The site is down"), { response });
     if (publicBytes(response, url)) {
       const copy = response.clone();
       defer(pendingHash.then(metadata => saveNetwork(key, copy, group, metadata, size, gameVersion || undefined)));
@@ -583,14 +666,15 @@
   }
 
   function refreshAsset(request, network, group, client, size) {
-    if (warmUrls.has(request.url)) return warmUrls.get(request.url);
+    const key = assetKey(toUrl(request.url));
+    if (warmUrls.has(key)) return warmUrls.get(key);
     const work = (async () => {
       const jobs = [];
       const response = await asset(request, network, group, client, job => jobs.push(job), size, true);
       void response.body?.cancel().catch(() => {});
       await Promise.allSettled(jobs);
-    })().finally(() => warmUrls.delete(request.url));
-    warmUrls.set(request.url, work);
+    })().finally(() => warmUrls.delete(key));
+    warmUrls.set(key, work);
     return work;
   }
 
@@ -616,10 +700,19 @@
 
   async function prefetch(url, network, group, size) {
     const state = await openIndex();
-    if (foreground.has(url.href)) await foreground.get(url.href);
-    if (warmUrls.has(url.href)) await warmUrls.get(url.href);
-    if (state.entries.has(url.href) && await state.cache.match(url.href)) return addOwner(url.href, group);
+    const key = assetKey(url);
+    if (foreground.has(key)) await foreground.get(key);
+    if (warmUrls.has(key)) await warmUrls.get(key);
+    if (state.entries.has(key) && await state.cache.match(key)) return addOwner(key, group);
     return refreshAsset(new Request(url, { credentials: "omit" }), network, group, null, size);
+  }
+
+  // Pages ask for the public catalog only when the site is down, so nothing else brings a new game list.
+  async function warmCatalog(network) {
+    const url = toUrl(CATALOG);
+    const saved = (await openIndex()).entries.get(url.href);
+    if (!saved || Date.now() - saved.stored < REFRESH) return prefetch(url, network, "", null);
+    return refreshAsset(new Request(url, { credentials: "omit" }), network, "", null);
   }
 
   function warmShell(network) {
@@ -627,7 +720,7 @@
     shellUpdated = Date.now();
     return Promise.allSettled([
       warmPage(toUrl("/"), network, ""), warmPage(toUrl("/toolbar.html"), network, ""),
-      ...shell.map(path => prefetch(toUrl(path), network, "", null)),
+      ...shell.map(path => path === CATALOG ? warmCatalog(network) : prefetch(toUrl(path), network, "", null)),
     ]);
   }
 
@@ -638,10 +731,13 @@
     if (warming.has(page)) return warming.get(page);
     const work = nextWarm.catch(() => {}).then(async () => {
       const query = new URLSearchParams({ path: url.pathname + url.search });
-      const answer = await metadataRequest("/api/content-hashes/game?" + query).catch(() => null);
+      // A big game's list is over a megabyte with its checksums.
+      const answer = await metadataRequest("/api/content-hashes/game?" + query, 30_000).catch(() => null);
       if (!answer?.ok) return;
       const { files } = await answer.json();
       const state = await openIndex();
+      // visit() may still be writing down that this game is open.
+      await serialize(() => {});
       const limit = await capacity(state);
       const keep = [...state.entries.values()].reduce((sum, entry) => sum + (entry.games.length ? 0 : entry.size), 0);
       let remaining = Math.max(0, limit - keep);
@@ -657,6 +753,8 @@
             if (group.includes("?") && pageUrl(next).pathname === pageUrl(url).pathname) continue;
             jobs.push(warmPage(next, network, group));
           } else {
+            // The list has the checksums of CDN files, which saves asking for them again.
+            if (file.sha256) rememberHash(next.pathname, { sha256: file.sha256, size: file.size, type: file.type });
             jobs.push(prefetch(next, network, group, file.size));
           }
         }
@@ -688,14 +786,9 @@
   }
 
   async function savedPage(key) {
-    let timer;
     try {
-      return await Promise.race([
-        caches.open(CACHE).then(cache => cache.match(key.href)),
-        new Promise(resolve => { timer = setTimeout(resolve, 1500); }),
-      ]);
+      return await within(caches.open(CACHE).then(cache => cache.match(key.href)), 1500);
     } catch { return undefined; }
-    finally { clearTimeout(timer); }
   }
 
   // Keep the trace on this navigation only. Never serialize a URL, response body,
@@ -844,13 +937,12 @@
         const response = shellPage ? await startupPage(request, network, trace) : await network(request);
         record(request.url, "network", response);
         if (trace) trace.ms = Date.now() - trace.start;
-        const { status } = response;
-        const unavailable = (status >= 502 && status <= 504) || (status >= 520 && status <= 529);
-        if (response.type !== "error" && !response.headers.has("x-webgfa-upstream-unreachable") && !unavailable) {
+        if (response.type !== "error" && !response.headers.has("x-webgfa-upstream-unreachable") && !gatewayDown(response.status)) {
           if (canSavePage && response.ok && (response.redirected === false || toUrl(response.url).origin === origin)) {
-            defer(visit(sourceGame));
-            defer(warmPage(url, network, sourceGame));
-            if (group && !request.headers.has("range")) defer(warmGame(url, network, group));
+            const ready = restoreCache();
+            defer(ready.then(() => visit(sourceGame)));
+            defer(ready.then(() => warmPage(url, network, sourceGame)));
+            if (group && !request.headers.has("range")) defer(ready.then(() => warmGame(url, network, group)));
           }
           return withTrace(response, trace, "network");
         }
@@ -896,8 +988,7 @@
       return request.mode !== "navigate" && playable(name) && !htmlPath(name);
     }
     if (request.mode === "navigate") return true;
-    return shellAsset(name) || (playable(name) && name !== "/games/" &&
-      (isBundle(name) ? !/\.html?$/i.test(name) : !htmlPath(name)));
+    return shellAsset(name) || gameFile(name);
   }
 
   function direct(request, asset = false, deadline) {
@@ -912,7 +1003,7 @@
     const jobs = [];
     const defer = job => jobs.push(Promise.resolve(job).catch(() => {}));
     const response = handle(event, network, defer).catch(() => network(event.request));
-    event.waitUntil(response.catch(() => {}).then(() => Promise.allSettled(jobs)));
+    event.waitUntil(within(response.catch(() => {}).then(() => Promise.allSettled(jobs)), EVENT_LIMIT));
     return response;
   }
 
@@ -940,7 +1031,7 @@
       }
       if (event.data?.type === "webgfa-p2p-ready") {
         readyClients.add(client.id);
-        event.waitUntil(serialize(async () => {
+        event.waitUntil(within(serialize(async () => {
           const state = await openIndex();
           const active = new Set((await self.clients.matchAll({ type: "window", includeUncontrolled: true })).map(window => window.id));
           await changeIndex(state, ["peers"], store => {
@@ -950,16 +1041,19 @@
             }
           });
           for (const id of readyClients) if (!active.has(id)) readyClients.delete(id);
-        }).catch(() => {}));
+        }).catch(() => {}), EVENT_LIMIT));
         return;
       }
       if (event.data?.type !== "webgfa-offline-visit" || url.origin !== origin) return;
       const group = gameGroup(url);
-      const jobs = [warmShell(network)];
-      if (group) {
-        jobs.push(visit(group), warmPage(url, network, group), warmGame(url, network, group));
-      }
-      event.waitUntil(Promise.allSettled(jobs));
+      const work = restoreCache().then(() => {
+        const jobs = [warmShell(network)];
+        if (group) {
+          jobs.push(visit(group), warmPage(url, network, group), warmGame(url, network, group));
+        }
+        return Promise.allSettled(jobs);
+      });
+      event.waitUntil(within(work, EVENT_LIMIT));
     });
   }
 

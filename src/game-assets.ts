@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path, { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
@@ -48,9 +48,63 @@ function objectUrl(object: string) {
   return gameCdn + "/games/" + object.split("/").map(encodeURIComponent).join("/");
 }
 
+// These games came with a service worker of their own that took their folder from the site's worker. The Wordle one
+// kept every answer for good, account included, and deleted the site's saved games when they started.
+// Their files are no longer in game-assets.json. A browser that still has one gets a worker that removes itself and
+// its caches (the names given here). The game's own saves are in localStorage and stay.
+const retiredWorkers = new Map([
+  ["/games/standalone/wordle/sw.js", ["wordle+-v1.2.3", "defs"]],
+  ["/games/vendor-weblfg/wordle-unlimited/sw.js", ["wordle+-v1.2.3", "defs"]],
+]);
+
+function cleanupWorker(cacheNames: string[]) {
+  return `self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", event => event.waitUntil(
+  Promise.all(${JSON.stringify(cacheNames)}.map(name => caches.delete(name))).then(() => self.registration.unregister())));
+`;
+}
+
+const unchangedPages = new Set<string>();
+
+// The file to serve for a stored page: itself, or a copy next to it without the code that removes the site's worker.
+async function fixedPage(name: string, file: string) {
+  if (unchangedPages.has(name)) return file;
+  const stored = await readFile(file, "latin1");
+  // Slime.io and TileTopia look up the worker two folders above them, which is this site's, then remove it and every
+  // cache. They do nothing when there is no worker.
+  let page = stored.replaceAll('navigator.serviceWorker.getRegistration("../..")', "null");
+  if (retiredWorkers.has(path.posix.join(path.posix.dirname(name), "sw.js"))) {
+    page = page.replace(/navigator\.serviceWorker\.register\("(?:\.\/)?sw\.js"\)/g, "Promise.resolve({})");
+  }
+  if (page === stored) {
+    unchangedPages.add(name);
+    return file;
+  }
+  const bytes = Buffer.from(page, "latin1");
+  const copy = path.join(path.dirname(file), createHash("sha256").update(bytes).digest("hex").slice(0, 10) + "-" + basename(file));
+  if ((await stat(copy).catch(() => undefined))?.size !== bytes.length) await writeWhole(copy, bytes);
+  return copy;
+}
+
+async function writeWhole(file: string, body: Buffer) {
+  const temp = `${file}.${randomUUID()}.part`;
+  try {
+    await writeFile(temp, body);
+    await rename(temp, file);
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+/** The local file to serve for a game's page, script or small data file. */
+export async function gameFile(name: string): Promise<string | undefined> {
+  const file = await storedFile(name);
+  return file && /\.html?$/i.test(name) ? fixedPage(name, file) : file;
+}
+
 // Returns a verified local copy of a game file, downloading it from the CDN once.
 // The cache is keyed by content hash, so releases can share it and it never goes stale.
-export async function gameFile(name: string): Promise<string | undefined> {
+async function storedFile(name: string): Promise<string | undefined> {
   const entry = gameAsset(name);
   if (!entry) return;
   const file = path.join(gameCacheRoot, entry.sha256, basename(name));
@@ -73,13 +127,7 @@ export async function gameFile(name: string): Promise<string | undefined> {
       }
       if (!body) throw new Error("CDN copy does not match game-assets.json: " + name);
       await mkdir(path.dirname(file), { recursive: true });
-      const temp = `${file}.${randomUUID()}.part`;
-      try {
-        await writeFile(temp, body);
-        await rename(temp, file);
-      } finally {
-        await rm(temp, { force: true });
-      }
+      await writeWhole(file, body);
       return file;
     })().finally(() => downloads.delete(file));
     downloads.set(file, pending);
@@ -110,6 +158,8 @@ export function registerGameAssets(app: FastifyInstance, cdn: string, options: G
     } catch {
       return;
     }
+    const oldCaches = retiredWorkers.get(name);
+    if (oldCaches) return reply.type("text/javascript; charset=utf-8").header("Cache-Control", "no-store").send(cleanupWorker(oldCaches));
     const entry = gameAsset(name);
     if (!entry) return;
     if (options.localGames && existsSync(path.join(options.localGames, name.slice(7)))) return;

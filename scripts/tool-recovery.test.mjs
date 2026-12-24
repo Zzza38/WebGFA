@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { test, before, after } from 'node:test';
 import { chromium } from 'playwright';
 import { readFile } from 'node:fs/promises';
@@ -216,4 +217,34 @@ test("an app doesn't open on a sign-in another WebGFA account may have left on t
     await context.addInitScript(() => localStorage.removeItem('webgfa-app-sync.owner-id.instagram'));
     page = await visit('sample');
     await page.frameLocator('#instagram-frame').getByText('The app').waitFor();
+});
+
+test("repairing Scramjet's database leaves the site's own worker alone", async t => {
+    // Playwright can't answer the request for a worker's script.
+    const server = createServer((request, response) => {
+        const script = request.url.endsWith('.js');
+        response.writeHead(200, { 'content-type': script ? 'text/javascript' : 'text/html' })
+            .end(script ? 'addEventListener("activate", event => event.waitUntil(clients.claim()));' : 'Tool');
+    });
+    await new Promise(done => server.listen(0, '127.0.0.1', done));
+    const context = await browser.newContext();
+    t.after(async () => { await context.close(); server.close(); });
+    const page = await context.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/tools/x/`);
+    const source = await asset('/assets/js/scramjet-app.js');
+    const start = source.indexOf('const SCRAMJET_STORES');
+    const code = source.slice(start, source.indexOf('\n    }\n', source.indexOf('async function repairScramjetDatabase')) + 7);
+    for (const own of [false, true]) {
+        const result = await page.evaluate(async ([code, own]) => {
+            const workers = navigator.serviceWorker;
+            await workers.register('/sw.js', { scope: '/' });
+            await workers.ready;
+            if (own) await workers.register('/scramjet/sw.js', { scope: '/scramjet/' });
+            await new Promise(done => { const open = indexedDB.open('$scramjet'); open.onsuccess = () => { open.result.close(); done(); }; });
+            await new Function(code + '; return repairScramjetDatabase;')()();
+            return [(await workers.getRegistrations()).map(registration => new URL(registration.scope).pathname),
+                (await indexedDB.databases()).some(entry => entry.name === '$scramjet')];
+        }, [code, own]);
+        assert.deepEqual(result, [['/'], false]);
+    }
 });

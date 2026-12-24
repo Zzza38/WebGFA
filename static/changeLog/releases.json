@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.192",
+    "date": "2026-12-24",
+    "notes": [
+      "Opening Slime.io, TileTopia or Wordle no longer deletes the games you saved for offline play.",
+      "Wordle and Wordle Unlimited follow the account you're signed in to.",
+      "Saved pages and games open during more kinds of outages, and the offline game list includes new games.",
+      "App tools remember when a site signs you out, and restored app tabs no longer hang."
+    ]
+  },
+  {
     "version": "2.0.191",
     "date": "2026-12-24",
     "notes": [

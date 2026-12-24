@@ -62,6 +62,7 @@ const scramjet = new ScramjetServiceWorker();
 //    calls startMessages()), and a page still parsing can be waiting for that very stylesheet. Then neither side
 //    moves and the page stays blank forever. Apple's sign-in page hits this: its www.apple.com stylesheets set a
 //    cookie. The worker saves the cookie in its own jar either way, so stop waiting after a moment.
+//    All cookies of a response share that moment.
 const DISPATCH_WAIT_MS = 300;
 const MAX_REMEMBERED_RESPONSES = 200;
 const responseCookies = new Map();
@@ -71,10 +72,25 @@ const bareFetch = scramjet.client.fetch.bind(scramjet.client);
 // every script waited about 12 seconds for that. Share one download per worker instead. Scramjet only reads text().
 const SUFFIX_LIST = "https://publicsuffix.org/list/public_suffix_list.dat";
 let suffixList = null;
+// It also goes through the whole list twice per request, over 10,000 rules. Keep the rules for the endings of the hosts
+// the relay allows (src/spotify-web.ts): a host there with a new ending needs it here too. Rules of one label ("com")
+// can go, because Scramjet falls back to a host's last two labels.
+const SUFFIX_RULE = /^[^/\s]+\.(?:com|net|org|us|co|microsoft)\s*$/;
+const usedSuffixes = list => list.split("\n").filter(line => SUFFIX_RULE.test(line)).join("\n") || list;
+// Scramjet 1.1 stores a cookie's Max-Age but only ever looks at Expires, so a cookie a site deletes or limits with
+// Max-Age alone would stay for good. Write it as an Expires too: the last one in the string counts. Browsers keep a
+// cookie for 400 days at most. Both functions also go into proxied pages, which have their own copy of the jar.
+function expiryOf(maxAge) {
+  return new Date(maxAge > 0 ? Date.now() + Math.min(maxAge, 400 * 86400) * 1000 : 0).toUTCString();
+}
+function datedCookie(cookie) {
+  const maxAge = /^[^;]*;(?:.*;)?\s*max-age\s*=\s*(-?\d+)\s*(?:;|$)/is.exec(cookie)?.[1];
+  return maxAge === undefined ? cookie : cookie + "; Expires=" + expiryOf(maxAge);
+}
 scramjet.client.fetch = async (url, init) => {
   if (String(url) === SUFFIX_LIST) {
     suffixList ??= bareFetch(url, init)
-      .then(response => response.ok ? response.text() : Promise.reject(new Error(`HTTP ${response.status}`)))
+      .then(response => response.ok ? response.text().then(usedSuffixes) : Promise.reject(new Error(`HTTP ${response.status}`)))
       .catch(error => { suffixList = null; throw error; });
     return new Response(await suffixList);
   }
@@ -84,7 +100,7 @@ scramjet.client.fetch = async (url, init) => {
     const value = response.rawHeaders[key];
     const href = new URL(String(url)).href;
     responseCookies.delete(href);
-    responseCookies.set(href, Array.isArray(value) ? value : [value]);
+    responseCookies.set(href, (Array.isArray(value) ? value : [value]).map(datedCookie));
     if (responseCookies.size > MAX_REMEMBERED_RESPONSES) responseCookies.delete(responseCookies.keys().next().value);
   }
   return response;
@@ -125,13 +141,15 @@ scramjet.client.fetch = async (url, init) => {
 };
 const dispatch = scramjet.dispatch.bind(scramjet);
 scramjet.dispatch = (client, data) => {
+  let sent;
   if (data?.scramjet$type === "cookie") {
-    // A single Set-Cookie arrives as a string, so for...in also yields one index per character: only "0" is real.
-    const cookie = responseCookies.get(data.url)?.[Number(data.cookie)];
-    if (typeof cookie !== "string") return Promise.resolve();
-    data = { ...data, cookie };
-  }
-  return Promise.race([dispatch(client, data), sleep(DISPATCH_WAIT_MS)]);
+    // The first index sends the whole list. A single Set-Cookie arrives as a string, so for...in can also yield one
+    // index per character.
+    if (Number(data.cookie) !== 0) return Promise.resolve();
+    const cookies = responseCookies.get(data.url) ?? [];
+    sent = Promise.allSettled(cookies.map(cookie => dispatch(client, { ...data, cookie })));
+  } else sent = dispatch(client, data);
+  return Promise.race([sent, sleep(DISPATCH_WAIT_MS)]);
 };
 
 // Scramjet 1.1 keeps its cookie jar in memory and loses it whenever the browser stops this worker, which it does
@@ -190,9 +208,26 @@ function saveJar() {
 }
 const setCookies = scramjet.cookieStore.setCookies.bind(scramjet.cookieStore);
 scramjet.cookieStore.setCookies = (cookies, url) => {
-  const result = setCookies(cookies, url);
+  const result = setCookies(cookies.map(datedCookie), url);
   if (cookies.length) saveJar();
   return result;
+};
+// Scramjet 1.1 sends a cookie to every host whose name ends like its domain, so instagram.com's sign-in went to
+// cdninstagram.com. Show it only the cookies of the host itself and the domains above it.
+const getCookies = scramjet.cookieStore.getCookies;
+scramjet.cookieStore.getCookies = (url, fromJs) => {
+  const store = scramjet.cookieStore;
+  const jar = store.cookies;
+  const own = Object.fromEntries(Object.entries(jar).filter(([, cookie]) => inDomains(url.hostname, [cookieDomain(cookie)])));
+  const keys = Object.keys(own);
+  store.cookies = own;
+  try {
+    return getCookies.call(store, url, fromJs);
+  } finally {
+    // It takes expired cookies out of the object it is given.
+    for (const key of keys) if (!own[key]) delete jar[key];
+    store.cookies = jar;
+  }
 };
 
 // Scramjet applies document.cookie messages synchronously in its own listener, registered above.
@@ -207,13 +242,20 @@ self.addEventListener("message", event => {
 // ask: proxied pages share this origin, and a website running through the proxy must not read other sites' cookies.
 const cookieDomain = cookie => String(cookie?.domain ?? "").replace(/^\./, "").toLowerCase();
 const inDomains = (host, domains) => domains.some(domain => host === domain || host.endsWith("." + domain));
+// A page left open compares its cookies with the copy it last synced to see what changed on this device, and what it
+// changed wins over another device's newer sign-in. So a cookie must look the same after it was synced, and after the
+// site sent it again: it goes out in cleanCookie's form, and with its Max-Age instead of the date datedCookie worked
+// out, which is later every time. The other device works out its own date.
 function appCookies(domains) {
   const now = Date.now();
   const result = {};
   for (const [key, cookie] of Object.entries(scramjet.cookieStore.cookies)) {
     if (!inDomains(cookieDomain(cookie), domains)) continue;
     if (cookie.expires && new Date(cookie.expires).getTime() < now) continue;
-    result[key] = cookie;
+    const clean = cleanCookie(cookie, domains);
+    if (!clean) continue;
+    if (clean.maxAge !== undefined) delete clean.expires;
+    result[key] = clean;
   }
   return result;
 }
@@ -226,7 +268,10 @@ function cleanCookie(cookie, domains) {
     path: cookie.path || "/", secure: Boolean(cookie.secure), httpOnly: Boolean(cookie.httpOnly),
     sameSite: typeof cookie.sameSite === "string" ? cookie.sameSite : "lax",
   };
-  if (cookie.expires) clean.expires = String(cookie.expires);
+  if (Number.isInteger(cookie.maxAge)) {
+    clean.maxAge = cookie.maxAge;
+    clean.expires = expiryOf(cookie.maxAge);
+  } else if (cookie.expires) clean.expires = String(cookie.expires);
   return clean;
 }
 const objectOf = value => value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -306,10 +351,14 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, sleep(ms).then(() => null)]);
 }
 
+// The pages that load bare-mux: the tools that show a website through Scramjet, and proxied pages.
+const TRANSPORT_HOST = /^\/(?:scramjet\/go|tools\/(?:spotify-web|tiktok|instagram|geforce-now|xbox|netflix|disney-plus|prime-video))(?:\/|$)/;
+
 // Any page with bare-mux loaded answers "getPort" with a new port to the SharedWorker. Returns null when there is no
-// page at all, and "busy" when pages exist but none answered in time.
+// such page, and "busy" when there is one but none answered in time.
 async function workerPort() {
-  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const windows = (await self.clients.matchAll({ type: "window", includeUncontrolled: true }))
+    .filter(client => TRANSPORT_HOST.test(new URL(client.url).pathname));
   if (!windows.length) return null;
   const port = await withTimeout(new Promise(resolve => {
     for (const client of windows) {
@@ -330,9 +379,13 @@ function ask(port, message, ms) {
 
 let checkedAt = 0;
 let checking = null;
+// The port that answered last. The browser keeps every port a page hands out, so ask for a new one only when this one
+// is silent: its SharedWorker ended.
+let lastPort = null;
 let transportState = "unchecked";
 let transportError = null;
 function transportFailed(message) {
+  lastPort = null;
   transportState = "unavailable";
   transportError = { time: Date.now(), message };
   return false;
@@ -349,13 +402,15 @@ function ensureTransport() {
   if (Date.now() - checkedAt < 3000) return Promise.resolve(true);
   checking ??= (async () => {
     transportState = "checking";
-    const port = await workerPort();
+    let current = lastPort && await ask(lastPort, { type: "get" }, 300);
+    if (!current) lastPort = null;
+    const port = lastPort ?? await workerPort();
     // A page that's busy running scripts (TikTok's, for seconds at a time while it starts) can't answer, but it is
     // alive and so is its transport. Don't make every request wait a second for it, and don't send its popups to
     // the setup page.
     if (port === "busy") { transportState = "busy"; checkedAt = Date.now(); return true; }
     if (!port) return transportFailed("No transport host");
-    const current = await ask(port, { type: "get" }, 1500);
+    current ??= await ask(port, { type: "get" }, 1500);
     if (!current) return transportFailed("Transport did not respond");
     if (!current.name) {
       if ((await ask(port, SET_TRANSPORT, 15000))?.type !== "set") return transportFailed("Transport setup failed");
@@ -366,6 +421,7 @@ function ensureTransport() {
         await sleep(500);
       }
     }
+    lastPort = port;
     checkedAt = Date.now();
     transportState = "ready";
     return true;
@@ -517,6 +573,10 @@ const PAGE_PATCH = "<script>(() => {"
   + "list.item = i => list[i] ?? null; list.contains = origin => list.includes(origin);"
   + "return Object.freeze(list);"
   + "} });"
+  // See datedCookie above. Scramjet's own document.cookie hook writes to the page's jar and tells the worker.
+  + "const jar = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');"
+  + expiryOf
+  + "if (jar?.set) Object.defineProperty(Document.prototype, 'cookie', { ...jar, set(value) { jar.set.call(this, (" + datedCookie + ")(String(value))); } });"
   + "document.currentScript?.remove();"
   + "})();</script>";
 

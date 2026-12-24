@@ -42,7 +42,7 @@ function worker(network, launcher = false, signals = AbortSignal, saved = '/') {
 
 test('gateway and Cloudflare failures use the saved library on both entry paths', async () => {
   for (const launcher of [false, true]) {
-    for (const status of [502, 503, 504, 520, 522, 524, 529]) {
+    for (const status of [502, 503, 504, 520, 522, 524, 529, 530]) {
       const load = worker(() => new Response('gateway page', { status }), launcher);
       assert.equal(await (await load('/index.html')).text(), 'saved library');
       const page = await load('/games/not-saved/');
@@ -93,7 +93,7 @@ test('network errors use a saved page or offer a manual retry', async () => {
 });
 
 test('other HTTP errors, APIs and private routes never substitute a cached library', async () => {
-  for (const status of [401, 403, 404, 429, 500, 501, 505, 530]) {
+  for (const status of [401, 403, 404, 429, 500, 501, 505, 519, 531]) {
     const load = worker(() => new Response('original', { status }));
     assert.equal(await (await load('/')).text(), 'original');
     assert.equal(await load('/api/getTools'), undefined);
@@ -135,8 +135,9 @@ test('a cached toolbar replaces a failed gateway without exposing response bodie
 });
 
 // A worker with a working offline index: `cached` and `entries` are what it has stored, `server` the current files.
-async function storingWorker(server) {
-  const stores = Object.fromEntries(['byHash', 'entries', 'games', 'peers'].map(name => [name, new Map()]));
+// Pass the stores and the cache of an earlier worker to start one that finds them on the device.
+async function storingWorker(server, { launcher = false, device, wait = ms => ms } = {}) {
+  const stores = device?.stores ?? Object.fromEntries(['byHash', 'entries', 'games', 'peers'].map(name => [name, new Map()]));
   const settle = result => {
     const request = { result };
     queueMicrotask(() => request.onsuccess?.());
@@ -151,28 +152,40 @@ async function storingWorker(server) {
     setTimeout(() => transaction.oncomplete?.());
     return transaction;
   } };
-  const cached = new Map();
-  const cache = {
-    match: async url => cached.get(url)?.clone(), delete: async url => cached.delete(url),
+  // An open cache keeps working after it is deleted, but nothing can find its files by name.
+  const openCache = (cached = new Map()) => ({
+    cached, match: async url => cached.get(url)?.clone(), delete: async url => cached.delete(url), keys: async () => [...cached.keys()].map(url => ({ url })),
     put: async (url, response) => { cached.set(url, new Response(await response.arrayBuffer(), { headers: response.headers })); },
+  });
+  let current = device && openCache(device.cached);
+  const caches = {
+    open: async () => current ??= openCache(), match: async url => current?.match(url),
   };
   const hash = async body => Buffer.from(await crypto.subtle.digest('SHA-256', Buffer.from(body))).toString('base64url');
-  const downloads = [];
+  const downloads = [], lookups = [];
   let offset = 0;
   class Clock extends Date { static now() { return Date.now() + offset; } }
   const fetch = async request => {
     const url = new URL(request.url ?? request);
     if (url.pathname === '/api/content-hashes') {
+      lookups.push(url.searchParams.getAll('u'));
+      await server.hashed;
       const paths = url.searchParams.getAll('u').filter(path => server.hashes !== false && server[path] !== undefined);
       return Response.json(Object.fromEntries(await Promise.all(paths.map(async path =>
         [path, { sha256: await hash(server[path]), size: server.sizes?.[path] ?? server[path].length, type: 'text/javascript' }]))));
     }
     if (url.pathname === '/api/content-hashes/game') {
       await server.listed;
-      return Response.json({ files: server.lists[url.searchParams.get('path')].map(path => ({ path, size: server[path].length })) });
+      const files = server.lists?.[url.searchParams.get('path')];
+      if (!files) return new Response(null, { status: 404 });
+      return Response.json({ files: await Promise.all(files.map(async path => ({ path, size: server[path].length,
+        ...(server.listHashes ? { sha256: await hash(server[path]), type: 'text/javascript' } : {}) }))) });
     }
+    if (url.pathname === '/offline-page.html') return new Response(null, { status: 404 });
     downloads.push([url.pathname + url.search, request.cache]);
+    await server.sending?.(url.pathname, downloads.length);
     if (server.status) return new Response('gateway page', { status: server.status });
+    if (server[url.pathname] === undefined) return new Response('missing', { status: 404 });
     // The server marks a site file it sends under another release's stamp like this.
     if (server.stamp && url.searchParams.get('v') !== server.stamp) {
       return new Response(server[url.pathname], { headers: { 'content-type': 'text/javascript', 'cache-control': 'no-store' } });
@@ -188,14 +201,28 @@ async function storingWorker(server) {
     clients: { matchAll: async () => [], get: async () => client },
   };
   runInNewContext(source, { self, URL, URLSearchParams, Headers, Request, Response, Blob, Date: Clock, TransformStream, crypto, btoa, atob,
-    indexedDB: { open: () => settle(db) }, caches: { open: async () => cache }, fetch, setTimeout, clearTimeout, AbortSignal });
-  self.webgfaOffline.install();
-  const load = async path => {
+    indexedDB: { open: () => settle(db) }, caches, fetch, setTimeout: (run, ms, ...args) => setTimeout(run, wait(ms), ...args), clearTimeout, AbortSignal });
+  if (launcher) {
+    const proxy = self.webgfaOffline.launcher(origin, request => fetch(request));
+    handlers.fetch = event => { if (proxy.eligible(event.request)) event.respondWith(proxy.respond(event)); };
+  } else self.webgfaOffline.install();
+  // Asks for a file from inside a game, and returns the answer and the background work.
+  const ask = async path => {
     let response, jobs;
     handlers.fetch({ request: new Request(origin + path), clientId: 'game', respondWith(value) { response = value; }, waitUntil(value) { jobs = value; } });
-    const text = await (await response).text();
+    return { response: await response, jobs };
+  };
+  const load = async path => {
+    const { response, jobs } = await ask(path);
+    const text = await response.text();
     await jobs;
     return text;
+  };
+  // What every page does once it runs.
+  const visit = path => {
+    let jobs;
+    handlers.message({ data: { type: 'webgfa-offline-visit' }, source: { id: 'page', url: origin + path }, ports: [], waitUntil(value) { jobs = value; } });
+    return jobs;
   };
   // Opens a page and returns the background work, which can take longer than the page.
   const open = async path => {
@@ -205,7 +232,8 @@ async function storingWorker(server) {
     await response;
     return { jobs };
   };
-  return { load, open, downloads, stores, cached, wait(ms) { offset += ms; } };
+  return { ask, load, open, visit, downloads, lookups, stores, get cached() { return current?.cached ?? new Map(); },
+    wipe() { current = undefined; }, recreate: caches.open, deliveries: () => self.webgfaDeliveries, wait(ms) { offset += ms; } };
 }
 
 test('a changed game file reaches players who have it saved, and unchanged files are not downloaded again', async () => {
@@ -342,4 +370,232 @@ test('two games of one bundle opened in a row are both saved', async () => {
   setTimeout(list, 50);
   await Promise.all([first.jobs, second.jobs]);
   for (const path of files) assert.ok(worker.stores.entries.has(origin + path), path);
+});
+
+test('games are saved again after a page deletes every cache of the site', async () => {
+  const game = '/games/downloaded/1/', other = '/games/downloaded/2/';
+  const server = { [game]: 'page', [other]: 'page', [game + 'game.js']: 'game one', [game + 'art.png']: 'art', [other + 'game.js']: 'game two' };
+  server.lists = { [game]: [game + 'game.js', game + 'art.png'], [other]: [other + 'game.js'] };
+  // The home page opens the cache by name, which makes a new, empty one.
+  for (const recreated of [false, true]) {
+    const worker = await storingWorker(server);
+    await worker.visit(game);
+    await worker.visit(other);
+    assert.equal(worker.cached.size, 3);
+    worker.wipe();
+    if (recreated) await worker.recreate();
+    // A file the page asks for before the worker has looked goes into the deleted cache.
+    await (await worker.open(game)).jobs;
+    await worker.visit(game);
+    const saved = [game + 'art.png', game + 'game.js'].map(path => origin + path);
+    assert.deepEqual([...worker.cached.keys()].sort(), saved);
+    assert.deepEqual([...worker.stores.entries.keys()].sort(), saved, 'the index lists only what is there');
+    assert.deepEqual([...worker.stores.games.keys()], [game]);
+    assert.ok([...worker.stores.byHash.values()].every(({ url }) => saved.includes(url)));
+    server.status = 530;
+    assert.equal(await worker.load(game + 'game.js'), 'game one');
+    server.status = 0;
+  }
+});
+
+test('an update to a new worker keeps saved games, and one that starts after a wipe forgets them', async () => {
+  const game = '/games/downloaded/1/', file = game + 'game.js';
+  const server = { [game]: 'page', [file]: 'game one', lists: { [game]: [file] } };
+  const old = await storingWorker(server);
+  await old.visit(game);
+  const next = await storingWorker(server, { device: old });
+  await next.visit(game);
+  // Both workers can answer for a while.
+  assert.equal(await old.load(file), 'game one');
+  assert.equal(await next.load(file), 'game one');
+  assert.deepEqual([...old.downloads, ...next.downloads].filter(([path]) => path === file).length, 1);
+  assert.deepEqual([...next.stores.entries.keys()], [origin + file]);
+  const wiped = await storingWorker(server, { device: { stores: old.stores, cached: new Map() } });
+  server.status = 502;
+  await wiped.visit('/');
+  assert.equal(wiped.stores.entries.size, 0);
+  assert.equal(wiped.stores.games.size, 0);
+});
+
+test('saved files answer when the gateway does, and a file that was never saved gets one request', async () => {
+  const site = '/assets/js/site.js', games = '/games/99v-games/emu/cdn.json', missing = '/assets/js/other.js';
+  for (const launcher of [false, true]) {
+    for (const status of [502, 521, 530]) {
+      const server = { [site]: 'site', [games]: '{"games":[]}' };
+      const worker = await storingWorker(server, { launcher });
+      await worker.load(site + '?v=aaaaaaaaaa');
+      await worker.load(games);
+      server.status = status;
+      assert.equal(await worker.load(site + '?v=bbbbbbbbbb'), 'site');
+      assert.equal(await worker.load(games), '{"games":[]}');
+      const before = worker.downloads.length;
+      const { response } = await worker.ask(missing);
+      assert.equal(response.status, status);
+      assert.equal(await response.text(), 'gateway page');
+      assert.equal(worker.downloads.length, before + 1);
+      assert.equal(worker.cached.has(origin + missing), false);
+    }
+  }
+  const server = { [site]: 'site' };
+  const worker = await storingWorker(server);
+  await worker.load(site + '?v=aaaaaaaaaa');
+  server.status = 500;
+  assert.equal((await worker.ask(site + '?v=bbbbbbbbbb')).response.status, 500);
+});
+
+test('the saved game list follows the site', async () => {
+  const list = '/assets/json/public-catalog.json';
+  const server = { [list]: 'old games' };
+  const worker = await storingWorker(server);
+  const asked = () => worker.downloads.filter(([path]) => path === list).length;
+  const saved = () => worker.cached.get(origin + list).clone().text();
+  await worker.visit('/');
+  server[list] = 'old games and a new one';
+  await worker.visit('/');
+  assert.equal(asked(), 1);
+  worker.wait(24 * 3600_000);
+  await worker.visit('/');
+  assert.equal(asked(), 2);
+  assert.equal(await saved(), 'old games and a new one');
+  worker.wait(24 * 3600_000);
+  server.status = 502;
+  await worker.visit('/');
+  assert.equal(asked(), 3);
+  assert.equal(await saved(), 'old games and a new one', 'a failed refresh keeps the saved list');
+});
+
+test('a file with special characters in its name is downloaded once and works offline', async () => {
+  const game = '/games/downloaded/1/';
+  const names = ['lib@2.js', '$Chara.png', 'song [hq].mp3', 'a,b.png'];
+  const listed = names.map(name => game + encodeURIComponent(name));
+  const server = { [game]: 'page', lists: { [game]: listed } };
+  // As a browser writes them, and as the list does.
+  for (const path of [...names.map(name => new URL(origin + game + name).pathname), ...listed]) server[path] = 'bytes';
+  const worker = await storingWorker(server);
+  await worker.visit(game);
+  assert.equal(worker.downloads.length - worker.downloads.filter(([path]) => path.startsWith('/assets/') || !path.startsWith('/games/')).length, 4);
+  worker.downloads.length = 0;
+  for (const offline of [false, true]) {
+    server.status = offline ? 502 : 0;
+    for (const name of names) {
+      assert.equal(await worker.load(game + name), 'bytes', name);
+      assert.equal(await worker.load(game + encodeURIComponent(name)), 'bytes', name);
+    }
+  }
+  assert.deepEqual(worker.downloads, []);
+  // Saved by the worker before this one, under the address as the game wrote it.
+  const raw = origin + game + 'old@1.js';
+  worker.cached.set(raw, new Response('old copy'));
+  worker.stores.entries.set(raw, { size: 8, type: 'text/javascript', games: [game], stored: Date.now() });
+  const next = await storingWorker(server, { device: worker });
+  assert.equal(await next.load(game + 'old@1.js'), 'old copy');
+  // Pages ask for their own scripts with a stamp. The old worker saved those without it. The site is still down.
+  assert.equal(await next.load(game + 'old@1.js?v=0123456789'), 'old copy');
+});
+
+test('a file asked for with the time in its address is saved once and works offline', async () => {
+  const art = '/games/babel-tower/art/art2.json', wrapper = '/games/99v-games/data.json';
+  const server = { [art]: 'art', [wrapper]: 'game' };
+  const worker = await storingWorker(server);
+  for (const query of ['?1766500000000', '?1766500000001', '?_=1766500000002', '?t=0.8437', '']) assert.equal(await worker.load(art + query), 'art');
+  assert.deepEqual([...worker.cached.keys()], [origin + art]);
+  assert.deepEqual(worker.downloads.map(([path]) => path), [art + '?1766500000000']);
+  // These choose what the file is about.
+  for (const query of ['?id=1766500000000', '?id=1766500000001', '?level=2']) await worker.load(wrapper + query);
+  assert.deepEqual([...worker.cached.keys()].slice(1), ['?id=1766500000000', '?id=1766500000001', '?level=2'].map(query => origin + wrapper + query));
+  server.status = 502;
+  assert.equal(await worker.load(art + '?1766599999999'), 'art');
+});
+
+test('a game does not download a file again that is already on its way', async () => {
+  const game = '/games/downloaded/1/', file = game + 'game.js';
+  const start = async (sending, wait) => {
+    const started = Promise.withResolvers();
+    const server = { [game]: 'page', [file]: 'bytes', lists: { [game]: [file] },
+      async sending(path, count) { if (path === file) { started.resolve(); await sending(server, count); } } };
+    const worker = await storingWorker(server, { wait });
+    const jobs = worker.visit(game);
+    await started.promise;
+    worker.downloads.length = 0;
+    return { worker, jobs, server };
+  };
+  let send;
+  const sent = new Promise(done => { send = done; });
+  let { worker, jobs } = await start(() => sent);
+  const answer = worker.load(file);
+  setTimeout(send, 30);
+  assert.equal(await answer, 'bytes');
+  await jobs;
+  assert.deepEqual(worker.downloads, []);
+
+  // The background download fails, so the game downloads the file itself.
+  let broken = true;
+  ({ worker, jobs } = await start(async server => {
+    if (!broken) return void (server.status = 0);
+    broken = false;
+    server.status = 502;
+    await new Promise(done => setTimeout(done, 30));
+  }));
+  assert.equal(await worker.load(file), 'bytes');
+  assert.equal(worker.downloads.length, 1);
+  await jobs;
+
+  // It takes very long. The game gets its own copy after 20 seconds, 20 ms here.
+  let first = true, finish;
+  ({ worker, jobs } = await start(() => first && (first = false, new Promise(done => { finish = done; })), ms => ms / 1000));
+  const { response } = await worker.ask(file);
+  assert.equal(await response.text(), 'bytes');
+  assert.equal(worker.downloads.length, 1);
+  finish();
+  await jobs;
+});
+
+test('checksums for many files are asked for at the same time', async () => {
+  let answer;
+  const server = { hashed: new Promise(done => { answer = done; }) };
+  const paths = Array.from({ length: 60 }, (_, i) => `/games/downloaded/1/${i}.png`);
+  for (const path of paths) server[path] = 'image ' + path;
+  const worker = await storingWorker(server);
+  const loads = paths.map(path => worker.load(path));
+  await new Promise(done => setTimeout(done, 100));
+  assert.deepEqual(worker.lookups.map(paths => paths.length), [24, 24, 12]);
+  assert.equal(new Set(worker.lookups.flat()).size, 60);
+  answer();
+  await Promise.all(loads);
+  const { entries } = worker.stores;
+  for (const path of paths) assert.equal(entries.get(origin + path).sha256, createHash('sha256').update(server[path]).digest('base64url'));
+});
+
+test('saving a game takes the checksums from its file list', async () => {
+  const game = '/games/downloaded/1/', files = Array.from({ length: 10 }, (_, i) => game + i + '.js');
+  for (const listHashes of [true, false]) {
+    const server = { [game]: 'page', lists: { [game]: files }, listHashes };
+    for (const path of files) server[path] = 'script ' + path;
+    const worker = await storingWorker(server);
+    await worker.visit(game);
+    assert.equal(worker.lookups.flat().filter(path => files.includes(path)).length, listHashes ? 0 : 10);
+    for (const path of files) {
+      const { sha256, type } = worker.stores.entries.get(origin + path);
+      assert.deepEqual([sha256, type], [createHash('sha256').update(server[path]).digest('base64url'), 'text/javascript']);
+    }
+  }
+});
+
+test('a slow download never holds the worker past the time the browser allows', async () => {
+  const game = '/games/downloaded/1/', file = game + 'big.data';
+  const server = { [game]: 'page', [file]: 'bytes', lists: { [game]: [file] }, sending: path => path === file ? new Promise(() => {}) : undefined };
+  const waits = [];
+  // Four minutes are 24 ms here.
+  const worker = await storingWorker(server, { wait: ms => { waits.push(ms); return ms / 10_000; } });
+  await worker.visit(game);
+  await (await worker.open(game)).jobs;
+  assert.equal(waits.filter(ms => ms === 240_000).length, 2);
+  assert.ok(Math.max(...waits) < 300_000);
+  assert.equal(worker.stores.entries.has(origin + file), false);
+});
+
+test('a redirect the browser follows itself is not logged as failed', async () => {
+  const log = (await storingWorker({})).deliveries();
+  for (const type of ['opaqueredirect', 'opaque', 'error']) log.record(origin + '/' + type, 'network', { type, status: 0, url: '', headers: new Headers() });
+  assert.deepEqual([...log.list()].map(({ source }) => source), ['server', 'server', 'failed']);
 });

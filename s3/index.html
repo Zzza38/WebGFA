@@ -58,6 +58,43 @@
         clearTimeout(timeout);
         timeout = undefined;
       }
+      const left = 15000 - (performance.now() - started);
+      await Promise.race([repairWorker(registration).catch(() => {}), new Promise(done => setTimeout(done, Math.min(left, 8000)))]);
+    }
+
+    function settled(worker) {
+      return new Promise(done => {
+        if (!worker || ["activated", "redundant"].includes(worker.state)) return done();
+        worker.addEventListener("statechange", () => { if (["activated", "redundant"].includes(worker.state)) done(); });
+      });
+    }
+
+    function answers(worker) {
+      const channel = new MessageChannel();
+      return new Promise(done => {
+        channel.port1.onmessage = () => done(true);
+        setTimeout(done, 2000, false);
+        worker.postMessage({ type: "webgfa-network-log" }, [channel.port2]);
+      }).finally(() => channel.port1.close());
+    }
+
+    // A worker installed while the site was down has only the basics, and the browser never loads the missing part
+    // because this bucket's sw.js didn't change. The full worker answers this message. If this one doesn't, install it
+    // again under another address. The site also opens without this.
+    async function repairWorker(registration) {
+      let asked;
+      // An update can be installing right now and take over from the one that didn't answer.
+      while (asked !== registration.active) {
+        asked = registration.active;
+        if (await answers(asked)) return;
+        await settled(registration.installing);
+      }
+      workerState = "reinstalling";
+      const next = await navigator.serviceWorker.register("/sw.js?launcher=" + encodeURIComponent(location.pathname) + "&retry=" + Date.now(), {
+        scope: "/", updateViaCache: "none",
+      });
+      await settled(next.installing);
+      workerState = "ready";
     }
 
     // Runs in the popup after the launcher redirects away.
