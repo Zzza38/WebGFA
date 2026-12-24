@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.202",
+    "date": "2026-12-24",
+    "note": "Video tools get checked on every update before it goes out."
+  },
+  {
     "version": "2.0.201",
     "date": "2026-12-24",
     "note": "On a shared browser, what someone else played while you were signed out no longer replaces the save in your account."

@@ -12,6 +12,8 @@ import { WebSocket } from 'ws';
 process.env.WEBGFA_VIDEO_MBPS_PER_USER = '8';
 const { startVideoRelay, videoRelayOptions } = await import('../src/video-relay.ts');
 startVideoRelay(['127.0.0.1']);
+// The sites here listen on IPv4 only, and some machines (GitHub's) look localhost up as IPv6 first.
+Object.assign(wisp.options, { allow_loopback_ips: true, allow_private_ips: true, allow_direct_ip: true, wisp_version: 1, dns_result_order: 'ipv4first' });
 
 test('closing a stream that is held back lets go of the site connection', async t => {
   let received = '';
@@ -57,7 +59,6 @@ const listen = async (t, server) => {
 
 /** A relay, and a browser on a link that takes `rate` bytes per second (0 for as fast as it goes). */
 async function relay(t, rate = 0) {
-  Object.assign(wisp.options, { allow_loopback_ips: true, allow_private_ips: true, allow_direct_ip: true, wisp_version: 1 });
   const state = {};
   const http = createHttpServer();
   http.on('upgrade', (req, socket, head) => {

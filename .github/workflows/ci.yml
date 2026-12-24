@@ -36,6 +36,8 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm rebuild better-sqlite3
           pnpm exec playwright install --with-deps --only-shell chromium
+          # The video tests make their own short clips.
+          sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Build server and Messages
         run: pnpm run build
