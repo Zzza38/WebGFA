@@ -13,19 +13,22 @@ let browser;
 before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROME || undefined }); });
 after(() => browser?.close());
 
-async function open(t, { fail, wait, nested } = {}) {
+async function open(t, { fail, wait, nested, font, blockStorage } = {}) {
     const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 900, height: 430 } });
     t.after(() => page.close());
     page.setDefaultTimeout(10000);
     if (wait) await page.clock.install();
-    await page.addInitScript(url => {
+    if (blockStorage) await page.addInitScript(() => {
+        for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(window, name, { get() { throw new DOMException('Access is denied', 'SecurityError'); } });
+    });
+    else await page.addInitScript(url => {
         localStorage.setItem('webgfa-toolbar-tour-v1', '1');
         localStorage.setItem('panicKey', JSON.stringify({ code: 'Backquote' }));
         localStorage.setItem('panicUrl', url);
     }, base + '/left');
     await page.route('**/*', async route => {
         const { pathname, origin } = new URL(route.request().url());
-        if (origin !== base) return route.abort();
+        if (origin !== base) return font ? font(route) : route.abort();
         const html = body => route.fulfill({ body: '<!doctype html>' + body, contentType: 'text/html' });
         if (pathname === '/shell') return html('<iframe id="site-frame" src="/toolbar.html" style="width:100%;height:380px"></iframe>');
         if (pathname === '/toolbar.html') return route.fulfill({ body: toolbar, contentType: 'text/html' });
@@ -91,6 +94,39 @@ test('a blocked external font does not trigger the fallback, even after the star
     await page.clock.fastForward(16000);
     assert.equal(await page.locator('#toolbar-error').isVisible(), false);
     assert.equal(await page.locator('nav.toolbar').isVisible(), true);
+});
+
+test('a font host that never answers does not hold back the toolbar', async t => {
+    const asked = [];
+    const page = await open(t, { font: route => { asked.push(route.request().url()); } });
+    await page.locator('html[data-toolbar-ready=true] nav.toolbar').waitFor();
+    assert.equal(asked.length, 1, 'the font is still requested');
+    assert.match(asked[0], /^https:\/\/fonts\.googleapis\.com\/css2\?family=Bricolage\+Grotesque.*Martian\+Mono/);
+});
+
+test('the font stylesheet applies once it loads', async t => {
+    const page = await open(t, { font: route => route.fulfill({ contentType: 'text/css', body: ':root { --font-loaded: yes }' }) });
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--font-loaded').trim() === 'yes');
+});
+
+test('the toolbar starts when the browser blocks site storage', async t => {
+    const page = await open(t, { blockStorage: true });
+    await page.locator('html[data-toolbar-ready=true] nav.toolbar').waitFor();
+    assert.equal(await page.locator('#toolbar-error').isVisible(), false);
+    await page.frameLocator('#webgfa-page').getByText('Play').click();
+});
+
+test('the cloak tab gets its page when the browser blocks site storage', async t => {
+    const page = await open(t, { blockStorage: true });
+    await page.route(base + '/cloak', route => route.fulfill({ contentType: 'text/html', body: '<script type="module" src="/assets/js/about-blank.js"></script>' }));
+    for (const name of ['about-blank', 'taste-visit']) {
+        await page.route(`${base}/assets/js/${name}.js`, async route => route.fulfill({ contentType: 'text/javascript', body: await asset(`/assets/js/${name}.js`) }));
+    }
+    const popup = page.waitForEvent('popup');
+    await page.goto(base + '/cloak', { waitUntil: 'commit' });
+    const tab = await popup;
+    t.after(() => tab.close());
+    await tab.locator('#site-frame').waitFor({ state: 'attached' });
 });
 
 test('a delayed toolbar replaces the timeout notice without reloading the page', async t => {

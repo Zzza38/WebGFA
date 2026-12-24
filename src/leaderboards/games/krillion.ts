@@ -20,7 +20,8 @@
 // Those are imported once, checked for consistency (tier scores add up, 7 prompts, 700 max), and only for
 // games played before the proxy started watching. After that, saves are never used for Krillion.
 import { db, metadata, users } from "../../database.js";
-import { PROMPTS, dayIndex, parseJson, promptRunBoard, readPrompts, type PromptResult, type RunRow } from "./prompt-runs.js";
+import { gamesWereReset } from "../store.js";
+import { PROMPTS, dayIndex, dayMs, parseJson, promptRunBoard, readPrompts, type PromptResult, type RunRow } from "./prompt-runs.js";
 
 export const GAME = "Krillion";
 
@@ -29,6 +30,9 @@ const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York
 export function krillionDay(at = Date.now()) {
   return dayFormat.format(at);
 }
+
+/** The date of Krillion's first daily (EPOCH_DATE in its own script). */
+const FIRST_DAY = "2026-07-16";
 
 const board = promptRunBoard({
   id: "krillion",
@@ -50,6 +54,11 @@ const board = promptRunBoard({
   splitTitle: "How deep the answers go",
   gamesDescription: "Puzzles finished: dailies, Unlimited, Archive and packs.",
   day: krillionDay,
+  // Archive day #N is the daily of day N, so playing it again after the daily is a replay.
+  puzzleKey(puzzle) {
+    const day = Number(/^archive:(\d+)$/.exec(puzzle)?.[1] ?? 0);
+    return day < 1 ? puzzle : `daily:${new Date(Date.parse(FIRST_DAY + "T12:00:00Z") + (day - 1) * dayMs).toISOString().slice(0, 10)}`;
+  },
   init() {
     if (!metadata.get("lb_krillion_since")) metadata.set("lb_krillion_since", String(Date.now()));
     setImmediate(() => {
@@ -62,7 +71,7 @@ const board = promptRunBoard({
   },
 });
 const { sql, tiers: TIERS, rebuild } = board;
-export const { refreshStreaks, finishStaleRuns, excludeRun } = board;
+export const { refreshStreaks, finishStaleRuns } = board;
 
 // ---------- Recording from the proxy ----------
 
@@ -82,6 +91,11 @@ export function krillionRoute(path: string): Route | null {
 
 const validDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
   && Math.abs(dayIndex(value) - dayIndex(krillionDay())) <= 1;
+/** A day Krillion had a daily on, written as a real date. Saves can claim any text here. */
+function hadDaily(date: string) {
+  const time = Date.parse(date + "T12:00:00Z");
+  return date >= FIRST_DAY && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date;
+}
 const validId = (value: unknown, pattern: RegExp): value is string => typeof value === "string" && pattern.test(value);
 
 /**
@@ -172,6 +186,7 @@ export function importFromSave(username: string, storage: Record<string, string>
   if (!Number.isFinite(cutoff)) return;
   const cutoffDay = krillionDay(cutoff);
   const player = `account:${username}`;
+  if (gamesWereReset("krillion", player)) return; // these are the games an admin cleared
   let added = 0;
   const add = (runId: string, mode: string, puzzle: string, prompts: Record<string, PromptResult>, at: number) => {
     added += sql.insert.run({
@@ -183,7 +198,7 @@ export function importFromSave(username: string, storage: Record<string, string>
     const stats = parseJson(storage["krillion:stats:v1"] ?? "");
     const history = stats?.history && typeof stats.history === "object" ? stats.history as Record<string, Record<string, unknown>> : {};
     for (const [date, entry] of Object.entries(history)) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > cutoffDay || !entry) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > cutoffDay || !hadDaily(date) || !entry) continue;
       const prompts = runFromResults(entry.results, entry.score);
       if (!prompts) continue;
       const runId = typeof entry.runId === "string" && entry.runId ? entry.runId : `save:daily:${date}`;

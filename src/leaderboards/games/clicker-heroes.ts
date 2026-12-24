@@ -20,6 +20,8 @@ import { bigLog10, idbRecords, ls, num } from "../save-formats.js";
 
 const C3_DB = "c3-localstorage-50zqvbt5tlg";
 const SAVE_KEY = "chAccountSO";
+// The most JSON one account may unpack to. A small made-up save can unpack to hundreds of MB.
+const MAX_JSON = 4 << 20;
 
 /** The Construct remake's stats row (first array, first column of each slot). */
 function remakeStats(data: SaveData): number[] | null {
@@ -41,10 +43,14 @@ export function decodeChSave(raw: string): Record<string, unknown> | null {
   if (!/^[A-Za-z0-9+/=\s]+$/.test(body)) return null;
   const bytes = Buffer.from(body, "base64");
   for (const inflate of [zlib.inflateRawSync, zlib.inflateSync]) {
+    let text: string;
+    try { text = inflate(bytes, { maxOutputLength: MAX_JSON }).toString("utf8"); } catch { continue; } // try the next format
     try {
-      const parsed = JSON.parse(inflate(bytes, { maxOutputLength: 64 << 20 }).toString("utf8"));
+      const parsed = JSON.parse(text);
       return parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : null;
-    } catch { /* try the next format */ }
+    } catch {
+      return null;
+    }
   }
   return null;
 }

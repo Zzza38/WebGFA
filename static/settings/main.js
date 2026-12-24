@@ -278,6 +278,7 @@ document.addEventListener('DOMContentLoaded', () => {
         option.tabIndex = -1;
         option.dataset.value = key;
         const icon = document.createElement('img');
+        icon.loading = 'lazy'; // The list starts closed.
         icon.src = cloakPresets[key].icoAB;
         icon.alt = '';
         option.append(icon, window.WebGFA?.filterSafe?.(key) ?? key);
@@ -402,7 +403,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
 const pickrs = {};
 const customizationToggle = document.getElementById('cus-toggleMenu');
-if (typeof window.Pickr?.create === 'function') {
+function customizationUnavailable() {
+    customizationToggle.textContent = 'Color customization unavailable';
+}
+function setUpPickers() {
+    if (typeof window.Pickr?.create !== 'function') return customizationUnavailable();
     for (const key of ['main', 'mainText', 'buttonText', 'bg']) {
         const picker = window.Pickr.create({
             el: `#cus-${key}Color`,
@@ -412,11 +417,15 @@ if (typeof window.Pickr?.create === 'function') {
         picker.on('save', (color) => handleColorChange(picker, color));
     }
     customizationToggle.addEventListener('click', handleCustomization);
+    customizationToggle.disabled = false;
     setTimeout(loadCustomization, 1);
-} else {
-    customizationToggle.disabled = true;
-    customizationToggle.textContent = 'Color customization unavailable';
 }
+// The button in the page starts disabled and waits for this. Everything else here works without it.
+const pickrScript = document.createElement('script');
+pickrScript.src = 'https://cdn.jsdelivr.net/npm/@simonwep/pickr@1.10.3/dist/pickr.min.js';
+pickrScript.addEventListener('load', setUpPickers);
+pickrScript.addEventListener('error', customizationUnavailable);
+document.head.append(pickrScript);
 
 
 

@@ -49,7 +49,7 @@ async function cleanupDirectory() {
     await Promise.all(files.map(async file => {
         if (file !== currentFile) {
             const targetPath = path.join(process.cwd(), file);
-            fs.rm(targetPath, {recursive: true, force: true});
+            await fs.promises.rm(targetPath, {recursive: true, force: true});
         }
     }));
 }

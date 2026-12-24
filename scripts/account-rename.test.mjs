@@ -80,7 +80,7 @@ test('renaming moves every record and leaves nothing behind', async () => {
     if (table !== 'users' && table !== 'verified_emails' && table !== 'coin_history' && table !== 'user_sessions' && columns(table).length) plant(table, column, 'OldName');
   }
   for (const [table, column] of rename.PLAYER_COLUMNS) if (columns(table).length) plant(table, column, 'account:OldName');
-  db.prepare("INSERT INTO metadata (key, value) VALUES ('cloak:OldName', '{}'), ('saves_migrated:OldName', '1')").run();
+  db.prepare("INSERT INTO metadata (key, value) VALUES ('cloak:OldName', '{}'), ('saves_migrated:OldName', '1'), ('app_owner:OldName', 'x')").run();
   db.prepare("INSERT INTO app_logins (username, app, blob, updated_at) VALUES ('OldName', 'tiktok', '{}', 1)").run();
   chat.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)').run('chat-1', 'webgfa:' + JSON.stringify(['OldName', '2026-01-02T03:04:05.000Z']), 'x@webgfa.invalid', 'OldName', 'OldName', 'school');
   // Someone else's rows stay where they are.
@@ -96,7 +96,7 @@ test('renaming moves every record and leaves nothing behind', async () => {
   assert.equal(users.getBySessionId('session-OldName')?.username, 'Player48213', 'still signed in');
   assert.equal(db.prepare('SELECT count(*) n FROM coin_history WHERE username = ?').get('Player48213').n, 1);
   assert.equal(db.prepare('SELECT count(*) n FROM verified_emails WHERE username = ?').get('Player48213').n, 1);
-  assert.equal(db.prepare("SELECT count(*) n FROM metadata WHERE key IN ('cloak:Player48213', 'saves_migrated:Player48213')").get().n, 2);
+  assert.equal(db.prepare("SELECT count(*) n FROM metadata WHERE key IN ('cloak:Player48213', 'saves_migrated:Player48213', 'app_owner:Player48213')").get().n, 3);
   assert.equal(db.prepare('SELECT count(*) n FROM app_logins WHERE username = ?').get('Player48213').n, 0, 'name-bound app sign-ins are dropped');
   assert.equal(db.prepare('SELECT count(*) n FROM game_saves WHERE username = ?').get('Bystander').n, 1);
   assert.equal(db.prepare("SELECT count(*) n FROM lb_current WHERE player = 'account:Bystander'").get().n, 1);
@@ -127,6 +127,11 @@ test('renames refuse taken, invalid, blocked and haunted names', () => {
   assert.ok(users.get('Alpha'), 'nothing moved');
   // Changing only the capitals of your own name is fine.
   assert.equal(rename.renameAccount('Alpha', 'ALPHA', { by: 'admin' }).ok, true);
+  assert.equal(rename.renameAccount('ALPHA', 'Alpha', { by: 'admin' }).ok, true, 'and back');
+  // Unless a deleted account left data behind under that spelling.
+  plant('lb_current', 'player', 'account:alpha');
+  refuse('alpha', 409);
+  assert.equal(db.prepare("SELECT count(*) n FROM lb_current WHERE player = 'account:alpha'").get().n, 1);
 });
 
 test('the request log follows the rename', () => {
@@ -148,4 +153,12 @@ test('a required rename keeps the old name as a login until a new name is chosen
   assert.equal(rename.renameRequired('Golf'), false);
   assert.equal(rename.accountForOldName('Foxtrot'), undefined);
   assert.equal(rename.chooseNewUsername('Golf', 'Hotel').status, 409, 'nothing to choose once done');
+});
+
+test('other capitals do not count as a new username', () => {
+  makeAccount('Badname');
+  rename.setRenameRequired('Badname', true, 'admin');
+  for (const name of ['badname', 'BADNAME', 'Badname']) assert.equal(rename.chooseNewUsername('Badname', name).status, 409, name);
+  assert.equal(rename.renameRequired('Badname'), true);
+  assert.equal(rename.chooseNewUsername('Badname', 'Goodname').ok, true);
 });

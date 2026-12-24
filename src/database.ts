@@ -78,6 +78,8 @@ db.exec(`
 
     CREATE INDEX IF NOT EXISTS idx_coin_history_username ON coin_history(username);
     CREATE INDEX IF NOT EXISTS idx_users_session_id ON users(session_id);
+    -- Not unique: older accounts can share an email or have an empty one.
+    CREATE INDEX IF NOT EXISTS idx_users_email_nocase ON users(email COLLATE NOCASE);
 
     -- One row per signed-in device, so logging in somewhere new keeps the others signed in.
     CREATE TABLE IF NOT EXISTS user_sessions (
@@ -144,18 +146,29 @@ export function emailVerified(username: string, email: string) {
     return !!db.prepare('SELECT 1 FROM verified_emails WHERE username=? AND email=?').get(username, email.trim().toLowerCase());
 }
 
+// Everything on a user except save_data, the old whole-account backup. It can be 10 MB, and every request from a
+// signed-in browser looks its account up, so only users.getSaveData() reads it.
+const userColumns = ['username', 'password', 'permissions', 'session_id', 'email', 'creation_date', 'creation_id', 'reset_id', 'coins']
+    .map(column => 'users.' + column).join(', ');
+
 // Prepared statements for common operations
 const statements = {
     // Users
-    getUserByUsername: db.prepare('SELECT * FROM users WHERE username = ?'),
-    getUsersByUsernameNoCase: db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE LIMIT 2'),
+    getUserByUsername: db.prepare(`SELECT ${userColumns} FROM users WHERE username = ?`),
+    getUsersByUsernameNoCase: db.prepare(`SELECT ${userColumns} FROM users WHERE username = ? COLLATE NOCASE LIMIT 2`),
     getUserBySessionId: db.prepare(`
-        SELECT users.* FROM user_sessions JOIN users ON users.username = user_sessions.username
+        SELECT ${userColumns} FROM user_sessions JOIN users ON users.username = user_sessions.username
         WHERE user_sessions.session_id = ?
     `),
-    emailExists: db.prepare('SELECT 1 FROM users WHERE email = ? COLLATE NOCASE LIMIT 1'),
-    getUserByEmail: db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE LIMIT 1'),
-    getAllUsers: db.prepare('SELECT * FROM users'),
+    getUserByEmail: db.prepare(`SELECT ${userColumns} FROM users WHERE email = ? COLLATE NOCASE LIMIT 1`),
+    getAllUsers: db.prepare(`SELECT ${userColumns} FROM users`),
+    getNextRow: db.prepare(`SELECT users.rowid AS row, ${userColumns} FROM users WHERE users.rowid > ? AND users.rowid <= ? ORDER BY users.rowid LIMIT 1`),
+    getLastRow: db.prepare('SELECT max(rowid) FROM users').pluck(),
+    getUsernames: db.prepare('SELECT username FROM users').pluck(),
+    getPermissions: db.prepare('SELECT permissions FROM users WHERE username = ?'),
+    getSignupsByName: db.prepare('SELECT username, creation_id FROM users WHERE username = ? COLLATE NOCASE'),
+    getSignupsByEmail: db.prepare('SELECT username, creation_id FROM users WHERE email = ? COLLATE NOCASE'),
+    getSaveData: db.prepare('SELECT save_data FROM users WHERE username = ?'),
     insertUser: db.prepare(`
         INSERT INTO users (username, password, permissions, session_id, save_data, email, creation_date, creation_id, reset_id, coins)
         VALUES (@username, @password, @permissions, @session_id, @save_data, @email, @creation_date, @creation_id, @reset_id, @coins)
@@ -165,7 +178,6 @@ const statements = {
             password = @password,
             permissions = @permissions,
             session_id = @session_id,
-            save_data = @save_data,
             email = @email,
             creation_date = @creation_date,
             creation_id = @creation_id,
@@ -243,7 +255,6 @@ export interface DbUser {
     password: string;
     permissions: string;
     session_id: string;
-    save_data: string;
     email: string | null;
     creation_date: string | null;
     creation_id: string | null;
@@ -286,16 +297,47 @@ export function isTestAccount(user: Pick<DbUser, 'permissions'> | undefined | nu
     return hasRole(user, 'test');
 }
 
-/** Same check for an analytics player key ("account:<name>" or "guest:<hash>"). */
+/** Same check for an analytics player key ("account:<name>" or "guest:<hash>"). Runs on every play heartbeat. */
 export function isTestPlayer(player: string): boolean {
-    return player.startsWith('account:') && isTestAccount(statements.getUserByUsername.get(player.slice(8)) as DbUser | undefined);
+    return player.startsWith('account:') && isTestAccount(statements.getPermissions.get(player.slice(8)) as Pick<DbUser, 'permissions'> | undefined);
+}
+
+// Popup signups wait on a 6-digit email code. The pending state lives in creation_id as
+// "signup:<code>:<expires ms>:<wrong tries>:<session hash>" so only the browser that asked can finish.
+// An account made from an emailed link has a plain UUID there instead, and that never expires.
+export interface PendingSignup { code: string; expires: number; tries: number; session: string }
+
+export function pendingSignup(account: Pick<DbUser, 'creation_id'> | undefined): PendingSignup | null {
+    const parts = account?.creation_id?.split(':');
+    if (!parts || parts.length !== 5 || parts[0] !== 'signup') return null;
+    return { code: parts[1], expires: Number(parts[2]), tries: Number(parts[3]), session: parts[4] };
+}
+
+/** Deletes popup signups that ran out of time, so they don't hold a name (in any capitals) or an email. */
+export function dropExpiredSignups({ name, email, keep }: { name?: string; email?: string; keep?: string }, now = Date.now()) {
+    const rows = [
+        ...(name ? statements.getSignupsByName.all(name) : []),
+        ...(email ? statements.getSignupsByEmail.all(email) : []),
+    ] as Pick<DbUser, 'username' | 'creation_id'>[];
+    for (const row of rows) {
+        const pending = pendingSignup(row);
+        if (pending && pending.expires < now && row.username !== keep) users.delete(row.username);
+    }
 }
 
 // Helper functions
 export const users = {
     get: (username: string): DbUser | undefined => statements.getUserByUsername.get(username) as DbUser | undefined,
     getBySessionId: (sessionId: string): DbUser | undefined => statements.getUserBySessionId.get(sessionId) as DbUser | undefined,
-    getAll: (): DbUser[] => statements.getAllUsers.all() as DbUser[],
+    getAll: () => statements.getAllUsers.all() as DbUser[],
+    /** The account in the first row after `row`, up to `last`, for reading them all with other work in between. */
+    nextRow: (row: number, last: number) => statements.getNextRow.get(row, last) as (DbUser & { row: number }) | undefined,
+    lastRow: () => statements.getLastRow.get() as number ?? 0,
+    /** Just the names, which SQLite reads without touching the rows or the old backups in them. */
+    getUsernames: () => statements.getUsernames.all() as string[],
+    /** The old whole-account backup (see src/saves.ts). Not on DbUser, because it can be 10 MB. */
+    getSaveData: (username: string) =>
+        (statements.getSaveData.get(username) as { save_data: string | null } | undefined)?.save_data ?? undefined,
     /** Exact match first, then a case-insensitive one, but only if a single account matches ("sammy" finds "Sammy"). */
     findByName: (username: string): DbUser | undefined => {
         const exact = statements.getUserByUsername.get(username) as DbUser | undefined;
@@ -307,10 +349,9 @@ export const users = {
     /** True if some account other than `username` itself has the same name in another capitalization. */
     nameClash: (username: string): boolean =>
         (statements.getUsersByUsernameNoCase.all(username) as DbUser[]).some(u => u.username !== username),
-    emailExists: (email: string) => Boolean(statements.emailExists.get(email)),
     getByEmail: (email: string): DbUser | undefined => statements.getUserByEmail.get(email) as DbUser | undefined,
     sessionExists: (sessionId: string): boolean => !!statements.sessionExists.get(sessionId),
-    create: (user: Partial<DbUser> & { username: string; password: string }) => {
+    create: (user: Partial<DbUser> & { username: string; password: string; save_data?: string }) => {
         const fullUser = {
             username: user.username,
             password: user.password,

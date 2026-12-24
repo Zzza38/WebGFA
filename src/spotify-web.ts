@@ -33,7 +33,7 @@ import { users } from "./database.js";
 import { LAUNCHER_ORIGIN } from "./launcher.js";
 import { startVideoRelay, trackRelaySocket, videoRelayOptions } from "./video-relay.js";
 
-const WISP_PATH = "/wisp/";
+export const WISP_PATH = "/wisp/";
 const LIB_PREFIX = "/tools/spotify-web/lib/";
 const PROXY_PREFIX = "/scramjet/go/";
 const MAX_CONNECTIONS_PER_USER = 4;

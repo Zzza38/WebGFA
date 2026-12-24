@@ -542,7 +542,7 @@ async function download(job: Job) {
 
 const audioFile = (videoId: string) => path.join(audioDir, `${videoId}.m4a`);
 
-// Finished files are shared by every server process (PM2 runs two), so a job another process finished, or one
+// Finished files are shared by every server process (a restart can overlap two), so a job another process finished, or one
 // from before a restart, still counts as ready here.
 function findJob(videoId: string, owner = ""): Job | undefined {
   const job = jobs.get(videoId);

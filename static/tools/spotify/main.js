@@ -403,14 +403,21 @@ function renderCollection() {
     const kept = library.collections[collectionKey(collection)];
     const busy = offlineJob?.key === collectionKey(collection);
     $("collection-save").textContent = busy ? "Stop saving" : savedCount === collection.tracks.length && collection.tracks.length ? "Saved for offline" : "Save for offline";
-    $("collection-save").disabled = !canCache || (!busy && savedCount === collection.tracks.length && Boolean(kept));
+    const waiting = Boolean(offlineJob) && !busy;
+    $("collection-save").disabled = !canCache || waiting || (!busy && savedCount === collection.tracks.length && Boolean(kept));
     $("collection-remove").hidden = !kept && !savedCount;
-    if (!busy) $("collection-progress").textContent = savedCount ? `${savedCount} of ${collection.tracks.length} songs on this device` : "";
+    if (!busy) $("collection-progress").textContent = [
+        savedCount ? `${savedCount} of ${collection.tracks.length} songs on this device` : "",
+        waiting && savedCount < collection.tracks.length ? "Another playlist is saving right now" : "",
+    ].filter(Boolean).join(" · ");
 }
 
 async function saveCollection(collection) {
-    if (offlineJob) { offlineJob.stop = true; return; }
     const key = collectionKey(collection);
+    if (offlineJob) {
+        if (offlineJob.key === key) offlineJob.stop = true;
+        return;
+    }
     const job = { key, stop: false };
     offlineJob = job;
     library.collections[key] = {

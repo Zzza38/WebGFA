@@ -31,14 +31,15 @@
   const send = XMLHttpRequest.prototype.send;
   const override = XMLHttpRequest.prototype.overrideMimeType;
   const state = new WeakMap();
-  XMLHttpRequest.prototype.open = function (method, url, async, ...rest) {
+  XMLHttpRequest.prototype.open = function (method, url, async) {
     let path = null;
     try {
       const target = new URL(url, location.href);
       if (async === false && /^(GET|HEAD)$/i.test(method) && target.origin === location.origin && files.has(target.pathname)) path = target.pathname;
     } catch { /* not a URL this handles */ }
     state.set(this, path && { path, head: /^HEAD$/i.test(method), binary: false });
-    return open.call(this, method, url, async, ...rest);
+    // As the game called it: passing on a missing third argument as undefined would make the request synchronous.
+    return open.apply(this, arguments);
   };
   XMLHttpRequest.prototype.overrideMimeType = function (type) {
     const file = state.get(this);

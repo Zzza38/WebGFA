@@ -1,6 +1,6 @@
 import { gameAsset, gameAssetsIn } from "./game-assets.js";
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, readFileSync, statSync } from "node:fs";
 import { readdir, realpath, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -42,12 +42,62 @@ export function isOfflineAsset(requestUrl: string) {
   const parsed = publicPath(requestUrl);
   if (!parsed || /\.(?:html?|php|part|localizing)$/i.test(parsed.name)) return false;
   const { name } = parsed;
-  return shellFiles.has(name) || /^\/assets\/(?:js|css|json|media|fonts|icons)\/.+\.[^/]+$/i.test(name) ||
+  return shellFiles.has(name) || /^\/assets\/(?:js|css|json|media|fonts|icons)\/.+\.[^/.]+$/i.test(name) ||
     (gamePath(name) && (/\.[a-z\d]+$/i.test(name) || /^\/games\/bundle-files\/.+\/[^/]+$/.test(name)));
+}
+
+/** The part of a file's checksum that goes in its URL. Hex, because the offline worker and the debug report only take [a-z0-9]. */
+export function stampOf(sha256: string) {
+  return Buffer.from(sha256, "base64url").toString("hex").slice(0, 10);
+}
+
+// The first script of each pair loads the second file under its own stamp, so a change to either gives both a new one.
+const loadedTogether = [
+  ["/assets/js/message-toasts.js", "/assets/css/messages.css"],
+  ["/assets/js/about-blank-navigation.js", "/assets/js/announcements.js"],
+];
+const siteFiles = new Map<string, { mtime: number; size: number; sha256: string }>();
+
+/** A site file's checksum, for its ETag. Every deploy gives all files a new modification time, changed or not. */
+export function siteFileHash(root: string, name: string) {
+  const file = path.join(root, name);
+  const { mtimeMs: mtime, size } = statSync(file);
+  let known = siteFiles.get(file);
+  if (known?.mtime !== mtime || known.size !== size) {
+    known = { mtime, size, sha256: createHash("sha256").update(readFileSync(file)).digest("base64url") };
+    siteFiles.set(file, known);
+  }
+  return known.sha256;
+}
+
+/** The ?v= of a site file. Throws when there is no such file. */
+export function siteStamp(root: string, name: string) {
+  const pair = loadedTogether.find(files => files.includes(name));
+  if (!pair) return stampOf(siteFileHash(root, name));
+  return stampOf(createHash("sha256").update(pair.map(file => siteFileHash(root, file)).join()).digest("base64url"));
 }
 
 function canonical(name: string) {
   return name.split("/").map(encodeURIComponent).join("/");
+}
+
+// Two bundles hold several games, each in a folder of its own. Saving one of those games must not save the rest.
+const sharedBundles = new Map<string, Set<string>>();
+let sharedFrom: Record<string, string> | undefined;
+function hasOwnFolder(bundle: string, folder: string) {
+  const games = gamesFor(false);
+  if (games !== sharedFrom) {
+    sharedBundles.clear();
+    for (const route of Object.values(games)) {
+      const match = /^\/games\/bundle-files\/([0-9a-f]{20})\/([^/?#]+)\//.exec(route);
+      if (!match) continue;
+      if (!sharedBundles.has(match[1])) sharedBundles.set(match[1], new Set());
+      sharedBundles.get(match[1])!.add(decodeURIComponent(match[2]));
+    }
+    sharedFrom = games;
+  }
+  const folders = sharedBundles.get(bundle);
+  return folders !== undefined && folders.size > 1 && folders.has(folder);
 }
 
 function gameScope(name: string) {
@@ -56,7 +106,7 @@ function gameScope(name: string) {
   if (!family) return;
   if (family === "bundle-files") {
     if (!/^[0-9a-f]{20}$/.test(title || "") || title === "libraries") return;
-    return `/games/${family}/${title}/`;
+    return `/games/${family}/${title}/${subgame && hasOwnFolder(title, subgame) ? subgame + "/" : ""}`;
   }
   if (imported.has(family)) {
     const subfolder = family === "standalone" && ["flash", "emu"].includes(title);
@@ -191,7 +241,7 @@ export function registerOffline(fastify: FastifyInstance, staticRoot: string, re
     }
     const file = await publicFile(name);
     if (!file) return;
-    if (version !== null && version !== Math.floor(file.info.mtimeMs).toString(36)) return;
+    if (version !== null && version !== siteStamp(staticRoot, name)) return;
     const size = file.info.size;
     const { sha256, md5 } = await localHash(file.actual, file.info.mtimeMs, size);
     const mayRedirect = /^\/games\/bundle-files\/(?:libraries\/)?[0-9a-f]{20}\//.test(name) && !/\.(?:m?js|css)$/i.test(name);

@@ -1,5 +1,10 @@
 import { getTasteVisit } from "./taste-visit.js";
 
+// Reading localStorage at all throws when the browser blocks site data.
+function savedSetting(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+}
+
 function openAboutBlank() {
     if (window !== window.top) return;
     const launcher = location.hostname.includes(".s3.");
@@ -20,7 +25,7 @@ function openAboutBlank() {
 
     const doc = popup.document;
     doc.documentElement.lang = "en";
-    doc.title = launcher ? "Education" : window.WebGFA?.filterSafe?.(localStorage.getItem("nameAB") ?? "WеbGFА") ?? "WеbGFА";
+    doc.title = launcher ? "Education" : window.WebGFA?.filterSafe?.(savedSetting("nameAB") ?? "WеbGFА") ?? "WеbGFА";
 
     const viewport = doc.createElement("meta");
     viewport.name = "viewport";
@@ -29,7 +34,7 @@ function openAboutBlank() {
     const favicon = doc.createElement("link");
     favicon.rel = "icon";
     // The launcher's tab says "Education": no WebGFA controller icon there unless someone picked an icon.
-    favicon.href = localStorage.getItem("icoAB") ?? (launcher ? "data:," : new URL("/favicon.ico", location.href).href);
+    favicon.href = savedSetting("icoAB") ?? (launcher ? "data:," : new URL("/favicon.ico", location.href).href);
 
     doc.head.append(viewport, favicon);
     // The blank tab paints before the toolbar does. Give it the site's background (custom colors included), so the

@@ -6,8 +6,8 @@ import { db, metadata, users } from "./database.js";
 import games from "./catalog.js";
 import { saveStored } from "./leaderboards/index.js";
 import {
-  buildMatcher, cleanData, emptyData, groupData, guessGame, hashData, isEmptyData, mergeData,
-  type SaveData,
+  buildMatcher, cleanData, groupData, guessGame, hashData, holdsEmulatorDownloads, isEmptyData, stableStringify,
+  type SaveData, type SaveDatabase, type SaveRecord, type SaveStore,
 } from "../static/assets/js/save-units.js";
 
 // One game's save may be up to 10 MB (same as the old whole-account limit). The account total
@@ -18,7 +18,8 @@ export const ACCOUNT_SAVE_LIMIT = 40 * 1024 * 1024;
 const AUTO_STATES_PER_GAME = 5;
 const ROUTINE_BACKUP_INTERVAL = 4 * 60 * 60 * 1000;
 const ROUTINE_BACKUP_NAME = "Automatic account backup";
-const MANUAL_STATES_PER_GAME = 30;
+const NAMED_STATES_PER_GAME = 30;
+const DELETE_STATES_LIMIT = 5000;
 const BODY_LIMIT = GAME_SAVE_LIMIT + 2 * 1024 * 1024;
 
 db.exec(`
@@ -49,6 +50,9 @@ db.exec(`
     FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS idx_save_states_user_game ON save_states(username, game);
+  -- Everything the save lists and the space total read, so they never walk through the saves themselves.
+  CREATE INDEX IF NOT EXISTS game_saves_summary ON game_saves(username, game, hash, size, updated_at, uploaded_at, source);
+  CREATE INDEX IF NOT EXISTS save_states_summary ON save_states(username, created_at DESC, id DESC, game, name, hash, size, auto, source);
 
   CREATE TABLE IF NOT EXISTS save_owners (
     username TEXT NOT NULL,
@@ -91,7 +95,8 @@ const sql = {
   `),
   renameState: db.prepare("UPDATE save_states SET name = ?, auto = 0 WHERE username = ? AND id = ?"),
   deleteState: db.prepare("DELETE FROM save_states WHERE username = ? AND id = ?"),
-  gameStates: db.prepare("SELECT id, auto FROM save_states WHERE username = ? AND game = ? ORDER BY created_at DESC, id DESC"),
+  autoStates: db.prepare("SELECT id FROM save_states WHERE username = ? AND game = ? AND auto = 1 ORDER BY created_at DESC, id DESC"),
+  namedStates: db.prepare("SELECT count(*) FROM save_states WHERE username = ? AND game = ? AND auto = 0").pluck(),
   recentBackup: db.prepare(`SELECT 1 FROM save_states
     WHERE username = ? AND game = ? AND auto = 1 AND name = ? AND created_at > ? LIMIT 1`),
   oldestAuto: db.prepare("SELECT id FROM save_states WHERE username = ? AND auto = 1 ORDER BY created_at ASC, id ASC LIMIT 1"),
@@ -151,6 +156,7 @@ function stateSummary(row: Omit<StateRow, "data" | "username">) {
 }
 
 class StorageFull extends Error {}
+class TooManyStates extends Error {}
 
 // Drops the oldest automatic snapshots until `extra` more bytes fit. Throws when only
 // the player's own saves and named states are left and it still doesn't fit.
@@ -165,13 +171,10 @@ function makeRoom(username: string, extra: number) {
 // An optional backup that cannot fit must not evict the player's existing history.
 const reserveBackupSpace = db.transaction(makeRoom);
 
+// Named states are the player's own, so only automatic ones are ever dropped.
 function trimStates(username: string, game: string) {
-  const rows = sql.gameStates.all(username, game) as { id: number; auto: number }[];
-  let auto = 0;
-  let manual = 0;
-  for (const row of rows) {
-    if (row.auto ? ++auto > AUTO_STATES_PER_GAME : ++manual > MANUAL_STATES_PER_GAME) sql.deleteState.run(username, row.id);
-  }
+  const rows = sql.autoStates.all(username, game) as { id: number }[];
+  for (const row of rows.slice(AUTO_STATES_PER_GAME)) sql.deleteState.run(username, row.id);
 }
 
 function addState(username: string, game: string, name: string, data: string, hash: string, auto: boolean, source: SaveSource, now = Date.now()) {
@@ -185,6 +188,7 @@ function addState(username: string, game: string, name: string, data: string, ha
       throw error;
     }
   } else {
+    if ((sql.namedStates.get(username, game) as number) >= NAMED_STATES_PER_GAME) throw new TooManyStates();
     makeRoom(username, size);
   }
   const result = sql.putState.run({
@@ -212,18 +216,18 @@ function splitLegacyBlob(text: string): Map<string, SaveData> {
 export function migrateUser(username: string) {
   const flag = `saves_migrated:${username}`;
   if (metadata.get(flag)) return;
-  const user = users.get(username);
-  if (!user) return;
+  if (!users.exists(username)) return;
   db.transaction(() => {
     if (metadata.get(flag)) return;
+    const backup = users.getSaveData(username) || "{}";
     let savedAt = Date.now();
     try {
-      const parsed = JSON.parse(user.save_data || "{}");
+      const parsed = JSON.parse(backup);
       const time = Date.parse(parsed?.savedAt);
       if (Number.isFinite(time)) savedAt = time;
     } catch { /* unreadable blob: nothing to move */ }
     const source = JSON.stringify({ site: "Old account backup", device: "" });
-    for (const [game, data] of splitLegacyBlob(user.save_data || "{}")) {
+    for (const [game, data] of splitLegacyBlob(backup)) {
       if (sql.getSave.get(username, game)) continue;
       const text = JSON.stringify(data);
       const size = Buffer.byteLength(text);
@@ -244,17 +248,76 @@ export function migrateAllUsers() {
   }
 }
 
+// Emulator downloads used to be stored as part of a save. Browsers leave them out now (emulatorDownloads in
+// save-units.js), so a stored copy that still has one would never match a browser's copy of the same save. Runs once.
+// A copy with nothing else in it stays as it is.
+export function dropEmulatorDownloads() {
+  const flag = "saves_without_emulator_downloads";
+  if (metadata.get(flag)) return;
+  const holders = db.prepare(`SELECT username, game FROM game_saves
+    WHERE data LIKE '%"name":"ejs-%' OR data LIKE '%"name":"EmulatorJS-%'`).all() as { username: string; game: string }[];
+  const store = db.prepare("UPDATE game_saves SET data = ?, hash = ?, size = ? WHERE username = ? AND game = ?");
+  db.transaction(() => {
+    for (const { username, game } of holders) {
+      const row = sql.getSave.get(username, game) as GameSaveRow;
+      const data = cleanData(row.data);
+      const hash = hashData(data);
+      if (!hash || hash === row.hash) continue;
+      const text = JSON.stringify(data);
+      store.run(text, hash, Buffer.byteLength(text), username, game);
+    }
+    metadata.set(flag, new Date().toISOString());
+  }).immediate();
+}
+
+// Same result as calling mergeData() for each save in turn, without copying everything merged so far each time.
+function mergeSaves(saves: Iterable<SaveData>): SaveData {
+  const storage = new Map<string, string>();
+  const cookies = new Map<string, string>();
+  const databases = new Map<string, { database: SaveDatabase; stores: Map<string, MergedStore> }>();
+  type MergedStore = { store: SaveStore; records: (SaveRecord | null)[]; at: Map<string, number[]> };
+  for (const save of saves) {
+    for (const [key, value] of Object.entries(save.localStorage)) storage.set(key, value);
+    for (const [key, value] of Object.entries(save.cookies)) cookies.set(key, value);
+    for (const database of save.databases) {
+      let target = databases.get(database.name);
+      if (!target) databases.set(database.name, target = { database: { ...database }, stores: new Map() });
+      target.database.version = Math.max(target.database.version, database.version);
+      for (const store of database.stores) {
+        let merged = target.stores.get(store.name);
+        if (!merged) target.stores.set(store.name, merged = { store, records: [], at: new Map() });
+        // A later save's records replace the ones with the same key and go to the end.
+        const keys = store.records.map(record => stableStringify(record.key));
+        for (const key of keys) {
+          for (const index of merged.at.get(key) ?? []) merged.records[index] = null;
+          merged.at.delete(key);
+        }
+        for (const [index, record] of store.records.entries()) {
+          const places = merged.at.get(keys[index]);
+          if (places) places.push(merged.records.length);
+          else merged.at.set(keys[index], [merged.records.length]);
+          merged.records.push(record);
+        }
+      }
+    }
+  }
+  return {
+    localStorage: Object.fromEntries(storage),
+    cookies: Object.fromEntries(cookies),
+    databases: [...databases.values()].map(({ database, stores }) => ({
+      ...database,
+      stores: [...stores.values()].map(({ store, records }) => ({ ...store, records: records.filter(record => record !== null) })),
+    })),
+  };
+}
+
 // Old GET /api/get-save: every per-game save merged back into one blob.
 export function legacyAccountBackup(username: string): Record<string, unknown> {
   migrateUser(username);
   const rows = sql.allSaves.all(username) as GameSaveRow[];
-  let merged = emptyData();
-  let newest = 0;
-  for (const row of rows) {
-    merged = mergeData(merged, cleanData(row.data));
-    newest = Math.max(newest, row.updated_at);
-  }
-  return rows.length ? { ...merged, savedAt: new Date(newest).toISOString() } : {};
+  if (!rows.length) return {};
+  const newest = rows.reduce((latest, row) => Math.max(latest, row.updated_at), 0);
+  return { ...mergeSaves(rows.map(row => cleanData(row.data))), savedAt: new Date(newest).toISOString() };
 }
 
 // Old POST /api/save-data from a tab that still runs the old autosave. It only fills in
@@ -307,6 +370,7 @@ function readOwners(username: string) {
 function overview(username: string) {
   return {
     user: username,
+    now: Date.now(),
     games: (sql.listSaves.all(username) as GameSaveRow[]).map(summary),
     states: (sql.listStates.all(username) as StateRow[]).map(stateSummary),
     owners: readOwners(username),
@@ -317,6 +381,7 @@ function overview(username: string) {
 const howRank: Record<string, number> = { manual: 3, seen: 2, guess: 1 };
 
 export function registerSaves(fastify: FastifyInstance) {
+  dropEmulatorDownloads();
   setImmediate(() => migrateAllUsers());
 
   fastify.get("/api/saves", async (request, reply) => {
@@ -333,11 +398,14 @@ export function registerSaves(fastify: FastifyInstance) {
     const list = body(request).games;
     if (!Array.isArray(list) || list.length > 2000) return reply.code(400).send({ error: "List the games to download." });
     const result: Record<string, unknown> = {};
-    for (const entry of list) {
+    for (const entry of new Set(list)) {
       const game = gameName(entry);
       if (game === null) continue;
       const row = sql.getSave.get(username, game) as GameSaveRow | undefined;
-      if (row) result[game] = { ...summary(row), data: JSON.parse(row.data) };
+      if (!row) continue;
+      // An old copy can hold only an emulator download. Loading that would clear the progress on the device.
+      const data = cleanData(row.data);
+      if (!isEmptyData(data)) result[game] = { ...summary(row), data };
     }
     return reply.header("Cache-Control", "private, no-store").send({ games: result });
   });
@@ -359,9 +427,12 @@ export function registerSaves(fastify: FastifyInstance) {
     const now = Date.now();
     const results: Record<string, unknown> = {};
     let full = false;
+    // Each game once per request: comparing with the account copy reads that whole save.
+    const handled = new Set<string>();
     for (const raw of input.games as Record<string, unknown>[]) {
       const game = gameName(raw?.game);
-      if (game === null) continue;
+      if (game === null || handled.has(game)) continue;
+      handled.add(game);
       const data = cleanData(raw.data);
       if (isEmptyData(data)) {
         results[game] = { status: "empty" };
@@ -391,6 +462,9 @@ export function registerSaves(fastify: FastifyInstance) {
               if (rawUpdatedAt < existing.updated_at) {
                 return { status: "stale", account: summary(existing) };
               }
+              // An old tab next to a new one finds the downloads untracked and dates them now, however old the
+              // progress beside them is. Its time can't be trusted, so the player decides.
+              if (holdsEmulatorDownloads(raw.data)) return { status: "conflict", account: summary(existing) };
               backupReason = `Account copy before newer save from ${source.site || "another device"}`;
             } else {
               backupReason = `Account copy before upload from ${source.site || "another device"}`;
@@ -429,26 +503,38 @@ export function registerSaves(fastify: FastifyInstance) {
     const list = body(request).games;
     if (!Array.isArray(list)) return reply.code(400).send({ error: "List the games to delete." });
     const deleted: string[] = [];
+    const kept: string[] = [];
     db.transaction(() => {
-      for (const entry of list) {
+      for (const entry of new Set(list)) {
         const game = gameName(entry);
         if (game === null) continue;
         const row = sql.getSave.get(username, game) as GameSaveRow | undefined;
         if (!row) continue;
-        snapshotAccountCopy(username, row, "Account copy before it was deleted");
+        // Delete first, so the copy takes the space the save had instead of needing it twice.
         sql.deleteSave.run(username, game);
+        if (snapshotAccountCopy(username, row, "Account copy before it was deleted") === undefined) {
+          // Only an account already over its limit gets here. A save never goes away without a copy.
+          sql.putSave.run(row);
+          kept.push(game);
+          continue;
+        }
         deleted.push(game);
       }
     }).immediate();
-    return reply.send({ deleted });
+    return reply.send({ deleted, kept });
   });
 
   fastify.post("/api/saves/owners", async (request, reply) => {
     const username = requireUser(request, reply);
     if (!username) return;
-    const input = body(request).owners;
+    const { owners: input, now: sentAt } = body(request);
     if (!input || typeof input !== "object" || Array.isArray(input)) return reply.code(400).send({ error: "Invalid owners." });
     const entries = Object.entries(input as Record<string, unknown>).slice(0, 5000);
+    const now = Date.now();
+    // How far the device's clock runs ahead. Its choices were made that much earlier than they say.
+    // Older scripts don't send their time.
+    const knowsClock = typeof sentAt === "number" && Number.isFinite(sentAt);
+    const ahead = knowsClock ? Math.max(0, sentAt - now) : 0;
     db.transaction(() => {
       const current = readOwners(username);
       for (const [unit, raw] of entries) {
@@ -461,14 +547,18 @@ export function registerSaves(fastify: FastifyInstance) {
         }
         const game = gameName(value?.game);
         const how = typeof value?.how === "string" && howRank[value.how] ? value.how : null;
-        const at = typeof value?.at === "number" && Number.isFinite(value.at) ? Math.floor(value.at) : Date.now();
+        const madeAt = typeof value?.at === "number" && Number.isFinite(value.at) ? Math.floor(value.at - ahead) : now;
+        // A device with a fast clock must not hold on to its choice until that time comes.
+        const at = Math.max(0, Math.min(madeAt, now));
+        // Still in the future by the device's own clock: an old choice copied from another device, not a new one.
+        const copied = knowsClock && madeAt > now;
         if (game === null || !how) continue;
         const old = current[unit];
-        if (old && (howRank[old.how] > howRank[how] || (old.how === how && old.at >= at))) continue;
+        if (old && (howRank[old.how] > howRank[how] || (old.how === how && old.at <= now && (old.at >= at || copied)))) continue;
         sql.putOwner.run(username, unit, game, how, at);
       }
     }).immediate();
-    return reply.send({ owners: readOwners(username) });
+    return reply.send({ owners: readOwners(username), now: Date.now() });
   });
 
   fastify.get("/api/saves/state", async (request, reply) => {
@@ -477,7 +567,9 @@ export function registerSaves(fastify: FastifyInstance) {
     const id = Number((request.query as Record<string, unknown>).id);
     const row = Number.isSafeInteger(id) ? sql.getState.get(username, id) as StateRow | undefined : undefined;
     if (!row) return reply.code(404).send({ error: "That save state is gone." });
-    return reply.header("Cache-Control", "private, no-store").send({ ...stateSummary(row), data: JSON.parse(row.data) });
+    const data = cleanData(row.data);
+    if (isEmptyData(data)) return reply.code(404).send({ error: "That save state has no game progress in it." });
+    return reply.header("Cache-Control", "private, no-store").send({ ...stateSummary(row), data });
   });
 
   fastify.post("/api/saves/states", { bodyLimit: BODY_LIMIT }, async (request, reply) => {
@@ -493,6 +585,7 @@ export function registerSaves(fastify: FastifyInstance) {
     }
     if (action === "delete") {
       const ids = Array.isArray(input.ids) ? input.ids : [input.id];
+      if (ids.length > DELETE_STATES_LIMIT) return reply.code(400).send({ error: "That's too many save states at once." });
       db.transaction(() => {
         for (const id of ids) sql.deleteState.run(username, Number(id));
       })();
@@ -524,6 +617,9 @@ export function registerSaves(fastify: FastifyInstance) {
         usage: { used: usage(username), limit: ACCOUNT_SAVE_LIMIT },
       });
     } catch (error) {
+      if (error instanceof TooManyStates) {
+        return reply.code(409).send({ error: `You already have ${NAMED_STATES_PER_GAME} save states for this game. Delete one first.` });
+      }
       if (!(error instanceof StorageFull)) throw error;
       return reply.code(413).send({ error: "Your account save space is full. Delete some save states or old games first.", full: true });
     }

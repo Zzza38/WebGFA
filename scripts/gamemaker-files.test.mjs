@@ -32,6 +32,7 @@ test('GameMaker games read their data files correctly through the S3 launcher', 
     const body = { 'Teams.txt': 'Team,Città\n', 'savedata.ini': '[a]\nb="1"\n' }[request.params.name];
     return body ? reply.type('text/plain').send(body) : reply.code(404).send('missing');
   });
+  app.get('/games/:game/other.json', async () => ({ ok: true }));
   const port = (await app.listen({ host: '127.0.0.1', port: 0 })).split(':').pop();
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined,
     args: ['--host-resolver-rules=MAP bucket.s3.localhost 127.0.0.1, MAP site.localhost 127.0.0.1'] });
@@ -59,6 +60,19 @@ test('GameMaker games read their data files correctly through the S3 launcher', 
     assert.equal(await launcher.evaluate(() => readText('html5game/savedata.ini')), '[a]\nb="1"\n');
     assert.equal(await launcher.evaluate(() => exists('html5game/unlisted.txt')), true, 'unlisted files still go to the network');
   }
+
+  // The game's other requests go out exactly as it made them. An open() with no third argument is asynchronous.
+  const requests = await (await open('bucket.s3.localhost')).evaluate(async () => {
+    const x = new XMLHttpRequest();
+    x.open('GET', 'other.json');
+    x.responseType = 'json';
+    const done = new Promise(resolve => { x.onloadend = resolve; });
+    x.send();
+    const early = x.readyState;
+    await done;
+    return { early, status: x.status, body: x.response };
+  });
+  assert.deepEqual(requests, { early: 1, status: 200, body: { ok: true } });
 
   // On WebGFA's own address the loader stays out of the way.
   const site = await open('site.localhost');

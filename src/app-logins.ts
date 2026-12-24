@@ -2,8 +2,9 @@
 // The browser encrypts each app's cookies and storage with a key made from the WebGFA password
 // (static/assets/js/app-logins.js), so this server only ever holds ciphertext it can't read without that password.
 // Blobs are opaque here: they are never parsed past their envelope, logged, or shown in the admin panel.
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { db, users } from "./database.js";
+import { db, metadata, users } from "./database.js";
 
 // The app tools that sync, named after their folder under static/tools/.
 export const APP_LOGIN_APPS = new Set(["spotify-web", "tiktok", "netflix", "disney-plus", "prime-video", "geforce-now", "xbox", "instagram"]);
@@ -19,6 +20,14 @@ db.exec(`
     PRIMARY KEY (username, app),
     FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
   );
+  CREATE TRIGGER IF NOT EXISTS app_owner_dropped AFTER DELETE ON users
+  BEGIN
+    DELETE FROM metadata WHERE key = 'app_owner:' || OLD.username;
+  END;
+  CREATE TRIGGER IF NOT EXISTS app_owner_renamed AFTER UPDATE OF username ON users WHEN OLD.username <> NEW.username
+  BEGIN
+    UPDATE OR REPLACE metadata SET key = 'app_owner:' || NEW.username WHERE key = 'app_owner:' || OLD.username;
+  END;
 `);
 
 const sql = {
@@ -31,7 +40,18 @@ const sql = {
     ON CONFLICT (username, app) DO UPDATE SET blob = excluded.blob, updated_at = excluded.updated_at
     WHERE app_logins.updated_at <= @base`),
   delete: db.prepare("DELETE FROM app_logins WHERE username = ? AND app = ?"),
+  addOwner: db.prepare("INSERT OR IGNORE INTO metadata (key, value) VALUES (?, ?)"),
 };
+
+// A random id that stays with the account when it's renamed and goes when it's deleted. The triggers above do both, so it
+// also holds while an older release runs. Each device notes it next to the app sign-ins it holds, to tell whose they are.
+function ownerId(username: string) {
+  const key = "app_owner:" + username;
+  const known = metadata.get(key);
+  if (known) return known;
+  sql.addOwner.run(key, randomUUID());
+  return metadata.get(key);
+}
 
 function signedIn(request: FastifyRequest): string | null {
   const session = String(request.cookies.uid ?? "");
@@ -43,8 +63,24 @@ function signedIn(request: FastifyRequest): string | null {
 function requireUser(request: FastifyRequest, reply: FastifyReply): string | null {
   const username = signedIn(request);
   reply.header("Cache-Control", "private, no-store");
-  if (!username) reply.code(403).send({ error: "Log in to WebGFA to sync app sign-ins." });
+  if (!username) {
+    reply.code(403).send({ error: "Log in to WebGFA to sync app sign-ins." });
+    return null;
+  }
+  // ?user= is the account the page's key belongs to. A page left open while another account logged in must not read
+  // or replace that account's copies. Pages from before this was added don't send it.
+  const { user } = request.query as { user?: unknown };
+  if (user !== undefined && !sameAccount(user, username)) {
+    reply.code(403).send({ error: "Another WebGFA account is logged in now.", wrongUser: true });
+    return null;
+  }
   return username;
+}
+
+// Names ignore capitals, but a few old accounts differ only by them.
+function sameAccount(name: unknown, username: string) {
+  if (name === username) return true;
+  return typeof name === "string" && name.toLowerCase() === username.toLowerCase() && !users.exists(name);
 }
 
 function appName(request: FastifyRequest, reply: FastifyReply): string | null {
@@ -84,12 +120,12 @@ function allowVerify(username: string) {
 }
 
 export function registerAppLogins(fastify: FastifyInstance) {
-  // Which apps have a synced sign-in, and when each was last written. No blobs.
+  // Which apps have a synced sign-in, when each was last written, and the account's owner id. No blobs.
   fastify.get("/api/app-logins", async (request, reply) => {
     const username = requireUser(request, reply);
     if (!username) return reply;
     const apps = sql.list.all(username) as { app: string; updated_at: number }[];
-    return reply.send({ apps: Object.fromEntries(apps.map(row => [row.app, row.updated_at])) });
+    return reply.send({ apps: Object.fromEntries(apps.map(row => [row.app, row.updated_at])), owner: ownerId(username) });
   });
 
   fastify.post("/api/app-logins/verify", async (request, reply) => {

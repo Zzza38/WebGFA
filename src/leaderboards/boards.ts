@@ -8,7 +8,7 @@ import { db } from "../database.js";
 import { gamesFor } from "../catalog.js";
 import { getArtworkBundle } from "../artwork.js";
 import { activityStats, adapterForGame, adapters, findStat, isActivityStat, statsFor } from "./index.js";
-import { boardEnabled, catValues, dataVersion, dimsOf, disabledBoards, playerRows } from "./store.js";
+import { boardEnabled, catValues, combine, dataVersion, dimsOf, disabledBoards, playerRows } from "./store.js";
 import type { Adapter, Dim, StatDef } from "./types.js";
 
 const staticDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../static");
@@ -20,6 +20,9 @@ db.exec(`
     WHERE username NOT IN (SELECT username FROM test_players)
       AND (creation_id IS NULL OR creation_id NOT LIKE 'signup:%');
 `);
+
+/** Joins lb_public_players as p. Looking the name up uses the users index; matching only p.player scans every user per row. */
+const publicPlayer = (key: string) => `lb_public_players p ON p.username = substr(${key}, ${"account:".length + 1}) AND p.player = ${key}`;
 
 export type Period = "all" | "month" | "week";
 export const PERIODS: Period[] = ["all", "month", "week"];
@@ -107,16 +110,20 @@ function acrossRule(stat: StatDef): "max" | "min" | "sum" {
   return stat.sort === "asc" ? "min" : "max";
 }
 
+// Not Math.max(...values): that overflows the stack once a list has a hundred thousand values.
+const highest = (values: number[]) => values.reduce((a, b) => Math.max(a, b), -Infinity);
+const lowest = (values: number[]) => values.reduce((a, b) => Math.min(a, b), Infinity);
+
 function log10Sum(values: number[]) {
-  const top = Math.max(...values);
+  const top = highest(values);
   return top + Math.log10(values.reduce((sum, value) => sum + 10 ** (value - top), 0));
 }
 
 function combineValues(stat: StatDef, values: number[]): number {
   if (values.length === 1) return values[0];
   const rule = acrossRule(stat);
-  if (rule === "max") return Math.max(...values);
-  if (rule === "min") return Math.min(...values);
+  if (rule === "max") return highest(values);
+  if (rule === "min") return lowest(values);
   return stat.format === "big" ? log10Sum(values) : values.reduce((sum, value) => sum + value, 0);
 }
 
@@ -138,7 +145,7 @@ function sortRows(rows: Row[], stat: StatDef) {
 /** Current values of one stat, per public player, matching the selection, combined across categories. */
 function currentValues(board: Board, stat: StatDef, selection: string[]): Map<string, { value: number; at: number }> {
   const rows = db.prepare(`
-    SELECT x.player, x.cat, x.value, x.updated_at AS at FROM lb_current x JOIN lb_public_players p ON p.player = x.player
+    SELECT x.player, x.cat, x.value, x.updated_at AS at FROM lb_current x JOIN ${publicPlayer("x.player")}
     WHERE x.board = @board AND x.stat = @stat AND ${hiddenFlags}
   `).all({ board: board.key, stat: stat.id }) as { player: string; cat: string; value: number; at: number }[];
   const grouped = new Map<string, { values: number[]; at: number }>();
@@ -154,10 +161,13 @@ function currentValues(board: Board, stat: StatDef, selection: string[]): Map<st
 
 /** The gain in a stat since `start`, per player, for players with a snapshot since then. */
 function gains(board: Board, stat: StatDef, statId: string, selection: string[], start: number): Map<string, number> {
+  // A best only goes up (or down), so it starts from the best before `start`. The latest snapshot can be a worse one a guest brought along.
+  const keep = findStat(board.key, statId)?.keep;
+  const best = keep === "max" || keep === "min";
   const rows = db.prepare(`
-    SELECT x.player, x.cat, x.value - coalesce((SELECT s.value FROM lb_snapshots s WHERE s.board = x.board AND s.stat = x.stat
-      AND s.cat = x.cat AND s.player = x.player AND s.at < @start ORDER BY s.at DESC, s.id DESC LIMIT 1), 0) AS value
-    FROM lb_current x JOIN lb_public_players p ON p.player = x.player
+    SELECT x.player, x.cat, x.value - coalesce((SELECT ${best ? `${keep}(s.value)` : "s.value"} FROM lb_snapshots s WHERE s.board = x.board AND s.stat = x.stat
+      AND s.cat = x.cat AND s.player = x.player AND s.at < @start ${best ? "" : "ORDER BY s.at DESC, s.id DESC LIMIT 1"}), 0) AS value
+    FROM lb_current x JOIN ${publicPlayer("x.player")}
     WHERE x.board = @board AND x.stat = @source AND ${hiddenFlags}
       AND EXISTS (SELECT 1 FROM lb_snapshots s WHERE s.board = x.board AND s.stat = x.stat AND s.cat = x.cat AND s.player = x.player AND s.at >= @start)
   `).all({ board: board.key, stat: stat.id, source: statId, start }) as { player: string; cat: string; value: number }[];
@@ -186,17 +196,20 @@ function adapterRows(board: Board, stat: StatDef, selection: string[], period: P
     if (stat.ratio) {
       const tops = gains(board, stat, stat.ratio[0], selection, start);
       const bottoms = gains(board, stat, stat.ratio[1], selection, start);
+      const enough = stat.qualify && gains(board, stat, stat.qualify.stat, selection.map(() => ALL), start);
       return sortRows([...tops].flatMap(([player, top]) => {
         const bottom = bottoms.get(player);
+        if (enough && (enough.get(player) ?? 0) < stat.qualify!.min) return [];
         return bottom && bottom > 0 ? [{ player, value: top / bottom, at: 0 }] : [];
       }), stat);
     }
     return sortRows([...gains(board, stat, stat.id, selection, start)].filter(([, value]) => value > 0).map(([player, value]) => ({ player, value, at: 0 })), stat);
   }
+  const sources = [stat.period?.of ?? stat.id].flat();
   const rows = db.prepare(`
-    SELECT x.player, x.cat, x.value, x.at FROM lb_snapshots x JOIN lb_public_players p ON p.player = x.player
-    WHERE x.board = @board AND x.stat = @source AND x.at >= @start AND ${hiddenFlags}
-  `).all({ board: board.key, stat: stat.id, source: stat.period?.of ?? stat.id, start }) as { player: string; cat: string; value: number; at: number }[];
+    SELECT x.player, x.cat, x.value, x.at FROM lb_snapshots x JOIN ${publicPlayer("x.player")}
+    WHERE x.board = @board AND x.stat IN (${sources.map((_, index) => `@source${index}`).join(", ")}) AND x.at >= @start AND ${hiddenFlags}
+  `).all({ board: board.key, stat: stat.id, start, ...Object.fromEntries(sources.map((source, index) => [`source${index}`, source])) }) as { player: string; cat: string; value: number; at: number }[];
   const grouped = new Map<string, { values: number[]; at: number }>();
   for (const row of rows) {
     if (!matches(catValues(row.cat), selection)) continue;
@@ -207,7 +220,7 @@ function adapterRows(board: Board, stat: StatDef, selection: string[], period: P
   const out: Row[] = [];
   for (const [player, { values, at }] of grouped) {
     if (values.length < (stat.period?.min ?? 1)) continue;
-    const value = agg === "max" ? Math.max(...values) : agg === "min" ? Math.min(...values)
+    const value = agg === "max" ? highest(values) : agg === "min" ? lowest(values)
       : agg === "count" ? values.length
       : agg === "sum" ? values.reduce((sum, v) => sum + v, 0)
       : values.reduce((sum, v) => sum + v, 0) / values.length;
@@ -231,14 +244,14 @@ function activityRows(board: Board, stat: StatDef, selection: string[], period: 
     return db.prepare(`
       SELECT x.player, sum(x.value) AS value, max(x.at) AS at FROM (
         SELECT player_key AS player, ${column} AS value, last_counted_at AS at FROM counted_game_activity WHERE game_name IN (${list})
-      ) x JOIN lb_public_players p ON p.player = x.player
+      ) x JOIN ${publicPlayer("x.player")}
       WHERE ${removed} GROUP BY x.player HAVING value > 0 ORDER BY value DESC, at ASC
     `).all(...games, board.key, stat.id) as Row[];
   }
   return db.prepare(`
     SELECT x.player, sum(x.value) AS value, min(x.bucket) AS at FROM (
       SELECT player, bucket, ${stat.id === "plays" ? "plays" : "ms"} AS value FROM counted_hours WHERE game IN (${list}) AND bucket >= ?
-    ) x JOIN lb_public_players p ON p.player = x.player
+    ) x JOIN ${publicPlayer("x.player")}
     WHERE ${removed} GROUP BY x.player HAVING value > 0 ORDER BY value DESC, at ASC
   `).all(...games, periodStart(period), board.key, stat.id) as Row[];
 }
@@ -258,14 +271,14 @@ function pickers(board: Board, stat: StatDef, wanted: string[]): { dims: DimChoi
   // `who` lists the players in a category, so a player with several maps counts once under their game.
   let cats: { cat: string[]; players: number; who?: string[] }[];
   if (isActivityStat(stat)) {
-    const counts = new Map((db.prepare(`SELECT a.game_name AS game, count(*) AS n FROM counted_game_activity a JOIN lb_public_players p ON p.player = a.player_key
+    const counts = new Map((db.prepare(`SELECT a.game_name AS game, count(*) AS n FROM counted_game_activity a JOIN ${publicPlayer("a.player_key")}
       WHERE a.game_name IN (${board.games.map(() => "?").join(",")}) AND a.${stat.id === "plays" ? "plays" : "playtime_ms"} > 0 GROUP BY a.game_name`)
       .all(...board.games.map(game => game.name)) as { game: string; n: number }[]).map(row => [row.game, row.n]));
     cats = board.games.map(game => ({ cat: [game.version], players: counts.get(game.name) ?? 0 }));
   } else {
     const byCat = new Map<string, string[]>();
-    for (const row of db.prepare(`SELECT x.cat, x.player FROM lb_current x JOIN lb_public_players p ON p.player = x.player
-      WHERE x.board = ? AND x.stat = ?`).all(board.key, stat.id) as { cat: string; player: string }[]) {
+    for (const row of db.prepare(`SELECT x.cat, x.player FROM lb_current x JOIN ${publicPlayer("x.player")}
+      WHERE x.board = @board AND x.stat = @stat AND ${hiddenFlags}`).all({ board: board.key, stat: stat.id }) as { cat: string; player: string }[]) {
       const list = byCat.get(row.cat);
       if (list) list.push(row.player);
       else byCat.set(row.cat, [row.player]);
@@ -347,7 +360,8 @@ function histories(board: Board, stat: StatDef, selection: string[], players: st
   for (const row of rows) {
     if (!matches(catValues(row.cat), selection)) continue;
     const mine = latest.get(row.player) ?? new Map<string, number>();
-    mine.set(row.cat, row.value);
+    // A best never gets worse, though a guest's history merged at login can hold a lower one.
+    mine.set(row.cat, combine(stat.keep, mine.get(row.cat), row.value));
     latest.set(row.player, mine);
     if (row.at < since) continue;
     out.get(row.player)!.push([row.at, combineValues(stat, [...mine.values()])]);
@@ -364,8 +378,8 @@ function thin(points: Point[], count: number): Point[] {
 
 function histogram(values: number[], stat: StatDef) {
   if (!values.length) return [];
-  let low = Math.min(...values);
-  let high = Math.max(...values);
+  let low = lowest(values);
+  let high = highest(values);
   if (stat.format === "percent") { low = 0; high = 1; }
   else if (stat.sort === "desc" && stat.format !== "big" && low > 0 && low < high / 2) low = 0;
   if (high === low) high = low + 1;
@@ -375,7 +389,9 @@ function histogram(values: number[], stat: StatDef) {
   const width = stat.format === "percent" ? 0.1 : ([1, 2, 2.5, 5, 10].map(m => m * magnitude).find(w => w >= raw) ?? raw);
   const first = Math.floor(low / width) * width;
   const bins: { from: number; to: number; count: number }[] = [];
-  for (let from = first; from <= high + 1e-9 && bins.length < 14; from += width) bins.push({ from, to: from + width, count: 0 });
+  // Nothing is above 100%, so a perfect score belongs in the last bin instead of one of its own.
+  const end = stat.format === "percent" ? high - 1e-9 : high + 1e-9;
+  for (let from = first; from <= end && bins.length < 14; from += width) bins.push({ from, to: from + width, count: 0 });
   for (const value of values) {
     const bin = bins[Math.min(bins.length - 1, Math.max(0, Math.floor((value - first) / width + 1e-9)))];
     if (bin) bin.count++;
@@ -465,21 +481,19 @@ export function boardData(board: Board, statId: string, period: Period, catText?
       total: rows.length,
       histogram: histogram(rows.map(row => row.value), stat),
       progression: leaders.map(player => ({ name: nameOf(player), points: thin(lines.get(player) ?? [], 120) })),
-      generatedAt: Date.now(),
     };
   });
 }
 
-/** Rank of a player on a stat's default all-time board, or null if they aren't on it. */
-function rankOn(board: Board, stat: StatDef, player: string): { rank: number; of: number; selection: string[] } | null {
-  const { selection } = pickers(board, stat, []);
+/** Rank of a player on a stat's all-time board (the default categories, unless some are given), or null if they aren't on it. */
+function rankOn(board: Board, stat: StatDef, player: string, selection = pickers(board, stat, []).selection): { rank: number; of: number } | null {
   const entry = cached(`ranks|${board.key}|${stat.id}|${JSON.stringify(selection)}`, () => {
     const rows = rankedRows(board, stat, selection, "all");
     const ranks = rankAll(rows);
     return { ranks: Object.fromEntries(rows.map((row, index) => [row.player, ranks[index]])), of: rows.length };
   });
   const data = entry.data as { ranks: Record<string, number>; of: number };
-  return data.ranks[player] ? { rank: data.ranks[player], of: data.of, selection } : null;
+  return data.ranks[player] ? { rank: data.ranks[player], of: data.of } : null;
 }
 
 function activityTotals(board: Board, player: string) {
@@ -503,6 +517,8 @@ function statSummaries(board: Board, player: string, ranked: boolean) {
   return statsFor(board.key).flatMap(stat => {
     let value: number | undefined;
     let breakdown: { cat: string[]; value: number }[] = [];
+    let selection: string[] | undefined;
+    let scope = "";
     if (isActivityStat(stat)) {
       value = stat.id === "plays" ? activity?.plays : activity?.playtime;
       if (!value) return [];
@@ -515,10 +531,22 @@ function statSummaries(board: Board, player: string, ranked: boolean) {
       if (!mine.length) return [];
       breakdown = mine.map(row => ({ cat: catValues(row.cat), value: row.value })).filter(entry => entry.cat.length);
       value = combineValues(stat, mine.map(row => row.value));
+      breakdown.sort((a, b) => stat.sort === "asc" ? a.value - b.value : b.value - a.value);
+      // Some categories can't be combined (a track, a difficulty). The headline value then comes from the player's
+      // best one, so rank them in that same one.
+      const dims = dimsFor(board, stat);
+      const top = breakdown[0]?.cat;
+      if (top && dims.some(dim => !dim.all)) {
+        const picked = dims.map((dim, index) => dim.all ? ALL : top[index]);
+        value = combineValues(stat, breakdown.filter(entry => matches(entry.cat, picked)).map(entry => entry.value));
+        scope = dims.flatMap((dim, index) => dim.all ? [] : [/^\d+$/.test(top[index]) ? `${dim.label} ${top[index]}` : top[index]]).join(" · ");
+        selection = picked;
+      }
     }
-    const place = ranked ? rankOn(board, stat, player) : null;
-    const sorted = breakdown.sort((a, b) => stat.sort === "asc" ? a.value - b.value : b.value - a.value).slice(0, 60);
-    return [{ ...statInfo(board, stat), value, rank: place?.rank ?? null, of: place?.of ?? null, breakdown: sorted }];
+    const place = ranked ? rankOn(board, stat, player, selection) : null;
+    return [{
+      ...statInfo(board, stat), value, rank: place?.rank ?? null, of: place?.of ?? null, scope, breakdown: breakdown.slice(0, 60),
+    }];
   });
 }
 
@@ -574,7 +602,9 @@ export function boardIndex(): Cached {
       const { selection } = pickers(board, primary, []);
       const rows = rankedRows(board, primary, selection, "all");
       const ranked = board.adapter
-        ? (db.prepare("SELECT count(DISTINCT x.player) AS n FROM lb_current x JOIN lb_public_players p ON p.player = x.player WHERE x.board = ?").get(board.key) as { n: number }).n
+        ? (db.prepare(`SELECT count(DISTINCT x.player) AS n FROM lb_current x JOIN ${publicPlayer("x.player")} WHERE x.board = ?
+          AND NOT EXISTS (SELECT 1 FROM lb_flags f WHERE f.board = x.board AND f.player = x.player AND f.stat = '*' AND f.status = 'removed')`)
+          .get(board.key) as { n: number }).n
         : 0;
       // Only players with a score on this board count; having just played the game doesn't.
       return {
@@ -585,7 +615,7 @@ export function boardIndex(): Cached {
     const featured = [...byKey.values()].filter(board => board.adapter && !disabled.has(board.key)).map(entry)
       .sort((a, b) => b.players - a.players || a.title.localeCompare(b.title));
     // Every board has an adapter now (scores only), so there's no separate list of plain game boards.
-    return { featured, games: [], generatedAt: Date.now() };
+    return { featured, games: [] };
   });
 }
 

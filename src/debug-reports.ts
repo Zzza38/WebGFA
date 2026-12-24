@@ -48,13 +48,14 @@ const store = db.transaction((now: number, username: string, report: string, gam
 
 
 // Browser reports are built from allowed fields. Scrub again because an API caller can send arbitrary text.
-function redact(text: string, session: string, password?: string) {
+export function redact(text: string, session: string, password?: string) {
   for (const secret of [session, password]) {
     if (secret) text = text.replaceAll(secret, "[redacted]");
   }
+  // Anyone can send 2 MB here, so no pattern may scan ahead from every line. ^ also matches after U+2028 and U+2029.
   return text
-    .replace(/^\s*(?:set-cookie|cookie|authorization|proxy-authorization)\s*[:=].*$/gim, "[redacted header]")
-    .replace(/-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?-----END [^-\r\n]*PRIVATE KEY-----/gi, "[redacted key]")
+    .replace(/^[^\S\r\n\u2028\u2029]*(?:set-cookie|cookie|authorization|proxy-authorization)\s*[:=].*$/gim, "[redacted header]")
+    .replace(/-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)/gi, "[redacted key]")
     .replace(/([?&][^?&=\s]+)=([^&#\s]*)/g, "$1=[redacted]")
     .replace(/(\b["']?(?:password|passwd|token|access[_-]?token|refresh[_-]?token|csrf(?:[_-]?token)?|session(?:[_-]?id)?|sid|uid|auth|code|reset[_-]?id|creation[_-]?id|(?:api[_-]?)?key|secret)["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;&]+)/gi, "$1[redacted]")
     .replace(/\bBearer\s+[\w.+/=-]+/gi, "Bearer [redacted]")

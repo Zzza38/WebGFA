@@ -608,6 +608,12 @@
     width: 44px;
 }
 
+/* Takes the space the other columns leave, so a long name is cut off instead of widening the table. */
+.lb-col-player {
+    width: 100%;
+    max-width: 0;
+}
+
 .lb-col-value,
 .lb-table th.lb-col-value {
     text-align: right;
@@ -833,6 +839,7 @@
 
 .lb-tile {
     display: grid;
+    align-content: start;
     gap: 2px;
     padding: 10px 12px;
     border: 1px solid var(--line);

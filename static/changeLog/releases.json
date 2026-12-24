@@ -1,5 +1,119 @@
 [
   {
+    "version": "2.0.189",
+    "date": "2026-12-23",
+    "notes": [
+      "Game updates always reach you, even if a check failed the last time you played.",
+      "Loading and saving games now name any that were skipped."
+    ]
+  },
+  {
+    "version": "2.0.188",
+    "date": "2026-12-23",
+    "notes": [
+      "\"Save all\" never replaces a save your account got in the meantime.",
+      "Run 3 progress from the school launcher counts right away on the leaderboard."
+    ]
+  },
+  {
+    "version": "2.0.187",
+    "date": "2026-12-23",
+    "notes": [
+      "An old tab left open can't replace newer emulator progress, and loading a copy with no progress in it never clears your save.",
+      "App tools stay closed until WebGFA knows whose sign-in is on the device."
+    ]
+  },
+  {
+    "version": "2.0.186",
+    "date": "2026-12-23",
+    "notes": [
+      "A broken save can no longer freeze the site or the leaderboards.",
+      "Your rank on a leaderboard card now matches the score next to it and says which track or level it's for.",
+      "Logging in after playing as a guest keeps your Unkrillion games and no longer inflates your weekly gains.",
+      "Bloons and Run 3 leaderboards count progress from both the site and the school launcher.",
+      "Beating a very slow Poly Track time no longer hides all your times.",
+      "Guest scores that fail to send are tried again, and leaderboards load faster."
+    ]
+  },
+  {
+    "version": "2.0.185",
+    "date": "2026-12-23",
+    "notes": [
+      "Fixed a security problem where requests from different players could get mixed up.",
+      "Krillion no longer loads ads, and Unkrillion waits for a slow judge instead of giving up.",
+      "Happy Wheels keeps showing levels it already loaded while its level site is down.",
+      "Opening a game with many files no longer disconnects you from file sharing.",
+      "Messages and background chess use less data."
+    ]
+  },
+  {
+    "version": "2.0.184",
+    "date": "2026-12-23",
+    "notes": [
+      "On a shared device, app tools like Instagram and Spotify never open signed in as the last person who used WebGFA there.",
+      "Changing your username no longer signs you out of the app tools, and an old password on another device can't overwrite your newer sign-ins."
+    ]
+  },
+  {
+    "version": "2.0.183",
+    "date": "2026-12-23",
+    "note": "Messages are now backed up every night along with everything else."
+  },
+  {
+    "version": "2.0.182",
+    "date": "2026-12-23",
+    "notes": [
+      "Deleting a game from your account always keeps a copy as a save state, even when your space is almost full.",
+      "A 31st save state asks you to delete one first instead of quietly removing your oldest.",
+      "Logging in keeps your guest favorites, and playtime keeps counting for games open in other tabs.",
+      "A sign-up you never finished no longer holds its username and email, and you can fix the capitals of your name while signing up.",
+      "Moving a save to the right game now sticks, and usernames like PushIt and boss_hit are allowed.",
+      "The home page no longer skips some games and repeats others as you scroll."
+    ]
+  },
+  {
+    "version": "2.0.181",
+    "date": "2026-12-23",
+    "notes": [
+      "Trace, Ages of Conflict, Slendytubbies 1, Smart Ball and all four Fireboy and Watergirl games load again.",
+      "Penguin.io and Hole.io now sync saves, count plays and support the panic key.",
+      "After an update your browser only downloads what changed, and opening a small game no longer downloads other games in the background.",
+      "Logging in with an old username through the school launcher works on the first try.",
+      "Vena is hidden for now because its game files are missing."
+    ]
+  },
+  {
+    "version": "2.0.180",
+    "date": "2026-12-23",
+    "note": "Closing a big game while it's still loading, or sending a strange debug report, can't take the site down anymore."
+  },
+  {
+    "version": "2.0.179",
+    "date": "2026-12-23",
+    "notes": [
+      "The soundboard loads sounds when you press them instead of downloading all of them first.",
+      "Updated game files reach you even if your browser saved an older copy.",
+      "Sign-up and leaderboard pages say what went wrong instead of showing nothing.",
+      "Saving a second Spotify playlist for offline no longer cancels the first.",
+      "Games you hide with \"Fewer games like this\" stay hidden on the home page.",
+      "Settings and the toolbar open faster, and long names fit on phones.",
+      "The admin panel no longer applies double-clicks twice, and it shows errors when a change is refused."
+    ]
+  },
+  {
+    "version": "2.0.178",
+    "date": "2026-12-23",
+    "notes": [
+      "Fixed three bugs that could crash the whole site for everyone.",
+      "Minecraft 1.8.8 starts again, and huge single-file games no longer make the site stutter for other players.",
+      "Pages load faster when you're logged in, especially if you have a lot of saves.",
+      "Emulator games sync only your progress now, not the whole downloaded game.",
+      "One save that's too big no longer stops your other games from syncing, and a save your browser can't read is never treated as deleted.",
+      "Names like Clicker and Kicker are allowed, and old usernames stay reserved for their owners.",
+      "Missing pages show the 404 page again, and long game downloads aren't cut off after two minutes."
+    ]
+  },
+  {
     "version": "2.0.177",
     "date": "2026-12-22",
     "note": "Fixed a bug that could close the admin menu as soon as you opened it and run actions twice."

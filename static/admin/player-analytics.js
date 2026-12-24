@@ -1,5 +1,6 @@
 import { bindPoint, showTip, hideTip } from "./chart-tip.js";
 import { labelRows } from "./tables.js";
+import { loadCovers } from "./covers.js";
 
 const el = id => document.getElementById("analytics-" + id);
 const unit = el("unit");
@@ -9,7 +10,7 @@ const history = [null];
 let batch = 0;
 let report;
 let selected;
-const covers = new Map();
+let covers = new Map();
 // Intervals, labels and day/week edges all follow this browser's time zone.
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const zoneLabel = new Intl.DateTimeFormat(undefined, {timeZoneName: "short"}).formatToParts(new Date()).find(part => part.type === "timeZoneName")?.value ?? zone;
@@ -160,25 +161,11 @@ async function load() {
     }
 }
 
-let artwork;
-async function loadCovers() {
-    const paths = ["catalog-imports","game-artwork-sources","game-artwork","game-artwork-cdn"];
-    const results = await Promise.allSettled(paths.map(async path => {
-        const response = await fetch("/assets/json/" + path + ".json");
-        if (!response.ok) throw new Error();
-        return response.json();
-    }));
-    for (const result of results) if (result.status === "fulfilled") {
-        for (const [name,record] of Object.entries(result.value)) {
-            const src = typeof record === "string" ? record : record?.image;
-            if (typeof src === "string" && /^(https?:\/\/|\/)/i.test(src)) covers.set(name,src);
-        }
-    }
-    if (selected) select(selected);
-}
-
 document.querySelector('[data-tab="analytics"]').addEventListener("click", () => {
-    artwork ??= loadCovers();
+    if (!covers.size) loadCovers().then(map => {
+        covers = map;
+        if (selected) select(selected);
+    });
     load();
 });
 unit.addEventListener("change", () => { history.splice(1); load(); });

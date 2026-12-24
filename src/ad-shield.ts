@@ -43,6 +43,13 @@ const inline = `<script>${source.replace("__AD_RULES__", JSON.stringify(RULES)).
 const scriptTag = /<script\b[^>]*?\bsrc\s*=\s*(["']?)((?:https?:)?\/\/[^"'\s>]+)\1[^>]*>\s*<\/script\s*>/gi;
 const iframeSrc = /(<iframe\b[^>]*?\bsrc\s*=\s*)(["']?)((?:https?:)?\/\/[^"'\s>]+)\2/gi;
 
+/** True when the HTML names an ad script or frame that shieldGamePage would swap out. */
+export function namesAds(html: string): boolean {
+  for (const match of html.matchAll(scriptTag)) if (isAd(match[2])) return true;
+  for (const match of html.matchAll(iframeSrc)) if (isAd(match[3])) return true;
+  return false;
+}
+
 /** Puts the ad shield first in a game page and swaps out the ad scripts and frames its HTML names. */
 export function shieldGamePage(html: string): string {
   html = html

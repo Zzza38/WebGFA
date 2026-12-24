@@ -58,11 +58,13 @@ export function startLoadFailures() {
   // A deployment can take several minutes. On the first cutover (or a rollback),
   // recover only reports newer than the activation watermark and missing a queue row:
   // "Won't load" ones after WEBGFA_REPORT_WEBHOOK_AFTER, any reason after the all-reasons switch.
+  // Test accounts' reports were left out on purpose.
   const after = Number(process.env.WEBGFA_REPORT_WEBHOOK_AFTER?.trim() || NaN);
   if (Number.isSafeInteger(after) && after >= 0) {
     const missing = db.prepare(`
       SELECT r.id FROM game_reports r LEFT JOIN load_failures f ON f.report_id=r.id
       WHERE r.id>? AND (r.reason=? OR r.id>?) AND r.resolved_at IS NULL AND f.event_id IS NULL
+        AND r.reporter NOT IN (SELECT username FROM test_players)
     `);
     db.transaction(() => {
       for (const row of missing.all(after, loadReason, allReasonsAfter) as { id: number }[]) enqueueLoadFailure(row.id);

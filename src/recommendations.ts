@@ -107,7 +107,6 @@ export const mergePreferences = db.transaction((guest: string, account: string) 
         ON CONFLICT(player,lane,search_group) DO UPDATE SET weight=weight+excluded.weight,at=max(at,excluded.at)`).run(account, guest);
     db.prepare("UPDATE rec_clicks SET player=? WHERE player=?").run(account, guest);
     for (const table of ["rec_tools", "rec_choices", "rec_feedback", "rec_impressions"]) db.prepare(`DELETE FROM ${table} WHERE player=?`).run(guest);
-    cachedModel = undefined;
 });
 
 function bucket<T>(map: Map<string, T>, key: string, init: () => T) {
@@ -161,9 +160,11 @@ function collectModel(now: number) {
     return { byPlayer, fans, transitions, isGood, typical, links: new Map<string, Votes>() };
 }
 
+// Building this reads up to 100,000 sessions while every other request waits. It only holds patterns across players
+// over 90 days, and each player's own history is read fresh for every feed, so ten minutes old is fine.
 let cachedModel: {at: number; value: Model} | undefined;
 function currentModel(now: number) {
-    if (!cachedModel || now - cachedModel.at > 60_000) cachedModel = { at: now, value: collectModel(now) };
+    if (!cachedModel || now - cachedModel.at > 600_000) cachedModel = { at: now, value: collectModel(now) };
     return cachedModel.value;
 }
 
@@ -289,8 +290,10 @@ export function buildFeed(player: string, games: Record<string,string>, tools: R
         }
     }
     const ignored = new Map<string,number>();
-    const impressions = db.prepare(`SELECT name,count(*) AS n,max(at) AS last FROM rec_impressions WHERE player=? AND at>=? GROUP BY name`)
-        .all(player,now-14*day) as {name:string;n:number;last:number}[];
+    // The home page sends the same id as seed and visit. Cards seen during this visit don't count yet, so the order
+    // holds still while the page loads the grid in slices.
+    const impressions = db.prepare(`SELECT name,count(*) AS n,max(at) AS last FROM rec_impressions WHERE player=? AND at>=? AND visit<>? GROUP BY name`)
+        .all(player,now-14*day,seed) as {name:string;n:number;last:number}[];
     for (const row of impressions) {
         ignored.set(row.name,1/(1+Math.max(0,row.n-1)*0.65*Math.exp(-(now-row.last)/(3*day))));
     }

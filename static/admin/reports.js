@@ -13,6 +13,11 @@ const ago = time => {
 };
 const reporterName = reporter => reporter.startsWith("guest:") ? "a guest" : reporter;
 
+// Older reports could name a page on another site, so only this site's pages become links.
+function onThisSite(url) {
+    try { return new URL(url, location.origin).origin === location.origin; } catch { return false; }
+}
+
 function el(tag, props = {}, ...children) {
     const node = Object.assign(document.createElement(tag), props);
     node.append(...children.filter(child => child != null));
@@ -49,6 +54,7 @@ function render(reports) {
     }
     const list = el("ul", { className: "report-list" });
     for (const report of reports) {
+        const ownPage = onThisSite(report.page_url);
         const fixed = Boolean(report.resolved_at);
         const button = el("button", { type: "button", className: "small-btn", textContent: fixed ? "Reopen" : "Mark fixed" });
         button.addEventListener("click", async () => {
@@ -60,7 +66,7 @@ function render(reports) {
             if (response?.ok) load(); else button.disabled = false;
         });
         list.append(el("li", { className: "report-item" + (fixed ? " is-fixed" : "") },
-            el("h3", {}, el("a", { href: report.page_url, target: "_blank", rel: "noopener", textContent: report.page_title })),
+            el("h3", {}, ownPage ? el("a", { href: report.page_url, target: "_blank", rel: "noopener", textContent: report.page_title }) : report.page_title),
             button,
             el("p", { className: "report-meta" },
                 el("span", { className: "report-reason", textContent: report.reason }),

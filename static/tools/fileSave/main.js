@@ -105,20 +105,20 @@ async function load() {
         // Account unreachable: still show this device.
         snapshot = { ...(await engine.snapshotOverview(null)), accountError: error.message };
     }
-    const { state, groups, account } = snapshot;
+    const { state, groups, account, incomplete } = snapshot;
     let states = [];
     if (user && account) states = account.states;
     else states = await engine.listStates(null);
 
     const accountGames = new Map((account?.games ?? []).map(entry => [entry.game, entry]));
     const base = user ? state.synced[user] ?? {} : {};
-    const names = new Set([...groups.keys(), ...accountGames.keys(), ...states.map(entry => entry.game)]);
+    const names = new Set([...groups.keys(), ...accountGames.keys(), ...incomplete, ...states.map(entry => entry.game)]);
     const games = [...names].map(game => {
         const data = groups.get(game);
         const local = data ? engine.localInfo(state, data, game) : null;
         const remote = accountGames.get(game) ?? null;
         return {
-            game, data, local, remote,
+            game, data, local, remote, base: base[game] ?? "", incomplete: incomplete.has(game),
             verdict: user ? engine.compareGame({ local, account: remote, base: base[game] }) : local ? "guest" : "none",
             states: states.filter(entry => entry.game === game),
             log: state.log[game] ?? [],
@@ -135,6 +135,7 @@ async function load() {
 
 function verdictBadge(item) {
     const { verdict, local, remote } = item;
+    if (item.incomplete) return ["Couldn't read all of it", "warn"];
     switch (verdict) {
     case "same": return ["Same on both", "ok"];
     case "upload": return ["This device is newer", "info"];
@@ -210,7 +211,7 @@ function matchesFilter(item) {
     }
 }
 
-function render() {
+function render(keepDialog = false) {
     grid.setAttribute("aria-busy", "false");
     renderWhere();
     const visible = model.games.filter(matchesFilter);
@@ -230,7 +231,7 @@ function render() {
         button.disabled = busy || !count || (!model.user && ["upload", "download", "delete-account"].includes(kind));
     }
     $("import-button").disabled = busy;
-    if (openGame !== null && details.open) renderDetails(openGame);
+    if (!keepDialog && openGame !== null && details.open) renderDetails(openGame);
 }
 
 function renderWhere() {
@@ -272,12 +273,15 @@ function card(item) {
     ].filter(Boolean);
     const size = Math.max(item.local?.size ?? 0, item.remote?.size ?? 0);
     const box = el("input", {
-        type: "checkbox", class: "tl-check sm-card__check", checked: selected.has(item.game),
+        type: "checkbox", class: "tl-check sm-card__check", checked: selected.has(item.game), value: item.game,
         "aria-label": `Select ${gameLabel(item.game)}`,
         onchange: event => {
             if (event.target.checked) selected.add(item.game);
             else selected.delete(item.game);
+            const focused = document.activeElement === event.target;
             render();
+            // render() replaced this checkbox with a new one.
+            if (focused) [...grid.querySelectorAll(".sm-card__check")].find(input => input.value === item.game)?.focus({ preventScroll: true });
         },
     });
     const open = el("button", { type: "button", class: "sm-card__open", onclick: () => showDetails(item.game) },
@@ -303,7 +307,10 @@ function showDetails(game) {
     if (!details.open) details.showModal();
 }
 
-details.addEventListener("close", () => { openGame = null; });
+details.addEventListener("close", () => {
+    openGame = null;
+    softRefresh();
+});
 
 function renderDetails(game) {
     const item = findItem(game);
@@ -445,8 +452,16 @@ function names(list) {
     return labels.length <= 3 ? labels.join(", ") : `${labels.slice(0, 2).join(", ")} and ${labels.length - 2} more`;
 }
 
+// A save this browser could only partly read must not replace or pass for a full one.
+function partlyRead(items) {
+    const broken = items.filter(item => item.incomplete);
+    if (broken.length) say(`This browser couldn't read all of ${names(broken.map(item => item.game))}. Reload the page and try again.`, true);
+    return broken.length > 0;
+}
+
 async function uploadGames(games) {
     const items = games.map(findItem).filter(item => item?.local);
+    if (partlyRead(items)) return;
     if (!items.length) return say("None of those have a save on this device.", true);
     const risky = items.filter(item => item.remote && item.verdict !== "upload" && item.verdict !== "same");
     if (risky.length) {
@@ -459,7 +474,7 @@ async function uploadGames(games) {
     }
     await runTask("Uploading…", async () => {
         const results = await engine.uploadGames(items.map(item => ({
-            game: item.game, data: item.data, updatedAt: item.local.updatedAt, force: risky.includes(item),
+            game: item.game, data: item.data, updatedAt: item.local.updatedAt, force: risky.includes(item), baseHash: item.base,
         })), model.user);
         const values = Object.values(results);
         const stale = Object.entries(results).filter(([, result]) => result.status === "stale").map(([game]) => game);
@@ -503,6 +518,7 @@ async function downloadGames(games) {
 
 async function exportGames(games) {
     const items = games.map(findItem).filter(item => item && (item.local || item.remote));
+    if (partlyRead(items)) return;
     if (!items.length) return say("Nothing to export.", true);
     await runTask("Preparing your file…", async () => {
         const needAccount = items.filter(item => !item.local).map(item => item.game);
@@ -544,14 +560,16 @@ async function deleteAccount(games) {
     });
     if (!ok) return;
     await runTask("Deleting…", async () => {
-        const deleted = await engine.deleteFromAccount(items.map(item => item.game), model.user);
+        const { deleted, kept } = await engine.deleteFromAccount(items.map(item => item.game), model.user);
+        if (kept.length) throw new Error(`Couldn't delete ${names(kept)}. Your account has no room to keep a copy, so delete some save states first.`);
+        if (!deleted.length) return `${items.length === 1 ? "That save was" : "Those saves were"} already gone from your account.`;
         return `Deleted ${plural(deleted.length, "game")} from your account.`;
     });
 }
 
 async function createState(game, name) {
     const item = findItem(game);
-    if (!item) return;
+    if (!item || partlyRead([item])) return;
     await runTask("Saving a state…", async () => {
         await engine.createState({
             user: model.user, game, name, data: item.data, fromAccount: !item.local && Boolean(item.remote),
@@ -676,16 +694,17 @@ selectAll.addEventListener("change", () => {
     else visible.forEach(item => selected.delete(item.game));
     render();
 });
-searchInput.addEventListener("input", render);
-filterSelect.addEventListener("change", render);
+searchInput.addEventListener("input", () => render());
+filterSelect.addEventListener("change", () => render());
 
 let refreshing = null;
-async function refresh() {
-    if (refreshing) return refreshing;
+async function refresh(keepDialog = false) {
+    // One that is already running may have read the saves before the change this call is about.
+    while (refreshing) await refreshing;
     refreshing = (async () => {
         try {
             await load();
-            render();
+            render(keepDialog);
         } catch (error) {
             console.error(error);
             say(error.message || "Couldn't read saves.", true);
@@ -696,11 +715,14 @@ async function refresh() {
     return refreshing;
 }
 
+// Rebuilding the open dialog would drop what someone is typing in it, so a background refresh only updates the saves its
+// buttons use. Closing the dialog, or using one of its buttons, redraws it.
 let refreshTimer;
+const waiting = () => busy || refreshing || confirmDialog.open || importDialog.open;
 function softRefresh() {
-    if (busy || confirmDialog.open || importDialog.open) return;
+    if (waiting()) return;
     clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(refresh, 600);
+    refreshTimer = setTimeout(() => { if (!waiting()) refresh(true); }, 600);
 }
 window.addEventListener("storage", softRefresh);
 window.addEventListener("webgfa:saves-changed", softRefresh);
@@ -712,7 +734,8 @@ setInterval(softRefresh, 30_000);
     await refresh();
     // Tracking info is written by the scan that runs on every page. Make sure the first one finished.
     if (!engine.readState().baselineAt) {
-        await engine.recordChanges(await engine.captureData(), null, true);
+        const { data, unreadable } = await engine.captureAll();
+        await engine.recordChanges(data, null, { scope: "full", unreadable });
         await refresh();
     }
 })();

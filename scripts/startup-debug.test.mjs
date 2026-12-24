@@ -14,7 +14,13 @@ test('launcher captures toolbar and home fetches without relying on a working We
   const dir = mkdtempSync(join(tmpdir(), 'wg-debug-'));
   process.env.WEBGFA_DB = join(dir, 'debug.db');
   const site = Fastify(), bucket = Fastify();
-  let upstream;
+  let upstream, browser, db;
+  t.after(async () => {
+    await browser?.close();
+    await Promise.all([site.close(), bucket.close()]);
+    db?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
   const source = name => read(name).replaceAll('https://webgfa.ziona.dev', upstream).replaceAll('https://hwps.schoology.com', upstream + '/departed');
   bucket.get('/index.html', (_, reply) => reply.type('text/html').send(source('s3/index.html')));
   bucket.get('/sw.js', (_, reply) => reply.type('text/javascript').send(source('s3/sw.js')));
@@ -22,7 +28,7 @@ test('launcher captures toolbar and home fetches without relying on a working We
   process.env.WEBGFA_LAUNCHER_ORIGIN = launcher;
   const { registerLauncher } = await import('../src/launcher.ts');
   const { registerDebugReports } = await import('../src/debug-reports.ts');
-  const { db } = await import('../src/database.ts');
+  ({ db } = await import('../src/database.ts'));
   registerLauncher(site);
   await site.register(cookie);
   let broken, mode, uploads;
@@ -48,13 +54,7 @@ test('launcher captures toolbar and home fetches without relying on a working We
     });
   }
   upstream = await site.listen(local);
-  const browser = await chromium.launch({ args: ['--no-proxy-server', '--host-resolver-rules=MAP bucket.s3.localhost 127.0.0.1, EXCLUDE 127.0.0.1, MAP * ~NOTFOUND'] });
-  t.after(async () => {
-    await browser.close();
-    await Promise.all([site.close(), bucket.close()]);
-    db.close();
-    rmSync(dir, { recursive: true, force: true });
-  });
+  browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--no-proxy-server', '--host-resolver-rules=MAP bucket.s3.localhost 127.0.0.1, EXCLUDE 127.0.0.1, MAP * ~NOTFOUND'] });
   for (const [path, failure, saved] of [['/toolbar.html', 'http'], ['/', 'http'], ['/toolbar.html', 'network'], ['/', 'http', true]]) {
     await t.test(path + ' ' + failure + (saved ? ' saved' : ''), async sub => {
       broken = path;

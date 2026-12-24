@@ -23,7 +23,7 @@ const RUN3_LEVELS = Object.values(RUN3_PATHS).reduce((sum, count) => sum + count
  * Reads a Haxe-serialized value (haxe.Serializer), the format OpenFL's SharedObject uses in the browser.
  * Covers what Run 3's save holds: objects, strings (with back-references), numbers, booleans, null, arrays.
  */
-export function haxeUnserialize(text: string): unknown {
+export function haxeUnserialize(text: string, limit = { nulls: 100_000 }): unknown {
   let at = 0;
   const strings: string[] = [];
   const cache: unknown[] = [];
@@ -52,7 +52,8 @@ export function haxeUnserialize(text: string): unknown {
       }
       case "y": {
         const length = readInt();
-        if (text[at++] !== ":") throw new Error("Haxe: bad string");
+        // A negative length would step backwards and read the same string forever.
+        if (text[at++] !== ":" || length < 0 || at + length > text.length) throw new Error("Haxe: bad string");
         const raw = text.slice(at, at + length);
         at += length;
         let decoded = raw;
@@ -68,7 +69,9 @@ export function haxeUnserialize(text: string): unknown {
         while (text[at] !== "g") {
           if (at >= text.length) throw new Error("Haxe: unterminated object");
           const key = value();
-          object[String(key)] = value();
+          // Keys are always strings. Turning nested arrays into one can take forever, because they can repeat each other.
+          if (typeof key !== "string") throw new Error("Haxe: bad object key");
+          object[key] = value();
         }
         at++;
         return object;
@@ -78,8 +81,15 @@ export function haxeUnserialize(text: string): unknown {
         cache.push(list);
         while (text[at] !== "h") {
           if (at >= text.length) throw new Error("Haxe: unterminated array");
-          if (text[at] === "u") { at++; list.push(...new Array(readInt()).fill(null)); }
-          else list.push(value());
+          if (text[at] === "u") {
+            // A run of nulls. The count comes from the save, so a made-up one could ask for more memory than there is.
+            // All lists share the limit, because thousands of them fit in one save.
+            at++;
+            const nulls = readInt();
+            if (nulls < 0 || nulls > limit.nulls) throw new Error("Haxe: bad null run");
+            limit.nulls -= nulls;
+            for (let i = 0; i < nulls; i++) list.push(null);
+          } else list.push(value());
         }
         at++;
         return list;
@@ -90,16 +100,18 @@ export function haxeUnserialize(text: string): unknown {
   return value();
 }
 
-/** Run 3's save object, from whichever page path it was saved under (webgfa or the S3 launcher). */
-function run3Save(localStorage: Record<string, string>): Record<string, unknown> | null {
+/** Run 3's save objects, one per page path it was saved under (webgfa and the S3 launcher). */
+function run3Saves(localStorage: Record<string, string>): Record<string, unknown>[] {
+  const saves: Record<string, unknown>[] = [];
+  const limit = { nulls: 100_000 };
   for (const [key, text] of Object.entries(localStorage)) {
     if (!key.endsWith(":Run3")) continue;
     try {
-      const parsed = haxeUnserialize(text);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+      const parsed = haxeUnserialize(text, limit);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) saves.push(parsed as Record<string, unknown>);
     } catch { /* not a Run 3 save */ }
   }
-  return null;
+  return saves;
 }
 
 const adapter: Adapter = {
@@ -116,27 +128,28 @@ const adapter: Adapter = {
       id: "levels", label: "Levels completed", type: "level", sort: "desc", format: "int", keep: "max",
       description: `Levels beaten across every tunnel path (${RUN3_LEVELS} in all).`,
       period: { agg: "delta" },
-      bounds: { min: 1, max: RUN3_LEVELS, integer: true, maxJump: 100 },
+      // No maxJump on either: progress from the other site or the launcher arrives all at once.
+      bounds: { min: 1, max: RUN3_LEVELS, integer: true },
     },
     {
       id: "infinite", label: "Infinite distance", type: "score", sort: "desc", format: "int", keep: "max",
       description: "Longest Infinite Mode run, as the game shows it.",
       period: { agg: "max" },
-      bounds: { min: 1, max: 500_000, integer: true, maxJump: 100_000 },
+      bounds: { min: 1, max: 500_000, integer: true },
     },
   ],
   fromSave(data) {
-    const save = run3Save(data.localStorage);
-    if (!save) return null;
+    const saves = run3Saves(data.localStorage);
+    // The site and the launcher each keep their own copy, so every field takes the higher value.
+    const highest = (field: string) => saves.reduce((most, save) => Math.max(most, num(save[field]) ?? 0), 0);
     const out: Reading[] = [];
     let levels = 0;
     for (const [path, count] of Object.entries(RUN3_PATHS)) {
-      const progress = num(save[`explore${path}`]);
-      if (progress !== null && progress > 0) levels += Math.min(progress, count);
+      levels += Math.min(highest(`explore${path}`), count);
     }
     if (levels > 0) out.push({ stat: "levels", value: levels });
-    const best = num(save.infinite);
-    if (best !== null && best > 0) out.push({ stat: "infinite", value: Math.round(best / 30) });
+    const best = highest("infinite");
+    if (best > 0) out.push({ stat: "infinite", value: Math.round(best / 30) });
     return out.length ? out : null;
   },
 };

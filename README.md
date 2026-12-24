@@ -14,6 +14,8 @@ To configure your instance, run
 ```bash
 npm run config
 ```
+Press Enter at a question to keep the setting you have. You can run it again at any time.
+
 This site has the option to enable [Interstellar](https://github.com/UseInterstellar/Interstellar) and [WebSSH2](https://github.com/billchurch/webssh2) to run alongside it. 
 
 ### Server Deployment
@@ -30,8 +32,9 @@ network access on the first build. Use `pnpm build:chat` to rebuild Messages
 alone. WebGFA starts the chat process on a private loopback port when needed.
 The public page is `/tools/messages/`.
 
-Back up `data/chat/` along with the WebGFA database. Chat uses WebGFA login
-sessions and imports the previous Global chat history on first member access.
+Back up `data/chat/` along with the WebGFA database. `node scripts/backup-db.mjs`
+saves a checked copy of both databases, and keeps the last 14 days of each.
+Chat uses WebGFA login sessions and imports the previous Global chat history on first member access.
 Browser push uses the optional `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and
 `VAPID_SUBJECT` environment variables.
 
@@ -47,3 +50,9 @@ pm2 start ecosystem.config.cjs
 pm2 startup {YOUR STARTUP SYSTEM HERE (systemd, upstart, launchd, etc.)}
 pm2 save
 ```
+
+After an update, run `pnpm run build` and then `pm2 reload webgfa`. PM2 no longer restarts
+the site when files change, so auto-pull needs `pnpm run build && pm2 reload webgfa` as its
+restart command. If you started the site with an older `ecosystem.config.cjs`, run
+`pm2 delete webgfa`, `pm2 start ecosystem.config.cjs` and `pm2 save` once to pick up the
+new settings.

@@ -91,10 +91,12 @@ export interface GameAssetOptions {
   // Serve files that exist in this local static/games tree before the CDN copy, so edits
   // show up before `pnpm games push`. Only for development.
   localGames?: string;
-  // Says whether the site's page handler answers a GET for this URL path. It skips
-  // pages with a dot in a folder name (/games/ovo/1.4.4/index.html) and .htm pages.
+  // Says whether the site's page handler answers this URL path. It skips
+  // .htm pages and pages with a second dot in the file name.
   // Without this, every .html page is left to it.
   servesPage?: (pathname: string) => boolean;
+  // How long the CDN may take to start answering a file streamed through the server.
+  headerTimeoutMs?: number;
 }
 
 export function registerGameAssets(app: FastifyInstance, cdn: string, options: GameAssetOptions = {}) {
@@ -113,10 +115,10 @@ export function registerGameAssets(app: FastifyInstance, cdn: string, options: G
     if (options.localGames && existsSync(path.join(options.localGames, name.slice(7)))) return;
     if (entry.proxied) {
       // Pages go through handleMainRequest, which reads them with gameFile() and adds
-      // WebGFA's tags. It only takes GET, and not every page path, so the rest are
-      // served as stored, the way the static file server did when games were on disk.
+      // WebGFA's tags. It doesn't take every page path, so the rest are served
+      // as stored, the way the static file server did when games were on disk.
       const pathname = request.url.split("?")[0];
-      if (/\.html?$/i.test(name) && request.method === "GET" && (options.servesPage?.(pathname) ?? /\.html$/i.test(name))) return;
+      if (/\.html?$/i.test(name) && (options.servesPage?.(pathname) ?? /\.html$/i.test(name))) return;
       let file: string | undefined;
       try {
         file = await gameFile(name);
@@ -148,12 +150,18 @@ export function registerGameAssets(app: FastifyInstance, cdn: string, options: G
     });
     const headers: Record<string, string> = { "accept-encoding": "identity" };
     if (request.headers.range) headers.range = request.headers.range;
+    // A browser that already has the file sends its ETag, and the CDN then answers 304 without the bytes.
+    const known = request.headers["if-none-match"];
+    if (known) headers["if-none-match"] = known;
+    // Only for the wait until the CDN answers. A long download on a slow connection must not be cut off.
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(), options.headerTimeoutMs ?? 120_000);
     try {
       const response = await fetch(url, {
         method: request.method, headers, redirect: "error",
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
-      });
-      if (!response.ok && response.status !== 416) {
+        signal: AbortSignal.any([controller.signal, late.signal]),
+      }).finally(() => clearTimeout(timer));
+      if (!response.ok && response.status !== 304 && response.status !== 416) {
         await response.body?.cancel();
         return reply.code(502).send("Game file unavailable.");
       }

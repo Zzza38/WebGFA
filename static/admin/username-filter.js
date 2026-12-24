@@ -5,6 +5,9 @@ const allowed = document.getElementById("name-filter-allowed");
 const status = document.getElementById("name-filter-status");
 const matches = document.getElementById("name-filter-matches");
 const details = document.getElementById("name-filter");
+// Off until the lists have loaded: saving empty boxes would wipe both lists.
+const save = form.querySelector('[type="submit"]');
+let loads = 0;
 
 const lines = text => text.split("\n").map(line => line.trim()).filter(Boolean);
 
@@ -20,9 +23,14 @@ function render(data) {
 }
 
 async function load() {
+    const request = ++loads;
+    save.disabled = true;
     const response = await fetch("/api/admin-username-filter", { cache: "no-store" }).catch(() => null);
-    if (!response?.ok) { status.textContent = "The filter lists couldn't load."; return; }
-    render(await response.json());
+    const data = response?.ok ? await response.json().catch(() => null) : null;
+    if (request !== loads) return;
+    if (!Array.isArray(data?.blocked) || !Array.isArray(data.allowed)) { status.textContent = "The filter lists couldn't load."; return; }
+    render(data);
+    save.disabled = false;
 }
 
 details.addEventListener("toggle", () => { if (details.open) load(); });

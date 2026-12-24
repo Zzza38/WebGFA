@@ -10,6 +10,17 @@ export function releaseInfo() {
   return { version, commit };
 }
 
+/** Whether a signed push event is for the default branch. GitHub sends the JSON as it is or in a form field. */
+function pushedDefaultBranch(body: Buffer, contentType = '') {
+  try {
+    const text = body.toString('utf8');
+    const event = JSON.parse(contentType.startsWith('application/x-www-form-urlencoded') ? new URLSearchParams(text).get('payload') ?? '' : text);
+    return event.ref === 'refs/heads/' + (event.repository?.default_branch ?? 'main');
+  } catch {
+    return false;
+  }
+}
+
 export function registerWebhook(app: FastifyInstance, enabled: boolean, onPush: () => void) {
   // GitHub signs the original bytes. Keep the raw parser local to this route.
   app.register(async hook => {
@@ -23,7 +34,7 @@ export function registerWebhook(app: FastifyInstance, enabled: boolean, onPush: 
         return reply.code(401).send();
       const expected = createHmac('sha256', secret).update(request.body).digest();
       if (!timingSafeEqual(expected, Buffer.from(signature.slice(7), 'hex'))) return reply.code(401).send();
-      if (request.headers['x-github-event'] === 'push') onPush();
+      if (request.headers['x-github-event'] === 'push' && pushedDefaultBranch(request.body, request.headers['content-type'])) onPush();
       return reply.code(202).send('Accepted');
     });
   });

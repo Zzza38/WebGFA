@@ -201,7 +201,7 @@ export function registerLeaderboards(fastify: FastifyInstance) {
         return reply.send({ ok: true });
       case "restore":
         if (!name) return reply.code(400).send({ error: "Pick a player." });
-        restoreEntry(board.key, player, user.username, stat || undefined);
+        restoreEntry(board.key, player, user.username, board.adapter?.stats ?? [], stat || undefined);
         return reply.send({ ok: true });
       case "reset": {
         if (!name) return reply.code(400).send({ error: "Pick a player." });

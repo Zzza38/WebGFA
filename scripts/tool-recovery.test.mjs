@@ -152,3 +152,68 @@ test('GeForce NOW offers a separate official tab and retry during a stall, but l
     await page.frameLocator('#geforce-now-frame').getByText('Terms screen').waitFor();
     assert.equal(attempts, 2);
 });
+
+test("an app doesn't open on a sign-in another WebGFA account may have left on the device", async t => {
+    const context = await browser.newContext();
+    t.after(() => context.close());
+    await context.addInitScript(() => {
+        // An older worker that can't clear cookies.
+        const active = { postMessage: (message, [port]) => port.postMessage({ ok: false, error: 'Unknown request.' }) };
+        Object.defineProperty(navigator, 'serviceWorker', { value: Object.assign(new EventTarget(), { register: async () => ({ active }) }) });
+        window.$scramjetLoadController = () => ({ ScramjetController: class {
+            async init() {}
+            createFrame() {
+                const frame = document.createElement('iframe');
+                return Object.assign(new EventTarget(), { frame, go() { frame.src = '/viewer'; } });
+            }
+        } });
+        window.BareMux = {
+            BareMuxConnection: class { async setTransport() {} },
+            BareClient: class { async fetch() { return new Response(''); } },
+        };
+    });
+    let script = true;
+    await context.route('**/*', async route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/viewer') return route.fulfill({ contentType: 'text/html', body: 'The app' });
+        if (path === '/api/spotify-web/me') return route.fulfill({ json: { user: 'Sample' } });
+        if (path === '/api/app-logins') return route.fulfill({ json: { apps: {}, owner: 'sample-id' } });
+        if (path === '/tools/instagram/') return route.fulfill({ contentType: 'text/html', body: await asset(path + 'index.html') });
+        if (['/assets/js/scramjet-app.js', '/tools/instagram/main.js'].includes(path) || (script && path === '/assets/js/app-logins.js')) {
+            return route.fulfill({ contentType: 'text/javascript', body: await asset(path) });
+        }
+        if (path.endsWith('.css')) return route.fulfill({ contentType: 'text/css', body: await asset(path) });
+        return route.abort();
+    });
+    const visit = async owner => {
+        const page = await context.newPage();
+        page.setDefaultTimeout(5000);
+        await page.addInitScript(owner => {
+            if (location.pathname !== '/tools/instagram/') return;
+            localStorage.setItem('webgfa-app-sync.owner.instagram', owner);
+            localStorage.setItem('webgfa-app-sync.snooze.sample', String(Date.now()));
+        }, owner);
+        await page.goto(origin + '/tools/instagram/', { waitUntil: 'domcontentloaded' });
+        return page;
+    };
+    let page = await visit('someone');
+    await page.getByText(/Instagram didn't start: WebGFA couldn't clear another account's Instagram sign-in/).waitFor();
+    assert.equal(await page.locator('#instagram-frame').count(), 0);
+    await page.close();
+    page = await visit('sample');
+    await page.frameLocator('#instagram-frame').getByText('The app').waitFor();
+    await page.close();
+    // The sync script itself didn't load.
+    script = false;
+    page = await visit('someone');
+    await page.getByText(/Instagram didn't start: WebGFA couldn't check whose Instagram sign-in/).waitFor();
+    assert.equal(await page.locator('#instagram-frame').count(), 0);
+    await page.close();
+    // The name is right, but only the script can check the id beside it. Names get reused.
+    page = await visit('sample');
+    await page.getByText(/Instagram didn't start: WebGFA couldn't check whose Instagram sign-in/).waitFor();
+    await page.close();
+    await context.addInitScript(() => localStorage.removeItem('webgfa-app-sync.owner-id.instagram'));
+    page = await visit('sample');
+    await page.frameLocator('#instagram-frame').getByText('The app').waitFor();
+});

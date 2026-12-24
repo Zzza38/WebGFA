@@ -45,6 +45,8 @@ test('Unkrillion scripts see paths without the prefix, keep links inside it, and
 
 test('the Unkrillion proxy rewrites pages and scripts, renames cookies and records rounds', async t => {
   const seen = [];
+  const timeouts = {};
+  let js = 'if(location.pathname===`/unlimited`)location.href=`/`;';
   const upstream = createServer((req, res) => {
     let body = '';
     req.on('data', chunk => body += chunk).on('end', () => {
@@ -54,7 +56,7 @@ test('the Unkrillion proxy rewrites pages and scripts, renames cookies and recor
         res.end('<html><head></head><body><a href="/unlimited">U</a><a href="https://unkrillion.io/about">A</a></body></html>');
       } else if (req.url.startsWith('/assets/')) {
         res.writeHead(200, { 'content-type': 'text/javascript', etag: '"js"', 'cache-control': 'public, max-age=31536000, immutable' });
-        res.end('if(location.pathname===`/unlimited`)location.href=`/`;');
+        res.end(js);
       } else if (req.url === '/api/puzzle/today') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ puzzle: { id: 41, date: new Date().toISOString().slice(0, 10) } }));
@@ -71,6 +73,7 @@ test('the Unkrillion proxy rewrites pages and scripts, renames cookies and recor
   await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
   const mock = t.mock.method(https, 'request', (options, callback) => {
     assert.equal(options.hostname, 'unkrillion.io');
+    timeouts[options.path] = options.timeout;
     return request({ ...options, hostname: '127.0.0.1', port: upstream.address().port }, callback);
   });
   syncBuiltinESMExports();
@@ -87,11 +90,24 @@ test('the Unkrillion proxy rewrites pages and scripts, renames cookies and recor
   assert.match(page.body, /href="\/games\/unkrillion\/play\/about"/);
 
   const script = await app.inject({ url: PREFIX + '/assets/index-abc.js', headers: { 'if-none-match': '"js"' } });
-  assert.equal(script.statusCode, 200, 'rewritten scripts never answer 304');
+  assert.equal(script.statusCode, 200, 'the tag of the original file never answers 304');
   assert.equal(seen.at(-1).inm, undefined);
-  assert.equal(script.headers.etag, undefined);
+  const { etag } = script.headers;
+  assert.match(etag, /^W\/"[\w-]{27}"$/);
   assert.match(script.body, /location\.href=`\/games\/unkrillion\/play\/`/);
   assert.equal(script.headers['cache-control'], 'public, max-age=3600');
+  for (const known of [etag, etag.slice(2), `"other", ${etag}`, '*']) {
+    const again = await app.inject({ url: PREFIX + '/assets/index-abc.js', headers: { 'if-none-match': known } });
+    assert.equal(again.statusCode, 304, known);
+    assert.equal(again.body, '');
+    assert.equal(again.headers['content-length'], undefined);
+    assert.equal(again.headers.etag, etag);
+    assert.equal(again.headers['cache-control'], 'public, max-age=3600');
+  }
+  js += '//new';
+  const changed = await app.inject({ url: PREFIX + '/assets/index-abc.js', headers: { 'if-none-match': etag } });
+  assert.equal(changed.statusCode, 200, 'a changed script is sent again');
+  assert.notEqual(changed.headers.etag, etag);
 
   const worker = await app.inject({ url: PREFIX + '/__webgfa-sw.js' });
   assert.equal(worker.headers['service-worker-allowed'], PREFIX + '/');
@@ -115,4 +131,24 @@ test('the Unkrillion proxy rewrites pages and scripts, renames cookies and recor
   assert.equal(best?.value, 420);
   assert.equal(db.prepare("SELECT mode FROM unkrillion_runs WHERE run_id = 'puzzle:41'").get().mode, 'daily');
   assert.ok(users);
+  // The game waits 55 seconds for its judge.
+  assert.equal(timeouts['/api/round/submit'], 60_000);
+  assert.equal(timeouts['/'], 20_000);
+});
+
+test('a proxied game can wait longer for its API than for its pages', async t => {
+  const { registerProxiedGame } = await import('../src/proxied-game.ts');
+  const upstream = createServer((_, res) => { setTimeout(() => res.setHeader('content-type', 'application/json').end('{}'), 400); });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  const mock = t.mock.method(https, 'request', (options, callback) =>
+    request({ ...options, hostname: '127.0.0.1', port: upstream.address().port }, callback));
+  syncBuiltinESMExports();
+  const app = Fastify();
+  t.after(async () => { mock.mock.restore(); syncBuiltinESMExports(); await app.close(); upstream.closeAllConnections(); upstream.close(); });
+  const game = { name: 'Slow', upstream: 'slow.test', cookieTag: 'slow_', background: '#000', assetPrefix: '/assets/' };
+  registerProxiedGame(app, { ...game, prefix: '/quick', apiTimeout: 100 });
+  registerProxiedGame(app, { ...game, prefix: '/patient' });
+  assert.equal((await app.inject({ url: '/quick/api/judge' })).statusCode, 502);
+  assert.equal((await app.inject({ url: '/quick/page' })).statusCode, 200);
+  assert.equal((await app.inject({ url: '/patient/api/judge' })).statusCode, 200);
 });

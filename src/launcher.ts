@@ -13,6 +13,8 @@ import type { FastifyInstance } from 'fastify';
 export const LAUNCHER_ORIGIN = process.env.WEBGFA_LAUNCHER_ORIGIN || 'https://education-6f3b91.s3.us-east-2.amazonaws.com';
 
 const EXPOSED_HEADERS = [
+  // The login page compares this with the signed-in account. The typed name can be an old one (src/account-rename.ts).
+  'X-WebGFA-Username',
   'X-WebGFA-Location', 'X-WebGFA-Status', 'Accept-Ranges', 'Content-Range', 'Content-Encoding', 'Content-Disposition',
   'ETag', 'CF-Ray', 'X-WebGFA-Offline', 'Cross-Origin-Embedder-Policy', 'Cross-Origin-Opener-Policy', 'Cross-Origin-Resource-Policy',
   // The launcher's worker copies this onto the pages it serves; without it the debug menu's CPU profiler
@@ -55,6 +57,9 @@ export function registerLauncher(fastify: FastifyInstance) {
   fastify.addHook('onRequest', async (request, reply) => {
     const res = reply.raw;
     setCors(res);
+    // Someone left before the response was finished. Fastify would take that as unanswered and run the next handler,
+    // which then fails on the headers already sent and ends the process.
+    res.once('close', () => { if (!res.writableEnded) reply.hijack(); });
     if (request.headers.origin !== LAUNCHER_ORIGIN) return;
 
     if (request.method === 'OPTIONS' && request.headers['access-control-request-method']) {

@@ -105,16 +105,22 @@
         const text = JSON.stringify(storage);
         if (text === "{}" || text === lastSent) return;
         lastSent = text;
+        // The next check sends it again, unless something newer went out since.
+        const retry = () => { if (lastSent === text) lastSent = ""; };
         try {
             const response = await fetch("/api/leaderboards/guest-report", {
                 method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ game, storage }),
             });
-            if (!response.ok) return;
+            if (!response.ok) {
+                // Too soon after the last one, or a server problem. Any other refusal would only repeat.
+                if (response.status === 429 || response.status >= 500) retry();
+                return;
+            }
             const result = await response.json();
             // The first report only records what was already there; a change after that is a new score.
             if (reports++ > 0 && result.changed) show(`New ${title} score saved. Want it on the leaderboard?`);
-        } catch { /* try again next time */ }
+        } catch { retry(); }
     }
 
     // ---------- Server-recorded games: watch for a finished game ----------

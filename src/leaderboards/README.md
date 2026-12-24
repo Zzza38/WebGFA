@@ -1,8 +1,8 @@
 # Leaderboards
 
-Every game in the catalog gets a board for **plays** and **time played** (from the site's own analytics).
-A game gets its own stats once it has an **adapter**: one small file in `games/` that says which catalog
-entries feed the board, which stats it ranks, and how to read them from a player's save.
+A game gets a board once it has an **adapter**: one small file in `games/` that says which catalog
+entries feed the board, which stats it ranks, and how to read them from a player's save. Games without one
+have no board.
 
 ```
 src/leaderboards/
@@ -79,7 +79,7 @@ src/leaderboards/
 | `keep` | how a new save reading combines with the stored one: `max`/`min` keep a personal best even if the save resets; `latest` (default) takes the save's value |
 | `merge` | how a guest's value combines with the account's at signup/login (defaults to `keep`; use `sum` for counts kept per device) |
 | `across` | how several categories/versions combine under "All" (default: counts sum, others take the best) |
-| `period` | week/month boards. `{ agg: "max" }` best reading this week; `"delta"` gained this week; `"count"`/`"avg"`/`"sum"` over snapshots; `of` reads another stat |
+| `period` | week/month boards. `{ agg: "max" }` best reading this week; `"delta"` gained this week; `"count"`/`"avg"`/`"sum"` over snapshots; `of` reads another stat, or a list of them together |
 | `ratio` | `["kills", "deaths"]` computes kills / deaths per category (K/D). Define the two inputs as `hidden: true` stats |
 | `qualify` | `{ stat: "games", min: 3 }` keeps players off this ranking until they have enough of another stat |
 | `dims` | category pickers, see below |
@@ -130,9 +130,19 @@ Saves come from the browser and can be edited. Every reading goes through the st
 A value that breaks a bound is still stored but **flagged**, which keeps that player's stat off the public board until
 an admin approves it (`/admin/` → Leaderboards). An approval covers values up to the approved one, so a later,
 bigger jump is flagged again. Admins can also remove a whole entry, restore it, or reset a stat (a reset save-based
-stat ignores the save until it changes from the value it had).
-On Krillion an admin can also drop one game from Best ("Drop best game"): the run's id goes on a list
-(`lb_krillion_excluded_runs` in metadata) and every other stat still counts it.
+stat ignores the save until it changes from the value it had). Resetting a Krillion or Unkrillion player clears
+their games but keeps a removal, and their old Krillion save isn't imported again.
+On Krillion and Unkrillion an admin can also drop one game from Best ("Drop best game"): that player's run is marked
+`excluded` in the runs table and every other stat still counts it.
+
+Anyone can send a save, so `fromSave` must stay quick for a made-up one:
+
+* A length or count from the save can be negative or huge. Check it against what's left of the file before using it.
+* Limit what compressed data may unpack to, and how many items a few bytes can claim. When a save can hold several
+  copies, they share the limit, and a copy that fails to unpack uses some of it too.
+* Don't turn a parsed value into text (`String(value)`) without checking its type. Nested lists that point at each
+  other can take forever.
+* One player can have at most 1,000 values on a board. Only accept category names the game can write.
 
 Where the server can see real results (Krillion through its proxy), prefer that over saves: see `games/krillion.ts`
 (`source: "server"`, with `mergeGuest`, `reset` and its own tables).

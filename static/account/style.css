@@ -19,6 +19,10 @@
     margin-bottom: 20px;
 }
 
+#currentEmail {
+    overflow-wrap: anywhere;
+}
+
 .spam-hint {
     margin: 0 0 14px;
     padding: 10px 12px;

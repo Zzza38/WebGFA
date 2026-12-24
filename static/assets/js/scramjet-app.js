@@ -108,9 +108,12 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         "^https://([a-z0-9-]+\\.)*(primevideo\\.com|amazon\\.com|media-amazon\\.com|ssl-images-amazon\\.com|siege-amazon\\.com|aiv-cdn\\.net)/": { captureErrors: false },
     };
 
-    // App sign-in sync. Anything going wrong here leaves sync off for this visit and never stops the app opening.
+    // App sign-in sync. Anything going wrong here leaves sync off for this visit and never stops the app opening, unless
+    // this device may still hold another WebGFA account's sign-in.
     const APP = path.split("/").filter(Boolean).pop();
     let sync = null;
+    // app-logins.js didn't load, and the sign-in on this device is marked with another name or with an id only it can check.
+    let ownerUnchecked = false;
     // The Open button waits for this, so the app never opens before this account's sign-in is in place.
     let syncReady = Promise.resolve();
     async function loadSync() {
@@ -124,10 +127,14 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
                 app: APP, name, domains: syncDomains,
                 ui: { username: user, status: $("status"), start: $("start"), setStatus: text => status(text) },
             });
-            await sync.prepare();
+            // Without a prepared copy, restore() still keeps another account's sign-in from opening.
+            await sync.prepare().catch(error => console.warn(`[${frameId}] App sign-in sync is off`, error));
         } catch (error) {
             console.warn(`[${frameId}] App sign-in sync is off`, error);
             sync = null;
+            const mark = kind => { try { return localStorage.getItem(`webgfa-app-sync.${kind}.${APP}`); } catch { return null; /* blocked storage */ } };
+            const owner = mark("owner");
+            ownerUnchecked = owner !== null && (owner !== user.toLowerCase() || mark("owner-id") !== null);
         }
     }
 
@@ -241,7 +248,8 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         registration = await navigator.serviceWorker.register(script, { scope: "/scramjet/" });
         await waitForActive(registration);
         // Before the first proxied page, so it already sends this account's cookies.
-        await sync?.restore(registration).catch(error => console.warn(`[${frameId}] Couldn't load the synced sign-in`, error));
+        if (ownerUnchecked) throw new Error(`WebGFA couldn't check whose ${name} sign-in is on this device. Reload to try again.`);
+        await sync?.restore(registration);
 
         const wisp = site.replace(/^http/, "ws") + "/wisp/";
         setStage("setting transport");

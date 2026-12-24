@@ -121,6 +121,23 @@ test('WebGFA session confirmation', async t => {
     assert.equal(checks - beforeChecks, 1);
     assert.equal(await who(page), 'Student');
   });
+  await t.test("a space after the username still logs in, also when the account header can't be read", async () => {
+    for (const hidden of [false, true]) {
+      const page = await device();
+      if (hidden) await page.route(origin + '/login', async route => {
+        const response = await route.fetch();
+        const headers = response.headers();
+        delete headers['x-webgfa-username'];
+        await route.fulfill({ response, headers });
+      });
+      await page.goto(origin + '/login/');
+      await page.locator('#username').fill('Student ');
+      await page.locator('#password').fill('synthetic');
+      await page.getByRole('button', { name: 'Log in' }).click();
+      await page.getByRole('heading', { name: 'Catalog' }).waitFor();
+      assert.equal(await who(page), 'Student');
+    }
+  });
   await t.test('failed and mismatched reads never report success', async () => {
     for (const [result, text] of [[{ status: 503 }, "couldn't confirm"], [{ json: { user: 'Another' } }, 'different account']]) {
       const page = await device();

@@ -54,8 +54,8 @@ export interface StatDef {
   merge?: "max" | "min" | "sum" | "latest";
   /** How values from several categories (or versions) combine under "All". Default: count/time sum, else best. */
   across?: "max" | "min" | "sum";
-  /** Week and month boards. Leave out for all-time only. `of` reads another stat's snapshots. */
-  period?: { agg: PeriodAgg; of?: string; min?: number };
+  /** Week and month boards. Leave out for all-time only. `of` reads another stat's snapshots, or several stats' together. */
+  period?: { agg: PeriodAgg; of?: string | string[]; min?: number };
   /** value = first / second. Periods use the change in both. */
   ratio?: [string, string];
   /** Players need this much of another stat to be ranked (e.g. 3 games before an average counts). */

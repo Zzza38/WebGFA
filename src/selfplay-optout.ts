@@ -90,6 +90,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS selfplay_cores (
   by TEXT NOT NULL
 )`);
 
+// Someone who later signs up with a deleted account's name starts with the defaults.
+db.exec(`CREATE TRIGGER IF NOT EXISTS selfplay_settings_dropped AFTER DELETE ON users
+  BEGIN
+    DELETE FROM selfplay_optouts WHERE username = OLD.username;
+    DELETE FROM selfplay_optins WHERE username = OLD.username;
+    DELETE FROM selfplay_cores WHERE username = OLD.username;
+  END`);
+
 const getCores = db.prepare("SELECT cores FROM selfplay_cores WHERE username = ?");
 const putCores = db.prepare(`INSERT INTO selfplay_cores (username, cores, at, by) VALUES (?, ?, ?, ?)
   ON CONFLICT(username) DO UPDATE SET cores = excluded.cores, at = excluded.at, by = excluded.by`);

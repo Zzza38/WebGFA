@@ -27,6 +27,7 @@ class Nrbf {
   classes = new Map<number, ClassInfo>();
   root = 0;
   steps = 0;
+  items = 0;
   bytes: Uint8Array;
   constructor(bytes: Uint8Array) {
     this.bytes = bytes;
@@ -35,11 +36,13 @@ class Nrbf {
 
   u8() { return this.view.getUint8(this.at++); }
   i32() { const v = this.view.getInt32(this.at, true); this.at += 4; return v; }
-  count() {
-    const n = this.i32();
-    if (n < 0 || n > MAX_ITEMS) throw new Error("bad length");
+  /** Adds to the number of items read so far. The limit is for the whole save: a few bytes can claim many items. */
+  spend(n: number) {
+    this.items += n;
+    if (n < 0 || this.items > MAX_ITEMS) throw new Error("too many items");
     return n;
   }
+  count() { return this.spend(this.i32()); }
   string() {
     let length = 0;
     for (let shift = 0; shift < 35; shift += 7) {
@@ -109,7 +112,7 @@ class Nrbf {
         let length = 1;
         for (let i = 0; i < rank; i++) length *= this.count();
         if (arrayType >= 3) for (let i = 0; i < rank; i++) this.i32();
-        if (length > MAX_ITEMS) throw new Error("bad length");
+        this.spend(length);
         const itemType = this.u8();
         const extra = this.typeExtra(itemType);
         const items = itemType === 0 ? Array.from({ length }, () => this.primitive(extra as number)) : this.records(length);
@@ -148,6 +151,7 @@ class Nrbf {
   classValues(id: number, info: ClassInfo): NrbfObject {
     const object: NrbfObject = { $class: info.name };
     this.objects.set(id, object);
+    this.spend(info.members.length);
     info.members.forEach((member, i) => {
       object[member] = info.types[i] === 0 ? this.primitive(info.extra[i] as number) : this.record();
     });
@@ -193,6 +197,8 @@ function readSave(storage: Record<string, unknown> | null) {
   const best = typeof root.HighscoreEndless === "number" && Number.isInteger(root.HighscoreEndless) ? root.HighscoreEndless : null;
   let finished = 0;
   let seen = false;
+  // Worlds can point at the same list, so each list is only counted through once.
+  const counts = new Map<unknown[], number>();
   for (const worlds of [root.Worlds, root.SpecialWorlds]) {
     const list = parsed.deref(worlds);
     if (!Array.isArray(list)) continue;
@@ -200,7 +206,8 @@ function readSave(storage: Record<string, unknown> | null) {
       const progress = parsed.deref((parsed.deref(world) as NrbfObject | null)?.LevelProgress);
       if (!Array.isArray(progress)) continue;
       seen = true;
-      finished += progress.filter(value => typeof value === "number" && value >= 0.999).length;
+      if (!counts.has(progress)) counts.set(progress, progress.filter(value => typeof value === "number" && value >= 0.999).length);
+      finished += counts.get(progress)!;
     }
   }
   return { best, finished: seen ? finished : null };

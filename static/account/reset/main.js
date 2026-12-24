@@ -18,13 +18,19 @@ document.getElementById('resetPassword').addEventListener('click', async (event)
     requestJSON.password = password;
     requestJSON.resetID = resetID;
 
-    const resultFetch = await fetch('/api/reset-password', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(requestJSON)
-    });
+    let resultFetch;
+    try {
+        resultFetch = await fetch('/api/reset-password', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(requestJSON)
+        });
+    } catch {
+        alertText.textContent = "Couldn't reach the server. Try again.";
+        return;
+    }
 
     if (resultFetch.ok) {
         alertText.classList.add('is-ok');
@@ -37,6 +43,9 @@ document.getElementById('resetPassword').addEventListener('click', async (event)
     } else if (resultFetch.status === 403) {
         alertText.textContent = 'You do not have the proper access to change this password. Either you aren\'t and admin, or you clicked on this link.';
     } else {
-        alertText.textContent = 'Unhandled error: ' + resultFetch.statusText;
+        // The server says what's wrong in plain text. A gateway's error page is HTML, so leave that out.
+        const plain = /^text\/plain/i.test(resultFetch.headers.get('content-type') ?? '');
+        const reason = plain ? await resultFetch.text().catch(() => '') : '';
+        alertText.textContent = reason || `Something went wrong (code ${resultFetch.status}). Try again.`;
     }
 });

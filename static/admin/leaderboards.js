@@ -75,7 +75,7 @@ function boardsSection(data) {
     );
     return el("section", { className: "lb-admin-block" }, el("h3", { className: "in-section", textContent: "Boards with their own stats" }),
         el("div", { className: "stats-table-container" }, table),
-        el("p", { className: "in-note", textContent: "Every other game has a plays and playtime board. Turn one off or remove a player from it below." }));
+        el("p", { className: "in-note", textContent: "The controls below work on any of these boards, by board or game name." }));
 }
 
 function flagsSection(data) {
@@ -153,7 +153,11 @@ function anyBoardSection(data) {
         const name = playerInput.value.trim();
         const boardName = boardInput.value.trim();
         if (action === "toggle") {
-            if (boardName) act({ action, board: boardName, enabled: data.disabled.includes(boardName) });
+            if (!boardName) return;
+            const plain = text => text.replaceAll("**", "").toLowerCase();
+            const board = data.custom.find(entry => [entry.board, entry.slug, entry.title, ...entry.games].some(text => plain(text) === plain(boardName)));
+            if (board) act({ action, board: board.board, enabled: !board.enabled });
+            else window.adminDialog({ title: "That didn't work", message: `No board matches "${boardName}".`, cancel: false });
             return;
         }
         if (boardName && name) act({ action, board: boardName, name });

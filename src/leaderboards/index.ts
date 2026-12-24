@@ -1,6 +1,6 @@
 // Game leaderboards. See README.md in this folder for how to add a game.
 import { db, users } from "../database.js";
-import { mergeAnalytics } from "../player-analytics.js";
+import { mergeTasteActivity } from "../taste-activity.js";
 import { playerKey } from "../game-activity.js";
 import type { SaveData } from "../../static/assets/js/save-units.js";
 import { lastSaveHash, mergeSaveStats, observe, rememberSaveHash } from "./store.js";
@@ -127,7 +127,12 @@ export function guestReport(player: string, game: string, storage: Record<string
     if (size > 400_000) break;
     localStorage[key] = value;
   }
-  const readings = found.adapter.fromSave({ localStorage, cookies: {}, databases: [] }, { game, version: found.version });
+  let readings;
+  try {
+    readings = found.adapter.fromSave({ localStorage, cookies: {}, databases: [] }, { game, version: found.version });
+  } catch {
+    return false; // not a save the game could have written
+  }
   return readings ? observe(found.adapter, player, readings, found.version) : false;
 }
 
@@ -146,7 +151,7 @@ export function mergeGuestProgress(session: string, username: string) {
       else mergeSaveStats(adapter, guest, account);
     }
     db.transaction(() => {
-      // Plays and playtime per game (all time), then the hourly analytics behind the week/month boards.
+      // Plays and playtime per game (all time), then the play sessions and hourly analytics behind the week/month boards.
       db.prepare(`
         INSERT INTO user_game_activity (player_key, game_name, last_counted_at, plays, playtime_ms)
         SELECT ?, game_name, last_counted_at, plays, playtime_ms FROM user_game_activity WHERE player_key = ?
@@ -154,7 +159,12 @@ export function mergeGuestProgress(session: string, username: string) {
           playtime_ms = playtime_ms + excluded.playtime_ms, last_counted_at = max(last_counted_at, excluded.last_counted_at)
       `).run(account, guest);
       db.prepare("DELETE FROM user_game_activity WHERE player_key = ?").run(guest);
-      mergeAnalytics(guest, account);
+      mergeTasteActivity(guest, account);
+      // A game still open in another tab keeps counting, for the account. Tool pages stay with the guest, because
+      // their time never moves to a new login (see recordToolActivity).
+      db.prepare("UPDATE game_activity_views SET player_key = ? WHERE player_key = ? AND game_name NOT LIKE 'tool:%'").run(account, guest);
+      db.prepare("UPDATE OR IGNORE active_game_play SET player_key = ? WHERE player_key = ? AND game_name NOT LIKE 'tool:%'").run(account, guest);
+      db.prepare("DELETE FROM active_game_play WHERE player_key = ? AND game_name NOT LIKE 'tool:%'").run(guest);
     }).immediate();
   } catch (error) {
     console.error(`Leaderboard: couldn't move guest progress to ${username}:`, error);
@@ -173,10 +183,10 @@ export function startLeaderboards() {
   setImmediate(() => {
     for (const [game, { adapter }] of byGame) {
       if (adapter.source !== "save") continue;
-      const rows = db.prepare("SELECT username, data, hash, updated_at FROM game_saves WHERE game = ?").all(game) as
+      const rows = db.prepare(`SELECT username, data, hash, updated_at FROM game_saves WHERE game = ? AND NOT EXISTS
+        (SELECT 1 FROM lb_save_seen s WHERE s.game = game_saves.game AND s.player = 'account:' || game_saves.username AND s.hash = game_saves.hash)`).all(game) as
         { username: string; data: string; hash: string; updated_at: number }[];
       for (const row of rows) {
-        if (lastSaveHash(game, `account:${row.username}`) === row.hash) continue;
         try {
           saveStored(row.username, game, JSON.parse(row.data), row.hash, row.updated_at);
         } catch { /* unreadable save: skip */ }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { enqueueLoadFailure, loadReason } from "./load-failures.js";
 import { db } from "./database.js";
 // Its table and the game_report_id link must exist before the report list below joins them.
@@ -60,9 +61,11 @@ const saveReport = db.transaction((report: Omit<GameReport, "id" | "resolved_at"
 });
 const recentByReporter = db.prepare("SELECT COUNT(*) AS count FROM game_reports WHERE reporter = ? AND created_at > ?");
 const duplicate = db.prepare(`
-  SELECT 1 FROM game_reports
+  SELECT id, note FROM game_reports
   WHERE reporter = ? AND page_url = ? AND reason = ? AND resolved_at IS NULL AND created_at > ?
+  ORDER BY created_at DESC, id DESC LIMIT 1
 `);
+const setNote = db.prepare("UPDATE game_reports SET note = ? WHERE id = ?");
 const listReports = db.prepare(`
   SELECT *, (SELECT d.id FROM debug_reports d WHERE d.game_report_id = game_reports.id ORDER BY d.created_at DESC LIMIT 1) AS debug_report
   FROM game_reports
@@ -71,6 +74,14 @@ const listReports = db.prepare(`
   LIMIT 300
 `);
 const setResolved = db.prepare("UPDATE game_reports SET resolved_at = ? WHERE id = ?");
+// A finished review starts over when its resolved report is reopened. The new event id keeps the notification from
+// being skipped as a repeat of the old one.
+const reviewAgain = db.prepare(`
+  UPDATE load_failures SET event_id = ?, next_at = 0, attempts = 0, sent_at = NULL, lease = NULL, lease_until = NULL,
+    outcome = NULL, finished_at = NULL
+  WHERE report_id = ? AND finished_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM game_reports WHERE id = report_id AND resolved_at IS NOT NULL)
+`);
 
 const windowMs = 10 * 60 * 1000;
 const maxPerWindow = 8;
@@ -83,7 +94,9 @@ export function addGameReport(input: { url: unknown; title: unknown; reason: unk
   let path: string;
   try {
     const url = new URL(input.url, "https://webgfa.invalid");
-    path = url.pathname + url.search;
+    if (url.protocol !== "https:" && url.protocol !== "http:") return { ok: false, status: 400, error: "Missing page." };
+    // The admin panel links to this path. "//name" would be a link to another site.
+    path = url.pathname.replace(/^\/+/, "/") + url.search;
   } catch {
     return { ok: false, status: 400, error: "Missing page." };
   }
@@ -96,8 +109,12 @@ export function addGameReport(input: { url: unknown; title: unknown; reason: unk
   if ((recentByReporter.get(reporter, since) as { count: number }).count >= maxPerWindow) {
     return { ok: false, status: 429, error: "That's a lot of reports. Try again in a few minutes." };
   }
-  // A repeat of the same open report just counts as sent.
-  if (duplicate.get(reporter, path, input.reason, since)) return { ok: true };
+  // A repeat of the same open report just counts as sent. It can still add the note the first one left out.
+  const repeat = duplicate.get(reporter, path, input.reason, since) as { id: number; note: string } | undefined;
+  if (repeat) {
+    if (note && !repeat.note) setNote.run(note, repeat.id);
+    return { ok: true };
+  }
   const id = saveReport({ page_url: path, page_title: title || path, reason: input.reason, note, reporter, created_at: now }, queue);
   return { ok: true, id };
 }
@@ -106,6 +123,7 @@ export function gameReports(showResolved: boolean): GameReport[] {
   return listReports.all({ showResolved: showResolved ? 1 : 0 }) as GameReport[];
 }
 
-export function resolveGameReport(id: number, resolved: boolean) {
+export const resolveGameReport = db.transaction((id: number, resolved: boolean) => {
+  if (!resolved) reviewAgain.run(randomUUID(), id);
   return setResolved.run(resolved ? Date.now() : null, id).changes > 0;
-}
+});

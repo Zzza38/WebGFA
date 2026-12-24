@@ -7,7 +7,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { LAUNCHER_ORIGIN } from "./launcher.js";
 import { p2pDisabled } from "./p2p-switch.js";
 
-const PATH = "/api/p2p/signal";
+export const SIGNAL_PATH = "/api/p2p/signal";
 const MAX_PEERS = 256;
 const MAX_PEERS_PER_IP = 64;
 const MAX_HASHES = 1024;
@@ -205,7 +205,7 @@ export function registerP2P(app: FastifyInstance, moduleUrl: () => string) {
   }
 
   function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
-    if (req.url?.split("?")[0] !== PATH) return;
+    if (req.url?.split("?")[0] !== SIGNAL_PATH) return;
     if (!allowedOrigin(req)) return refuse(socket, "403 Forbidden");
     if (p2pDisabled()) return refuse(socket, "503 Service Unavailable");
     const ip = clientIp(req);
@@ -262,7 +262,8 @@ export function registerP2P(app: FastifyInstance, moduleUrl: () => string) {
       for (const [id, entry] of peer.introductions) if (entry.expires <= now) peer.introductions.delete(id);
     }
   }, 30_000).unref();
-  app.addHook("onClose", async () => {
+  // onClose waits for every open socket, so with a browser connected it would only run once the shutdown gave up.
+  app.addHook("preClose", async () => {
     clearInterval(heartbeat);
     app.server.off("upgrade", upgrade);
     for (const peer of peers.values()) peer.socket.terminate();

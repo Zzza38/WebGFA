@@ -36,13 +36,14 @@ function cacheKey(path: string, body: Uint8Array | undefined): string | null {
 
 function remember(key: string, entry: Cached) {
   const old = cache.get(key);
-  if (old) { cacheBytes -= old.body.length; cache.delete(key); }
+  if (old) { cacheBytes -= key.length + old.body.length; cache.delete(key); }
   cache.set(key, entry);
-  cacheBytes += entry.body.length;
+  // The key holds the whole form body, so it can be far bigger than the answer.
+  cacheBytes += key.length + entry.body.length;
   for (const [oldest, value] of cache) {
     if (cacheBytes <= MAX_CACHE_BYTES) break;
     cache.delete(oldest);
-    cacheBytes -= value.body.length;
+    cacheBytes -= oldest.length + value.body.length;
   }
 }
 
@@ -71,6 +72,54 @@ async function readBody(request: FastifyRequest): Promise<Buffer | null> {
   return Buffer.concat(chunks);
 }
 
+interface Answer { status: number; type: string; body: Buffer }
+const pending = new Map<string, Promise<Answer>>();
+
+/** Asks totaljerkface.com and keeps a good answer. Never rejects: a failure is an answer with an error status. */
+async function ask(target: URL, method: string, body: Uint8Array<ArrayBuffer> | undefined, key: string | null): Promise<Answer> {
+  const failed = (text: string): Answer => ({ status: 502, type: 'text/plain; charset=utf-8', body: Buffer.from(text) });
+  let upstream: Response;
+  try {
+    upstream = await fetch(target, {
+      method,
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        accept: '*/*',
+        'user-agent': 'Mozilla/5.0 (compatible; HappyWheelsHTML5)',
+      },
+      body,
+      redirect: 'error',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    return failed('totaljerkface.com is not reachable right now');
+  }
+
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    if (Number(upstream.headers.get('content-length') ?? 0) > MAX_RESPONSE_BYTES) {
+      await upstream.body?.cancel();
+      return failed('Response too large');
+    }
+    for await (const chunk of upstream.body ?? []) {
+      size += chunk.length;
+      // Leaving the loop cancels the rest.
+      if (size > MAX_RESPONSE_BYTES) return failed('Response too large');
+      chunks.push(chunk);
+    }
+  } catch {
+    return failed('totaljerkface.com stopped answering');
+  }
+
+  const answer = { status: upstream.status, type: upstream.headers.get('content-type') ?? 'text/plain', body: Buffer.concat(chunks) };
+  if (key && answer.status === 200 && answer.body.length > 0) {
+    const action = new URLSearchParams(key.split('?')[1]).get('action')!;
+    remember(key, { body: answer.body, type: answer.type, expires: Date.now() + CACHE_TTL_MS[action] });
+  }
+  return answer;
+}
+
 async function handle(request: FastifyRequest, reply: FastifyReply) {
   reply.header('Cache-Control', 'no-store');
   if (request.method !== 'GET' && request.method !== 'POST') {
@@ -91,54 +140,19 @@ async function handle(request: FastifyRequest, reply: FastifyReply) {
   const hit = key ? cache.get(key) : undefined;
   if (hit && hit.expires > Date.now()) return reply.header('Content-Type', hit.type).send(hit.body);
 
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
-  let upstream: Response;
-  try {
-    upstream = await fetch(target, {
-      method: request.method,
-      headers: {
-        'content-type': 'application/x-www-form-urlencoded',
-        accept: '*/*',
-        'user-agent': 'Mozilla/5.0 (compatible; HappyWheelsHTML5)',
-      },
-      body,
-      redirect: 'error',
-      signal,
-    });
-  } catch {
-    return reply.code(502).send('totaljerkface.com is not reachable right now');
-  }
-
-  const declared = Number(upstream.headers.get('content-length') ?? 0);
-  if (declared > MAX_RESPONSE_BYTES) {
-    await upstream.body?.cancel();
-    return reply.code(502).send('Response too large');
-  }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for await (const chunk of upstream.body ?? []) {
-      size += chunk.length;
-      if (size > MAX_RESPONSE_BYTES) {
-        await upstream.body?.cancel();
-        return reply.code(502).send('Response too large');
-      }
-      chunks.push(chunk);
+  // Players asking for the same thing at once share one upstream request. Calls without a key (saving a level) never do.
+  let asking = key ? pending.get(key) : undefined;
+  if (!asking) {
+    asking = ask(target, request.method, body, key);
+    if (key) {
+      pending.set(key, asking);
+      void asking.finally(() => pending.delete(key));
     }
-  } catch {
-    return reply.code(502).send('totaljerkface.com stopped answering');
   }
-
-  const answer = Buffer.concat(chunks);
-  const type = upstream.headers.get('content-type') ?? 'text/plain';
-  if (key && upstream.status === 200 && answer.length > 0) {
-    const action = new URLSearchParams(key.split('?')[1]).get('action')!;
-    remember(key, { body: answer, type, expires: Date.now() + CACHE_TTL_MS[action] });
-  } else if (key && hit && upstream.status === 200 && answer.length === 0) {
-    // Throttled: an expired copy beats an error.
-    return reply.header('Content-Type', hit.type).send(hit.body);
-  }
-  return reply.code(upstream.status).header('Content-Type', type).send(answer);
+  let answer = await asking;
+  // Throttled or down: an expired copy beats an error. It stays expired, so the next request asks again.
+  if (hit && (answer.status !== 200 || answer.body.length === 0)) answer = { status: 200, type: hit.type, body: hit.body };
+  return reply.code(answer.status).header('Content-Type', answer.type).send(answer.body);
 }
 
 export function registerHappyWheelsProxy(app: FastifyInstance) {

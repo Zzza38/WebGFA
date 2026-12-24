@@ -17,6 +17,9 @@ const siteKeys = new Set([
 // (static/assets/js/app-logins.js), so game saves must never copy them in plain text.
 const proxiedStorageKey = /^([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?@/i;
 const proxiedDatabase = /^https?:\/\/[^/@]+@/i;
+// EmulatorJS keeps downloaded cartridges, cores and BIOS files here, up to hundreds of MB. Its "states" database and
+// the /data/saves folder are the real saves.
+const emulatorDownloads = /^(?:ejs-(?:roms|system|bios)|EmulatorJS-(?:roms|core|bios))$/i;
 
 export function isGameStorageKey(key) {
     // Ad scripts and storage feature tests write these on every page; they aren't progress.
@@ -34,7 +37,12 @@ export function isGameDatabase(name) {
     // belong to the Scramjet proxy behind the Spotify and TikTok tools: proxy settings, not game progress, and a
     // restore into them fails because their stores are created by Scramjet, not by the backup.
     return typeof name === "string" && name !== "UnityCache" && !/^webgfa|^webgpt|^\$scramjet|^bare-?mux/i.test(name)
-        && !proxiedDatabase.test(name);
+        && !proxiedDatabase.test(name) && !emulatorDownloads.test(name);
+}
+
+/** True for a save sent by a page from before emulator downloads were left out. */
+export function holdsEmulatorDownloads(input) {
+    return Array.isArray(input?.databases) && input.databases.some(database => emulatorDownloads.test(database?.name));
 }
 
 export function emptyData() {
@@ -187,12 +195,18 @@ export function listUnits(data) {
     }
     // A bare mount folder like "/idbfs" sits above every game's own save folder.
     // It holds no progress, so it follows whichever games use that store.
+    const mounts = new Set(units.map(mountId));
     for (const unit of units) {
         if (unit.kind !== "db" || unit.group === "*" || unit.group.split("/").length !== 2) continue;
-        unit.shared = units.some(other => other !== unit && other.kind === "db" && other.db === unit.db
-            && other.store === unit.store && other.group.startsWith(unit.group + "/"));
+        unit.shared = mounts.has(unit.id);
     }
     return units;
+}
+
+// The unit id of the mount folder above a save folder: "/idbfs" for "/idbfs/game". Null for anything else.
+function mountId(unit) {
+    const parts = unit.kind === "db" ? unit.group.split("/") : [];
+    return parts.length === 3 ? unitId("db", unit.db, unit.store, "/" + parts[1]) : null;
 }
 
 // Returns only the parts of the data that belong to the given unit ids.
@@ -251,27 +265,44 @@ export function mergeData(base, extra) {
 
 // Splits data into { game: data } using ownerOf(unit) -> game name or "" for unsorted.
 export function groupData(data, ownerOf) {
-    const units = listUnits(data);
+    // Unit id -> the games it goes to. A shared mount folder goes to every game with a save folder in it.
     const owners = new Map();
-    for (const unit of units) if (!unit.shared) owners.set(unit.id, ownerOf(unit) || "");
-    for (const unit of units) {
-        if (!unit.shared) continue;
-        const games = new Set(units.filter(other => !other.shared && other.kind === "db" && other.db === unit.db
-            && other.store === unit.store && other.group.startsWith(unit.group + "/")).map(other => owners.get(other.id)));
-        owners.set(unit.id, [...games]);
-    }
-    const ids = new Map();
-    for (const [id, owner] of owners) {
-        for (const game of Array.isArray(owner) ? owner : [owner]) {
-            if (!ids.has(game)) ids.set(game, []);
-            ids.get(game).push(id);
-        }
-    }
     const groups = new Map();
-    for (const [game, list] of ids) {
-        // A game that only owns a shared mount folder has nothing real saved.
-        const real = list.some(id => !units.find(unit => unit.id === id)?.shared);
-        if (real) groups.set(game, pickUnits(data, list));
+    for (const unit of listUnits(data)) {
+        if (unit.shared) continue;
+        const game = ownerOf(unit) || "";
+        owners.set(unit.id, new Set([game]));
+        if (!groups.has(game)) groups.set(game, emptyData());
+        const mount = mountId(unit);
+        if (!mount) continue;
+        if (!owners.has(mount)) owners.set(mount, new Set());
+        owners.get(mount).add(game);
+    }
+    // One pass over the data. Picking each game's units on its own would read everything once per game.
+    for (const [key, value] of Object.entries(data.localStorage ?? {})) {
+        for (const game of owners.get(unitId("ls", key))) groups.get(game).localStorage[key] = value;
+    }
+    for (const [key, value] of Object.entries(data.cookies ?? {})) {
+        for (const game of owners.get(unitId("ck", key))) groups.get(game).cookies[key] = value;
+    }
+    for (const database of data.databases ?? []) {
+        const copies = new Map();
+        for (const store of database.stores) {
+            const parts = new Map();
+            for (const record of store.records) {
+                for (const game of owners.get(unitId("db", database.name, store.name, recordGroup(record)))) {
+                    if (!parts.has(game)) parts.set(game, []);
+                    parts.get(game).push(record);
+                }
+            }
+            for (const [game, records] of parts) {
+                if (!copies.has(game)) {
+                    copies.set(game, { ...database, stores: [] });
+                    groups.get(game).databases.push(copies.get(game));
+                }
+                copies.get(game).stores.push({ ...store, records });
+            }
+        }
     }
     return groups;
 }
@@ -285,7 +316,10 @@ const genericWords = new Set([
 ]);
 
 function squash(text) {
-    return String(text).toLowerCase().replace(/\*\*[^*]*\*\*/g, "").replace(/\([^)]*\)/g, "").replace(/[^a-z0-9]/g, "");
+    const name = String(text).toLowerCase().replace(/\*\*[^*]*\*\*/g, "");
+    // Every "(" before the last ")" has an end, so the pattern never searches the rest of a long name for nothing.
+    const end = name.lastIndexOf(")") + 1;
+    return (name.slice(0, end).replace(/\([^)]*\)/g, "") + name.slice(end)).replace(/[^a-z0-9]/g, "");
 }
 
 function candidates(name, url) {

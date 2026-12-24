@@ -8,7 +8,7 @@
 import { captureGameDatabase, captureGameDatabases, deleteGameRecords, restoreGameDatabases } from "./game-idb.js";
 import {
     buildMatcher, cleanData, dataSize, describeUnit, emptyData, groupData, guessGame, hashData,
-    isEmptyData, isGameCookie, isGameStorageKey, listUnits, mergeData, omitUnits, parseUnitId, pickUnits,
+    isEmptyData, isGameCookie, isGameDatabase, isGameStorageKey, listUnits, mergeData, omitUnits, parseUnitId, pickUnits,
 } from "./save-units.js";
 
 export { captureGameDatabase, dataSize, describeUnit, hashData, isEmptyData, listUnits };
@@ -195,16 +195,25 @@ export function captureQuick() {
     return { localStorage: local, cookies, databases: [] };
 }
 
-export async function captureData() {
+// Everything saved here, plus which databases couldn't be read: unreadable(name) -> boolean.
+// An unreadable database still holds progress, so callers must not treat it as deleted.
+export async function captureAll() {
     let databases = [];
+    const failed = new Set();
+    let listed = true;
     try {
-        databases = await captureGameDatabases();
+        databases = await captureGameDatabases(failed);
     } catch (error) {
         console.warn("Couldn't read game databases", error);
+        listed = false;
     }
     // Capture localStorage and cookies after the async IndexedDB read so they aren't stale.
     const quick = captureQuick();
-    return cleanData({ ...quick, databases });
+    return { data: cleanData({ ...quick, databases }), unreadable: name => !listed || failed.has(name) };
+}
+
+export async function captureData() {
+    return (await captureAll()).data;
 }
 
 async function removeData(data) {
@@ -352,6 +361,22 @@ export function howKnown(state, matcher, unit) {
     return matcher && guessGame(unit, matcher) ? "guessed from the name" : "unknown";
 }
 
+// Games with a known database that the capture couldn't read. Their captured data is only part of their save, so it
+// must not replace a full copy anywhere.
+export async function incompleteGames(state, unreadable) {
+    const missing = Object.keys(state.units).filter(id => id.startsWith("db:")).map(unitStubFromId)
+        .filter(unit => unit && unreadable(unit.db));
+    if (!missing.length) return new Set();
+    const matcher = missing.some(unit => !state.owners[unit.id]) ? await loadMatcher() : null;
+    return new Set(missing.map(ownerOf(state, matcher)));
+}
+
+export async function assertComplete(game, state, unreadable) {
+    if ((await incompleteGames(state, unreadable)).has(game)) {
+        throw new Error("This browser couldn't read all of this game's saves, so nothing was changed. Reload the page and try again.");
+    }
+}
+
 export async function groupLocal(data, state = readState()) {
     if (isEmptyData(data)) return new Map();
     const needsMatcher = listUnits(data).some(unit => !state.owners[unit.id]);
@@ -388,16 +413,38 @@ export function localInfo(state, data, game = undefined) {
 
 const howRank = { manual: 3, seen: 2 };
 
-function mergeOwners(local, incoming) {
+// `now` is the server's time and `ahead` is how far this device's clock runs ahead of it (see api()).
+function mergeOwners(local, incoming, { now = Date.now(), ahead = 0 } = {}) {
     let changed = false;
     for (const [unit, value] of Object.entries(incoming ?? {})) {
         const old = local[unit];
         if (!value || typeof value.game !== "string" || !howRank[value.how]) continue;
-        if (old && (howRank[old.how] > howRank[value.how] || (old.how === value.how && old.at >= value.at))) continue;
+        if (old && howRank[old.how] > howRank[value.how]) continue;
+        if (old?.how === value.how) {
+            if (old.game === value.game && old.at === value.at) continue;
+            // Choices made here are dated by this device's clock. Times the server already set also move back, which is
+            // harmless because the account has those choices. One still in the future was copied from a device with a
+            // fast clock, so the account's copy wins over it.
+            const at = old.at - ahead;
+            if (at >= value.at && at <= now) continue;
+        }
         local[unit] = { game: value.game, how: value.how, at: value.at };
         changed = true;
     }
     return changed;
+}
+
+// The server caps times from a fast clock. Taking its time for a choice it accepted lets a later correction from
+// another device win, instead of this device sending the old choice as new again. `sent` skips choices made since.
+function acceptOwners(local, sent, result) {
+    const incoming = result.owners;
+    for (const [unit, { game, how, at }] of Object.entries(sent)) {
+        const own = local[unit];
+        const value = incoming?.[unit];
+        if (own?.game !== game || own.how !== how || own.at !== at) continue;
+        if (value?.game === game && value.how === how && value.at < at) own.at = value.at;
+    }
+    mergeOwners(local, incoming, result);
 }
 
 export async function assignUnits(unitIds, game) {
@@ -412,7 +459,9 @@ export async function assignUnits(unitIds, game) {
         addLog(state, game, `You sorted ${unitIds.length === 1 ? "1 item" : unitIds.length + " items"} into this game`, at);
     });
     emitSavesChanged({ reason: "assign", game });
-    if (await currentUser()) await api("/api/saves/owners", { owners }).catch(() => {});
+    if (!await currentUser()) return;
+    const result = await sendOwners(owners).catch(() => null);
+    if (result) await updateState(state => acceptOwners(state.owners, owners, result));
 }
 
 // ---------- Watching for changes ----------
@@ -497,7 +546,7 @@ function guessGameFromId(id, matcher) {
 // Compares the current saves with what was seen last time. New, changed, or deleted pieces get
 // their exact change time, the site address, and (when known) the game that wrote them.
 // `options` may be a boolean (true = "full", false = "quick") or
-// `{ scope?: "full" | "quick" | { db: string }, unitTimes?: Map<string, number> | Record<string, number>, detectedAt?: number, capturedSeq?: number, matcher?: Function }`.
+// `{ scope?: "full" | "quick" | { db: string }, unitTimes?: Map<string, number> | Record<string, number>, detectedAt?: number, capturedSeq?: number, matcher?: Function, unreadable?: (db: string) => boolean }`.
 export async function recordChanges(data, attribute, options = true) {
     const opts = typeof options === "boolean"
         ? { scope: options ? "full" : "quick" }
@@ -508,6 +557,7 @@ export async function recordChanges(data, attribute, options = true) {
         ? opts.detectedAt : null;
     const capturedSeq = typeof opts.capturedSeq === "number" ? opts.capturedSeq : undefined;
     const matcher = opts.matcher ?? cachedMatcher;
+    const unreadable = opts.unreadable ?? (() => false);
 
     const rawUnits = listUnits(data);
     const units = scope && typeof scope === "object" && typeof scope.db === "string"
@@ -564,6 +614,11 @@ export async function recordChanges(data, attribute, options = true) {
         const present = new Set(units.map(unit => unit.id));
         for (const id of Object.keys(state.units)) {
             if (present.has(id) || !inScope(id, scope)) continue;
+            const db = id.startsWith("db:") ? parseUnitId(id)?.db : undefined;
+            // An older version tracked databases that no longer count as saves. Nothing changed on this device, so that is no
+            // change to record. The entry stays: an old page, or a rollback, that didn't find it would date the database
+            // now and let an old save here replace a newer one in the account.
+            if (db !== undefined && (unreadable(db) || !isGameDatabase(db))) continue;
             const prev = state.units[id];
             delete state.units[id];
             dirty = true;
@@ -639,7 +694,10 @@ export function currentUser(refresh = false) {
     return userPromise;
 }
 
+// Answers with the server's time (`now`) also get `ahead`, how far this device's clock runs ahead of it. Measured from
+// when the request started, so a slow connection never makes a correct clock look fast.
 async function api(path, payload) {
+    const startedAt = Date.now();
     const response = await fetch(new URL(path, home), payload === undefined ? { cache: "no-store" } : {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
     });
@@ -651,6 +709,7 @@ async function api(path, payload) {
         error.data = data;
         throw error;
     }
+    if (typeof data?.now === "number") data.ahead = Math.max(0, startedAt - data.now);
     return data;
 }
 
@@ -663,21 +722,31 @@ export async function downloadAccount(games) {
     return (await api("/api/saves/download", { games })).games;
 }
 
-// Uploads games. `entries` = [{ game, data, updatedAt, force }]. Returns the server's verdicts.
+// The server's limit for one game (GAME_SAVE_LIMIT in src/saves.ts), in UTF-8 bytes.
+const GAME_SAVE_LIMIT = 10 * 1024 * 1024;
+
+// Uploads games. `entries` = [{ game, data, updatedAt, force, baseHash }]. Returns the server's verdicts.
+// `baseHash` is the synced hash the caller compared this data with.
 export async function uploadGames(entries, user) {
     if (!entries.length) return {};
     const state = readState();
     const synced = state.synced[user] ?? {};
     const payload = entries.map(entry => ({
         game: entry.game, data: entry.data, updatedAt: entry.updatedAt || 0,
-        baseHash: synced[entry.game] ?? "", force: Boolean(entry.force),
+        baseHash: entry.baseHash ?? synced[entry.game] ?? "", force: Boolean(entry.force),
     }));
+    const results = {};
     // Keep each request comfortably under the server's size limit.
     const batches = [];
     let batch = [];
     let size = 0;
+    const encoder = new TextEncoder();
     for (const entry of payload) {
-        const entrySize = dataSize(entry.data);
+        const entrySize = encoder.encode(JSON.stringify(entry.data)).length;
+        if (entrySize > GAME_SAVE_LIMIT) {
+            results[entry.game] = { status: "too-large", size: entrySize };
+            continue;
+        }
         if (batch.length && size + entrySize > 8 * 1024 * 1024) {
             batches.push(batch);
             batch = [];
@@ -687,11 +756,22 @@ export async function uploadGames(entries, user) {
         size += entrySize;
     }
     if (batch.length) batches.push(batch);
-    const results = {};
+    let failure = null;
     for (const part of batches) {
-        const response = await api("/api/saves/upload", { games: part, source: currentSource() });
-        Object.assign(results, response.results);
+        try {
+            const response = await api("/api/saves/upload", { games: part, source: currentSource() });
+            Object.assign(results, response.results);
+        } catch (error) {
+            if (error.status !== 413) {
+                failure = error;
+                break;
+            }
+            // One game being too big must not hold back the others in its request.
+            if (part.length > 1) batches.push(...part.map(entry => [entry]));
+            else results[part[0].game] = { status: "too-large" };
+        }
     }
+    // Record what the server accepted even when a later request failed.
     await updateState(next => {
         const map = next.synced[user] ??= {};
         for (const [game, result] of Object.entries(results)) {
@@ -701,33 +781,42 @@ export async function uploadGames(entries, user) {
             }
         }
     });
+    if (failure) throw failure;
     return results;
 }
 
+// Returns { deleted, kept }. `kept` lists games the server didn't delete because a copy wouldn't fit. Games that were
+// already gone are in neither.
 export async function deleteFromAccount(games, user) {
-    const { deleted } = await api("/api/saves/delete", { games });
+    const { deleted, kept = [] } = await api("/api/saves/delete", { games });
     await updateState(state => {
         for (const game of deleted) {
             delete state.synced[user]?.[game];
             addLog(state, game, "Deleted from your account (a copy was kept as a save state)");
         }
     });
-    return deleted;
+    return { deleted, kept };
+}
+
+// The server compares `now` with its own clock to work out when each choice was really made.
+function sendOwners(owners) {
+    return api("/api/saves/owners", { owners, now: Date.now() });
 }
 
 export async function pushOwners(user) {
     const state = readState();
-    const result = await api("/api/saves/owners", { owners: state.owners });
+    const result = await sendOwners(state.owners);
     await updateState(next => {
-        mergeOwners(next.owners, result.owners);
+        acceptOwners(next.owners, state.owners, result);
         next.ownersDirty = false;
     });
     return user;
 }
 
-export async function pullOwners(owners) {
+// `account` is an accountOverview() answer.
+export async function pullOwners(account) {
     let changed = false;
-    await updateState(state => { changed = mergeOwners(state.owners, owners); });
+    await updateState(state => { changed = mergeOwners(state.owners, account.owners, account); });
     return changed;
 }
 
@@ -830,8 +919,10 @@ function exclusiveData(groups, game) {
 // `meta` = { from: "account" | "file" | "state", source, updatedAt, label }
 export async function applyGame(game, incoming, meta, user) {
     const clean = cleanData(incoming);
+    if (isEmptyData(clean)) throw new Error("That copy has no game progress in it, so nothing was changed.");
     const initialState = readState();
-    const initialCurrent = await captureData();
+    const { data: initialCurrent, unreadable } = await captureAll();
+    await assertComplete(game, initialState, unreadable);
     const initialGroups = await groupLocal(initialCurrent, initialState);
     const initialMine = initialGroups.get(game) ?? emptyData();
     const initialHash = hashData(initialMine);
@@ -846,7 +937,8 @@ export async function applyGame(game, incoming, meta, user) {
     const matcher = await loadMatcher();
     await withLock(async () => {
         const state = readState();
-        const current = await captureData();
+        const { data: current, unreadable: nowUnreadable } = await captureAll();
+        await assertComplete(game, state, nowUnreadable);
         const groups = groupData(current, ownerOf(state, matcher));
         if (hashData(groups.get(game) ?? emptyData()) !== initialHash) {
             throw new Error("This game's save changed during the backup. Close the game and try again.");
@@ -898,14 +990,16 @@ export async function applyGame(game, incoming, meta, user) {
 }
 
 export async function removeGameFromDevice(game, user) {
-    const initialCurrent = await captureData();
+    const { data: initialCurrent, unreadable } = await captureAll();
+    await assertComplete(game, readState(), unreadable);
     const initialMine = (await groupLocal(initialCurrent)).get(game);
     if (!initialMine || isEmptyData(initialMine)) return;
     await createState({ user, game, name: "Before deleting from this device", data: initialMine, auto: true });
     const matcher = await loadMatcher();
     await withLock(async () => {
         const state = readState();
-        const current = await captureData();
+        const { data: current, unreadable: nowUnreadable } = await captureAll();
+        await assertComplete(game, state, nowUnreadable);
         const mine = exclusiveData(groupData(current, ownerOf(state, matcher)), game);
         if (!mine || isEmptyData(mine)) return;
         await runSuppressed(async () => {
@@ -991,23 +1085,33 @@ export function compareGame({ local, account, base }) {
     return "none";
 }
 
+// `incomplete` lists games whose data here is only partly readable. Never upload those.
 export async function snapshotOverview(user, { record = true, attribute = null } = {}) {
-    const initialState = readState();
-    const capturedSeq = initialState.writeSeq ?? 0;
-    const data = await captureData();
-    if (record) {
-        const hasUnowned = listUnits(data).some(unit => !initialState.owners[unit.id])
-            || Object.keys(initialState.units ?? {}).some(id => !initialState.owners[id]);
-        const matcher = hasUnowned ? await loadMatcher().catch(() => null) : null;
-        await recordChanges(data, attribute, { scope: "full", capturedSeq, matcher });
+    for (let attempt = 0; ; attempt++) {
+        const initialState = readState();
+        const capturedSeq = initialState.writeSeq ?? 0;
+        const { data, unreadable } = await captureAll();
+        if (record) {
+            const hasUnowned = listUnits(data).some(unit => !initialState.owners[unit.id])
+                || Object.keys(initialState.units ?? {}).some(id => !initialState.owners[id]);
+            const matcher = hasUnowned ? await loadMatcher().catch(() => null) : null;
+            await recordChanges(data, attribute, { scope: "full", capturedSeq, matcher, unreadable });
+        }
+        const state = readState();
+        // The hashes synced before the capture. Later ones may describe a copy another tab uploaded since then.
+        state.synced = initialState.synced;
+        const account = user ? await accountOverview() : null;
+        if (account?.owners) await pullOwners(account);
+        const latest = readState();
+        if ((latest.writeSeq ?? 0) !== capturedSeq) {
+            // Another tab loaded or deleted a save meanwhile, so this capture is out of date.
+            if (attempt < 2) continue;
+            throw new Error("Your saves changed while they were being checked. Try again.");
+        }
+        state.owners = latest.owners;
+        const groups = await groupLocal(data, state);
+        return { state, data, groups, account, incomplete: await incompleteGames(state, unreadable) };
     }
-    let state = readState();
-    const account = user ? await accountOverview() : null;
-    if (account?.owners && await pullOwners(account.owners)) {
-        state = readState();
-    }
-    const groups = await groupLocal(data, state);
-    return { state, data, groups, account };
 }
 
 export { mergeData, pickUnits };

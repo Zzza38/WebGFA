@@ -57,6 +57,42 @@ test('innocent names pass (the Scunthorpe problem)', () => {
   for (const name of innocent) assert.equal(filter.usernameAllowed(name), true, `${name} should pass`);
 });
 
+test('game names that only look like slurs pass, and the slurs behind them stay blocked', () => {
+  for (const name of ['CookieClicker', 'Clicker', 'ClickerKing', 'Kicker', 'Kickers', 'KickedOut', 'clicked_it', 'HellRider', 'Hell', 'Hello']) {
+    assert.equal(filter.usernameAllowed(name), true, `${name} should pass`);
+  }
+  for (const name of ['urvy', 'x1xr', 'xvpxr'].map(rot13)) assert.equal(filter.usernameAllowed(name), false, `should block ${rot13(name)} (ROT13)`);
+});
+
+test('phrases that run together into a blocked word pass, and the word itself stays blocked', () => {
+  for (const name of ['PushIt', 'SmashIt', 'CashItIn', 'CrashIt', 'CrushIt', 'TrashIt', 'WashIt', 'WishItWas', 'finishit', 'PunishIt', 'boss_hit', 'his_hits']) {
+    assert.equal(filter.usernameAllowed(name), true, `${name} should pass`);
+  }
+  for (const name of ['fuvg', 'f_u_v_g', 'fu1g', 'Ovt_Fuvg', 'ohyyfuvg', 'ubefrfuvg', 'ubylfuvg', 'rngfuvg', 'qbtfuvg', 'guvf_fuvg', 'uvf_fuvg', 'vzfuvg',
+    'zlfuvg', 'cvrprbsfuvg', 'KkfuvgKk'].map(rot13)) {
+    assert.equal(filter.usernameAllowed(name), false, `should block ${rot13(name)} (ROT13)`);
+  }
+});
+
+test('a blocked word that starts its own part of the name is blocked, even when it completes an allowed phrase', () => {
+  for (const name of ['uv_fuvg', 'Uv_Fuvg', 'UvFuvg', 'UvFUVG', 'bu_uv_fuvg', 'qryuv_fuvg', 'ch_fuvg', 'ChFUVG', 'obf_fuvg', 'pen_fuvg', 'Gen-fuvg',
+    'uv_fuvgf', 'uv_f_u_v_g', 'ch f u v g'].map(rot13)) {
+    assert.equal(filter.usernameAllowed(name), false, `should block ${rot13(name)} (ROT13)`);
+  }
+  for (const name of ['push_it', 'Crash_It', 'Boss_Hit', 'this_hit', 'Big_Shiitake', 'Cookie_Clicker', 'I_Push_It']) {
+    assert.equal(filter.usernameAllowed(name), true, `${name} should pass`);
+  }
+});
+
+test('a very long name is refused without a long check, and an existing one can still be listed', () => {
+  const started = performance.now();
+  assert.equal(filter.usernameAllowed('c'.repeat(20_000) + 'x'), false);
+  filter.blockedWord('c'.repeat(20_000) + 'x');
+  assert.equal(filter.blockedWord('player_' + 'a_'.repeat(5000)), null);
+  assert.ok(filter.blockedWord(rot13('ovt_shpx_') + 'a_'.repeat(5000)));
+  assert.ok(performance.now() - started < 1000);
+});
+
 test('admins can add and remove blocked and allowed words', () => {
   assert.equal(filter.usernameAllowed('Bananaman'), true);
   const { blocked, allowed } = filter.filterLists();
@@ -65,6 +101,7 @@ test('admins can add and remove blocked and allowed words', () => {
   assert.equal(filter.usernameAllowed('B4N4N4'), false);
   filter.setFilterLists([...blocked, 'banana'], [...allowed, 'bananaman']);
   assert.equal(filter.usernameAllowed('Bananaman'), true, 'an allowed word wins');
+  assert.equal(filter.usernameAllowed('Banana_Man'), true, 'however it is split up');
   assert.equal(filter.usernameAllowed('Bananas'), false, 'but only that word');
   filter.setFilterLists(blocked.filter(entry => entry !== rot13('=nff')), allowed);
   assert.equal(filter.usernameAllowed(rot13('ovt_nff')), true, 'a removed default no longer blocks');

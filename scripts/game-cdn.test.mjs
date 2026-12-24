@@ -15,7 +15,7 @@ const script = '/games/2048/js/application.js';
 const real = await readGameFile(script, null);
 const rewrittenScript = '/games/2048/js/tile.js';
 const stored = await readGameFile(rewrittenScript, null);
-// A page the site's page handler doesn't take: its folder name has a dot.
+// A page the handler in this test doesn't take: its folder name has a dot.
 const dottedPage = '/games/ovo/1.4.4/index.html';
 const dottedBytes = await readGameFile(dottedPage, null);
 const cache = mkdtempSync(path.join(os.homedir(), '.cache', 'webgfa-game-cache-test-'));
@@ -99,7 +99,7 @@ test('pages the page handler skips are still served, as stored', async t => {
   const app = Fastify();
   t.after(() => app.close());
   await app.register(fastifyStatic, { root: path.resolve('static'), serve: false });
-  // The same rule the server passes: no dots in folder names.
+  // A rule with no dots in folder names. The server's own rule leaves out .htm pages.
   registerGameAssets(app, 'http://127.0.0.1:' + cdn.address().port, {
     servesPage: pathname => /^\/([^/?.#]+\/)*[^/?.#]+\.html$/.test(pathname),
   });
@@ -110,12 +110,23 @@ test('pages the page handler skips are still served, as stored', async t => {
   assert.match(dotted.headers['content-type'], /text\/html/);
   assert.deepEqual(dotted.rawPayload, dottedBytes);
 
-  // A plain page is left to the page handler for GET and answered from the cache for HEAD.
+  // A plain page is left to the page handler, for GET and for HEAD.
   assert.equal((await app.inject({ url: '/games/2048/index.html' })).body, 'from the page handler');
+  assert.equal((await app.inject({ method: 'HEAD', url: '/games/2048/index.html' })).headers['content-length'], '21');
   const head = await app.inject({ method: 'HEAD', url: dottedPage });
   assert.equal(head.statusCode, 200);
   assert.equal(head.body, '');
   assert.equal(Number(head.headers['content-length']), dottedBytes.length);
+});
+
+test('games that load a shared copy of a script have it in their own folder', () => {
+  const required = gameAsset('/games/vendor-weblfg/fbwg1/bower_components/requirejs/require.js');
+  for (const game of ['fireboy-and-watergirl', 'fireboy-and-watergirl-2', 'fireboy-and-watergirl-3', 'fireboy-and-watergirl-4']) {
+    assert.deepEqual(gameAsset(`/games/${game}/bower_components/requirejs/require.js`), required, game);
+  }
+  assert.deepEqual(gameAsset('/games/smart-ball/loader.js'), gameAsset('/games/99v-games/emu/data/loader.js'));
+  // The page at the old link asks for files its bundle doesn't have.
+  assert.equal(gamesFor(false)['Slendytubbies 1'], '/games/bundle-files/a40eb26e69beb7e6222c/1/index.html');
 });
 
 test('every game in the catalog has its page pinned in game-assets.json', () => {

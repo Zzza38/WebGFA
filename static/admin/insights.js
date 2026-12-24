@@ -3,6 +3,7 @@
 
 import { bindPoint, showTip, hideTip } from "./chart-tip.js";
 import { labelRows, mobileSort } from "./tables.js";
+import { loadCovers } from "./covers.js";
 
 // Every boundary and label uses the viewer's zone; the server cuts days at local midnight in it.
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -73,25 +74,6 @@ async function api(route, params = {}) {
     if (response.status === 404) return null;
     if (!response.ok) throw new Error("Request failed (" + response.status + ")");
     return response.json();
-}
-
-let coverMap;
-function covers() {
-    coverMap ??= Promise.allSettled(["catalog-imports", "game-artwork-sources", "game-artwork", "game-artwork-cdn"].map(async name => {
-        const response = await fetch("/assets/json/" + name + ".json");
-        if (!response.ok) throw new Error();
-        return response.json();
-    })).then(results => {
-        const map = new Map();
-        for (const result of results) if (result.status === "fulfilled") {
-            for (const [name, record] of Object.entries(result.value)) {
-                const src = typeof record === "string" ? record : record?.image;
-                if (typeof src === "string" && /^(https?:\/\/|\/)/i.test(src)) map.set(name, src);
-            }
-        }
-        return map;
-    });
-    return coverMap;
 }
 
 function cover(name, map) {
@@ -456,13 +438,18 @@ function historyNote(since, sessionsSince) {
 
 const dashboard = document.getElementById("dashboard-body");
 let dashboardLoaded = false;
+let dashboardRequest = 0;
 async function loadDashboard() {
+    const request = ++dashboardRequest;
+    const days = state.days;
     dashboardLoaded = true;
     dashboard.classList.add("in-loading");
     let data;
     try {
-        data = await api("overview", { days: state.days });
+        data = await api("overview", { days });
+        if (request !== dashboardRequest) return;
     } catch (error) {
+        if (request !== dashboardRequest) return;
         dashboard.classList.remove("in-loading");
         dashboard.replaceChildren(h("p", { class: "in-empty" }, "Couldn't load the dashboard. " + error.message));
         return;
@@ -485,7 +472,7 @@ async function loadDashboard() {
         placeholder: "Search players or guest ids…",
         empty: "No players in this range.",
         toolbar: kindSelect(),
-        source: ({ page, sort, dir, q }) => api("players", { days: state.days, page, sort, dir, q, kind: kindFilter.value })
+        source: ({ page, sort, dir, q }) => api("players", { days, page, sort, dir, q, kind: kindFilter.value })
             .then(r => ({ rows: r.rows, total: r.total })),
         pageSize: 25,
     });
@@ -550,13 +537,18 @@ function toolTable(rows, range) {
 
 const gamesBody = document.getElementById("games-body");
 let gamesLoaded = false;
+let gamesRequest = 0;
 async function loadGames() {
+    const request = ++gamesRequest;
+    const days = state.days;
     gamesLoaded = true;
     gamesBody.classList.add("in-loading");
     let data, map;
     try {
-        [data, map] = await Promise.all([api("games", { days: state.days }), covers()]);
+        [data, map] = await Promise.all([api("games", { days }), loadCovers()]);
+        if (request !== gamesRequest) return;
     } catch (error) {
+        if (request !== gamesRequest) return;
         gamesBody.classList.remove("in-loading");
         gamesBody.replaceChildren(h("p", { class: "in-empty" }, "Couldn't load game stats. " + error.message));
         return;
@@ -568,7 +560,7 @@ async function loadGames() {
     const ms = active.reduce((a, g) => a + g.windowMs, 0);
     const withSessions = list.filter(g => g.sessions);
     const avg = withSessions.length ? withSessions.reduce((a, g) => a + g.avgMs * g.sessions, 0) / withSessions.reduce((a, g) => a + g.sessions, 0) : null;
-    const range = state.days + "d";
+    const range = days + "d";
     const table = dataTable({
         columns: [
             { key: "name", label: "Game", firstDir: "asc", className: "in-game-cell", value: g => plain(g.name).toLowerCase(),
@@ -657,7 +649,7 @@ async function showPlayer(key) {
     sheetLoading(guest ? "Guest " + key.slice(6, 12) : key.replace(/^account:/, ""));
     let data, map;
     try {
-        [data, map] = await Promise.all([api("player", { key }), covers()]);
+        [data, map] = await Promise.all([api("player", { key }), loadCovers()]);
     } catch (error) {
         if (request === sheetRequest) sheetBody.append(h("p", { class: "in-empty" }, "Couldn't load this player. " + error.message));
         return;
@@ -819,7 +811,7 @@ async function showGame(name) {
     sheetLoading(plain(name));
     let data, map;
     try {
-        [data, map] = await Promise.all([api("game", { name, days: state.days }), covers()]);
+        [data, map] = await Promise.all([api("game", { name, days: state.days }), loadCovers()]);
     } catch (error) {
         if (request === sheetRequest) sheetBody.append(h("p", { class: "in-empty" }, "Couldn't load this game. " + error.message));
         return;
@@ -843,7 +835,7 @@ function renderGame(d, map) {
             { key: "ms", label: "Playtime", align: "right", render: r => fmt.dur(r.ms) },
             { key: "last", label: "Last played", align: "right", render: r => fmt.ago(r.last) },
         ],
-        source: d.topPlayers, sort: "ms", pageSize: 10, searchText: r => r.name + " " + r.player, placeholder: "Search players…", empty: "Nobody has played this yet.",
+        source: d.topPlayers, sort: "ms", pageSize: 10, searchText: r => r.name + " " + r.player.replace(/^(?:account|guest):/, ""), placeholder: "Search players…", empty: "Nobody has played this yet.",
     });
     const rangeEl = rangeControl(() => showGame(d.name));
     sheetBody.replaceChildren(

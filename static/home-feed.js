@@ -52,6 +52,10 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
     let liveSuggestions = [];
     const timers = new Map();
     const seen = new Set();
+    // Dismissed from this batch. The server only ranks these lower, so later pages can still include them.
+    let dismissed = new Set();
+    // Discoveries a refresh asked to replace. Later pages must ask the same way, or their order shifts.
+    let avoid = [];
     const pending = new Set();
     let flushTimer;
     let observer;
@@ -64,6 +68,10 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
         store(key, { tab, batch, lastSeen: leftAt ?? Date.now(), y: scrollY, count: rendered,
             favoritesX: favoritesList.scrollLeft, discoveriesX: discoveryList.scrollLeft,
             feedY: feedScroll.scrollTop, catalogY: catalogScroll.scrollTop, query: searchInput.value });
+    }
+
+    function saveCards() {
+        if (profile) store(snapshotKey, { batch, feed, gridTotal, gridOffset, dismissed: [...dismissed], avoid });
     }
 
     function flush() {
@@ -130,6 +138,16 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
         button.disabled = true;
         try {
             await post({ type: 'similar', game: item.name, source: '' });
+            const same = other => other.kind === item.kind && other.name === item.name;
+            dismissed.add(item.kind + ':' + item.name);
+            feed.discoveries = feed.discoveries.filter(other => !same(other));
+            const index = feed.grid.findIndex(same);
+            if (index >= 0) {
+                feed.grid.splice(index, 1);
+                if (index < rendered) rendered--;
+            }
+            saveCards();
+            savePosition();
             wrapper.classList.add('feed-card--dismissed');
             setTimeout(() => wrapper.remove(), 220);
             byId('feed-status').textContent = 'You’ll see fewer games like ' + plainName(item.name) + '.';
@@ -185,6 +203,7 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
         if (gridLoading) return gridLoading;
         const activeBatch = batch;
         const params = new URLSearchParams({ seed: activeBatch, home: 'true', parts: 'grid', offset: String(gridOffset), limit: '180' });
+        for (const name of avoid) params.append('avoid', name);
         gridLoading = (async () => {
             try {
                 const response = await fetch('/api/recommendations?' + params, { cache: 'no-store' });
@@ -193,7 +212,7 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
                 if (batch !== activeBatch || !Array.isArray(data?.grid)) return;
                 gridOffset += data.grid.length;
                 if (typeof data.gridTotal === 'number') gridTotal = data.gridTotal;
-                const existing = new Set([...feed.favorites, ...feed.discoveries, ...feed.grid].map(i => i.kind + ':' + i.name));
+                const existing = new Set([...dismissed, ...[...feed.favorites, ...feed.discoveries, ...feed.grid].map(i => i.kind + ':' + i.name)]);
                 for (const item of data.grid) {
                     if (available(item) && !existing.has(item.kind + ':' + item.name)) {
                         existing.add(item.kind + ':' + item.name);
@@ -201,7 +220,7 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
                     }
                 }
                 if (!data.grid.length) gridOffset = gridTotal;
-                if (profile) store(snapshotKey, { batch, feed, gridTotal, gridOffset });
+                saveCards();
             } catch { /* keep current grid */ } finally {
                 gridLoading = null;
                 more.hidden = rendered >= feed.grid.length && gridOffset >= gridTotal;
@@ -294,6 +313,8 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
         const params = new URLSearchParams({ seed: batch, home: 'true' });
         if (canResume) params.set('parts', 'resume');
         else params.set('limit', '108');
+        // load() resumes with the same list, so the answer has to leave out the same games.
+        if (saved?.batch === batch && Array.isArray(saved.avoid)) for (const name of saved.avoid) params.append('avoid', name);
         const promise = fetch('/api/recommendations?' + params, { cache: 'no-store' })
             .then(response => {
                 if (!response.ok) throw new Error('Feed unavailable');
@@ -310,7 +331,8 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
         const nextBatch = refresh || !resume ? batchId() : batch;
         const resumeWithGrid = Boolean(resume && old?.grid?.length);
         const params = new URLSearchParams({ seed: nextBatch, home: 'true' });
-        if (refresh) for (const item of old?.discoveries ?? []) params.append('avoid', item.name);
+        const nextAvoid = refresh ? (old?.discoveries ?? []).map(item => item.name) : resume ? avoid : [];
+        for (const name of nextAvoid) params.append('avoid', name);
         if (resumeWithGrid) params.set('parts', 'resume');
         else params.set('limit', '108');
         refreshButton.disabled = true;
@@ -333,7 +355,7 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
                 const retained = old.discoveries.filter(item => !played.has(item.name));
                 for (const item of fresh.discoveries) {
                     if (retained.length >= old.discoveries.length) break;
-                    if (!retained.some(oldItem => oldItem.name === item.name)) retained.push(item);
+                    if (!dismissed.has(item.kind + ':' + item.name) && !retained.some(oldItem => oldItem.name === item.name)) retained.push(item);
                 }
                 fresh.discoveries = retained;
                 fresh.grid = old.grid.filter(item => !retained.some(pick => pick.name === item.name));
@@ -347,8 +369,12 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
             flush();
             feed = fresh;
             batch = nextBatch;
-            if (!resume) seen.clear();
-            if (profile) store(snapshotKey, { batch, feed, gridTotal, gridOffset });
+            avoid = nextAvoid;
+            if (!resume) {
+                seen.clear();
+                dismissed.clear();
+            }
+            saveCards();
             status.textContent = feed.grid.length || feed.discoveries.length || feed.favorites.length ? '' : 'No games available yet.';
         } catch {
             if (id !== requestId) return;
@@ -392,6 +418,8 @@ export function createHomeFeed({ searchInput, createCatalogTile, setGameLink, ap
             const saved = stored(snapshotKey);
             if (saved?.batch === batch) {
                 try {
+                    dismissed = new Set(Array.isArray(saved.dismissed) ? saved.dismissed : []);
+                    avoid = Array.isArray(saved.avoid) ? saved.avoid : [];
                     feed = checked(saved.feed);
                     gridTotal = typeof saved.gridTotal === 'number' ? saved.gridTotal : feed.grid.length;
                     gridOffset = typeof saved.gridOffset === 'number' ? saved.gridOffset : feed.grid.length;

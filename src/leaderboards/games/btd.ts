@@ -77,19 +77,33 @@ function btd4SavedGame(so: Record<string, unknown>): Reading | null {
   if (!Array.isArray(saved)) return null;
   const round = num(saved[0]);
   const track = num(saved[2]);
-  const difficulty = ({ easy: "Easy", medium: "Medium", hard: "Hard" } as Record<string, Difficulty>)[String(saved[3])];
+  // Nothing but text here: made-up nested lists can repeat each other, and turning those into text takes forever.
+  const difficulty = typeof saved[3] === "string" ? ({ easy: "Easy", medium: "Medium", hard: "Hard" } as Record<string, Difficulty>)[saved[3]] : undefined;
   // Sandbox and Apopalypse games can be saved too, but their rounds aren't the normal waves.
   if (saved[6] !== "normalmode" || round === null || track === null || !difficulty || !BTD4_TRACKS[track]) return null;
   if (!Number.isInteger(round) || round < 1 || round > BTD4_ROUNDS[difficulty]) return null;
   return reading(round, difficulty, BTD4_TRACKS[track]);
 }
 
+/** What a save may unpack to, across every copy in it. A small made-up one can claim far more than a real profile. */
+interface Budget { bytes: number }
+const MAX_UNPACKED = 8 << 20;
+
 /** BTD5's profile: ud.data = base64(zlib(AMF3 string of JSON)). */
-function btd5Profile(so: Record<string, unknown>): { trackMedals?: { data?: unknown[] } } | null {
+function btd5Profile(so: Record<string, unknown>, budget: Budget): { trackMedals?: { data?: unknown[] } } | null {
   const packed = (so.ud as { data?: unknown } | undefined)?.data;
-  if (typeof packed !== "string" || packed.length > 2_000_000) return null;
+  if (typeof packed !== "string" || packed.length > 2_000_000 || budget.bytes < 1) return null;
+  let bytes: Buffer;
   try {
-    const bytes = zlib.inflateSync(Buffer.from(packed, "base64"), { maxOutputLength: 8 << 20 });
+    bytes = zlib.inflateSync(Buffer.from(packed, "base64"), { maxOutputLength: budget.bytes });
+    budget.bytes -= bytes.length;
+  } catch {
+    // It may have unpacked everything it was allowed before failing. Half of what's left goes, so many bad copies
+    // can't cost more than twice the limit together, and one bad copy leaves room for a good one.
+    budget.bytes = Math.floor(budget.bytes / 2);
+    return null;
+  }
+  try {
     let at = 0;
     if (bytes[0] === 0x06) {
       // AMF3 string marker, then a U29 length (up to 4 bytes). Its bytes can look like "{", so skip it properly.
@@ -105,14 +119,16 @@ function btd5Profile(so: Record<string, unknown>): { trackMedals?: { data?: unkn
   }
 }
 
-function btd5Readings(so: Record<string, unknown>): Reading[] {
+function btd5Readings(so: Record<string, unknown>, budget: Budget): Reading[] {
   const out: Reading[] = [];
-  for (const medal of btd5Profile(so)?.trackMedals?.data ?? []) {
+  const medals = btd5Profile(so, budget)?.trackMedals?.data;
+  for (const medal of Array.isArray(medals) ? medals : []) {
     const { track, mode, coop } = (medal ?? {}) as { track?: unknown; mode?: unknown; coop?: unknown };
     // Co-op needs Ninja Kiwi's servers, so it can't be played here.
-    if (typeof track !== "string" || coop === true || typeof mode !== "number" || !BTD5_MODES[mode]) continue;
+    // Track names are shown on the board, so only the game's own tracks count.
+    if (typeof track !== "string" || !Object.hasOwn(BTD5_TRACKS, track) || coop === true || typeof mode !== "number" || !BTD5_MODES[mode]) continue;
     const [difficulty, rounds] = BTD5_MODES[mode];
-    out.push(reading(rounds, difficulty, BTD5_TRACKS[track] ?? track));
+    out.push(reading(rounds, difficulty, BTD5_TRACKS[track]));
   }
   return out;
 }
@@ -129,11 +145,12 @@ function best(readings: Reading[]): Reading[] | null {
 
 function btdBoard(n: 2 | 3 | 4 | 5, options: {
   summary: string; description: string; maxRound: number; dims: Dim[]; so: RegExp;
-  read: (so: Record<string, unknown>) => Reading[]; flashOnly?: boolean;
+  read: (so: Record<string, unknown>, budget: Budget) => Reading[]; flashOnly?: boolean;
 }): Adapter {
   const read = (data: SaveData) => {
-    const so = ruffleSharedObjects(data, options.so)[0]?.data;
-    return so ? best(options.read(so)) : null;
+    // The site and the launcher each keep their own copy, so medals from every copy count.
+    const budget = { bytes: MAX_UNPACKED };
+    return best(ruffleSharedObjects(data, options.so).flatMap(so => options.read(so.data, budget)));
   };
   return {
     id: `btd${n}`,

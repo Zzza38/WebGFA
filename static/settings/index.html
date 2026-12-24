@@ -6,7 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="/favicon.ico">
   <title>Settings</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@simonwep/pickr/dist/themes/classic.min.css" />
+  <!-- main.js loads the matching script. Neither blocks the page when the CDN is slow. -->
+  <link rel="preload" as="style" href="https://cdn.jsdelivr.net/npm/@simonwep/pickr@1.10.3/dist/themes/classic.min.css" onload="this.onload=null;this.rel='stylesheet'">
   <link rel="stylesheet" href="/assets/css/webgfa.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -14,7 +15,6 @@
 <body>
   <script src="/assets/js/site.js"></script>
   <script src="main.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/@simonwep/pickr"></script>
 
   <header class="wg-masthead">
     <div class="wg-shell wg-masthead__inner">
@@ -42,7 +42,7 @@
         <h2>Customization</h2>
         <p>Sets the colors of every WebGFA page in this browser. Buttons also colors links and highlights.</p>
         <div class="wg-actions">
-          <button class="customization game-link wg-btn--ghost" id="cus-toggleMenu" type="button">Open customization menu</button>
+          <button class="customization game-link wg-btn--ghost" id="cus-toggleMenu" type="button" disabled>Open customization menu</button>
         </div>
         <div class="customization" id="cus-menu" style="display: none;">
           <div class="color-grid">
