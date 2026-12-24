@@ -122,9 +122,12 @@ async function load() {
         const data = groups.get(game);
         const local = data ? engine.localInfo(state, data, game) : null;
         const remote = accountGames.get(game) ?? null;
+        const verdict = user ? engine.compareGame({ local, account: remote, base: base[game] }) : local ? "guest" : "none";
+        // Newer, but maybe another player's. Without a base the server keeps the account copy it replaces.
+        const unsure = verdict === "upload" && engine.mayBeAnothers(state, user, game, data, remote);
         return {
-            game, data, local, remote, base: base[game] ?? "", incomplete: incomplete.has(game),
-            verdict: user ? engine.compareGame({ local, account: remote, base: base[game] }) : local ? "guest" : "none",
+            game, data, local, remote, unsure, base: unsure ? "" : base[game] ?? "", incomplete: incomplete.has(game),
+            verdict: unsure ? "conflict" : verdict,
             states: states.filter(entry => entry.game === game),
             log: state.log[game] ?? [],
         };
@@ -148,7 +151,7 @@ function verdictBadge(item) {
     case "local-only": return [model.user && !model.accountError ? "Only on this device" : "On this device", "muted"];
     case "account-only": return ["Only in your account", "muted"];
     case "conflict": {
-        if (local?.updatedAt && remote?.updatedAt) {
+        if (local?.updatedAt && remote?.updatedAt && !item.unsure) {
             return [local.updatedAt > remote.updatedAt ? "Different: this device looks newer" : "Different: account looks newer", "warn"];
         }
         return ["Different copies, pick one", "warn"];

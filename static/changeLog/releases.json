@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.204",
+    "date": "2026-12-24",
+    "notes": [
+      "On a shared browser, your account save is also safe from someone who played on without saving to their own account.",
+      "The Save Data Manager asks before it replaces your account save with a copy that may be someone else's."
+    ]
+  },
+  {
     "version": "2.0.203",
     "date": "2026-12-24",
     "note": "Big game files being saved for offline play hold up the loading bar for 5 seconds at most, not 20."

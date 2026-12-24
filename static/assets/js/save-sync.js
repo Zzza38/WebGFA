@@ -15,6 +15,8 @@ const myGame = tag ? decodeURIComponent(tag.dataset.saveGame) : null;
 // The wrappers add their page frame a moment after load, so look it up each time instead of once.
 // The toolbar keeps it in a shadow root; the about:blank wrapper and older saved toolbars have it in the document.
 const pageFrame = () => document.getElementById("webgfa-page-host")?.shadowRoot?.getElementById("webgfa-page") ?? document.getElementById("webgfa-page");
+// Who has this game open since when.
+const player = myGame ? { user: null, game: myGame, since: Date.now() } : null;
 const isWrapper = location.href === "about:blank" || location.pathname === "/toolbar.html";
 const isManager = Boolean(document.getElementById("save-manager"));
 const ACTIVE_KEY = "webgfa.saves.active";
@@ -177,6 +179,7 @@ async function runQuickFlush() {
             unitTimes: unitTimes.size ? unitTimes : null,
             detectedAt: detectedAt || Date.now(),
             capturedSeq,
+            player,
         });
         if (changed.length) scheduleUploadCycle();
     } catch (error) {
@@ -320,7 +323,7 @@ async function flushDatabase(dbName) {
         const changed = await engine.recordChanges(
             cleanData({ localStorage: {}, cookies: {}, databases: captured ? [captured] : [] }),
             attribute,
-            { scope: { db: dbName }, detectedAt: entry.at, capturedSeq },
+            { scope: { db: dbName }, detectedAt: entry.at, capturedSeq, player },
         );
         if (changed.length) scheduleUploadCycle();
     } catch (error) {
@@ -574,6 +577,7 @@ async function fullScan() {
             detectedAt: Date.now(),
             capturedSeq,
             unreadable,
+            player,
         });
         if (changed.length) scheduleUploadCycle();
         return changed.length > 0;
@@ -648,6 +652,7 @@ function scheduleUploadCycle() {
 async function initUploadSchedule(before) {
     // What a player starts right after signing in counts as theirs, also when the game saves before this script runs.
     const user = await engine.currentUser();
+    if (player) player.user = user;
     if (user && engine.readState().signedIn?.user !== user) await engine.noteUser(user, { before });
     const state = engine.readState();
     if (state.uploadDueAt) {
@@ -742,7 +747,7 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
             if (!uploadIsDue()) return scheduleUploadCycle();
         }
         const startedAt = Date.now();
-        const { state, groups, account, incomplete } = await engine.snapshotOverview(user, { attribute });
+        const { state, groups, account, incomplete } = await engine.snapshotOverview(user, { attribute, player });
         syncCaptures++;
         if (state.ownersDirty) await engine.pushOwners(user).catch(() => {});
 

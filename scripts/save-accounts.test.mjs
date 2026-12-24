@@ -47,6 +47,7 @@ async function until(check, what) {
 // load. Uploads wait 1 second here instead of a minute.
 async function computer(t) {
   const context = await browser.newContext();
+  context.setDefaultTimeout(10_000);
   t.after(() => context.close());
   const device = { user: null, uploads: 0, checks: 0, owners: 0, offline: false, beforeUpload: null, inline: '', session: null };
   await context.route('**/*', async route => {
@@ -54,10 +55,12 @@ async function computer(t) {
     const { pathname, search } = new URL(request.url());
     const meta = `<!doctype html><meta name="webgfa-user" content="${device.user ?? 'guest'}">`;
     if (pathname === '/blank') return route.fulfill({ contentType: 'text/html', body: meta });
+    if (pathname === '/tools/fileSave/') return route.fulfill({ contentType: 'text/html', body: meta + '<script type="module" src="/assets/js/save-sync.js"></script>' + await readFile(new URL('../static/tools/fileSave/index.html', import.meta.url), 'utf8') });
     if (pathname === '/page') return route.fulfill({ contentType: 'text/html', body: meta + '<body><script type="module" src="/assets/js/save-sync.js"></script>' });
     const game = Object.keys(catalog).find(name => catalog[name] === pathname);
     if (game) return route.fulfill({ contentType: 'text/html', body: `${meta}<script>${device.inline}</script><script type="module" src="/assets/js/save-sync.js" data-save-game="${game}"></script>` });
     if (pathname === '/api/getGames') return route.fulfill({ json: { base: catalog } });
+    if (pathname === '/api/get-user') return route.fulfill({ json: { user: device.user ?? 'guest' } });
     if (pathname.startsWith('/api/')) {
       if (device.offline) return route.abort();
       if (pathname === '/api/saves') device.checks++;
@@ -186,6 +189,48 @@ test("a returning player's save is not replaced by what someone else played mean
   await play(page, 'alpha-best', '90001');
   await until(() => stored(alice, 'Alpha')['alpha-best'] === '90001', "Alice's next upload");
   assert.deepEqual(stored(bob, 'Alpha'), { 'alpha-best': '6' });
+});
+
+test('a second player without a save of their own', async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  const open = async (user, path = '/games/alpha/') => { device.user = user; return visit(path); };
+  let page = await open(alice);
+  await play(page, 'alpha-best', '90000');
+  await until(() => stored(alice, 'Alpha'), "Alice's upload");
+  await page.close();
+
+  // Bob saves the copy he found here to his account as well. Alice still plays on from hers.
+  page = await open(bob, '/page');
+  await page.getByRole('button', { name: 'Save all' }).click();
+  await until(async () => (await tracked(page)).holders.Alpha === bob, "Bob's upload");
+  await page.close();
+  page = await open(alice);
+  await play(page, 'alpha-best', '90001');
+  await until(() => stored(alice, 'Alpha')['alpha-best'] === '90001', "Alice's next upload");
+  await page.close();
+
+  // Carl only plays, so nothing reaches his account.
+  const carl = account('carl');
+  page = await open(carl);
+  await play(page, 'alpha-best', '4');
+  await until(async () => (await tracked(page)).players.Alpha?.includes(carl), 'the recorded change');
+  await page.close();
+  page = await open(alice);
+  await play(page, 'alpha-best', '5');
+  await sync(device);
+  await pause(1500);
+  assert.deepEqual([stored(alice, 'Alpha'), stored(carl, 'Alpha')], [{ 'alpha-best': '90001' }, null]);
+  await page.close();
+
+  // The manager doesn't call that copy newer, asks first and keeps the account's.
+  page = await open(alice, '/tools/fileSave/');
+  await page.getByText('Different copies, pick one').first().waitFor();
+  await page.getByLabel('Select all').check();
+  await page.getByRole('button', { name: 'Upload to account' }).last().click();
+  await page.getByRole('button', { name: 'Replace account save' }).click();
+  await until(() => stored(alice, 'Alpha')['alpha-best'] === '5', 'the upload she chose');
+  assert.ok(db.prepare('SELECT data FROM save_states WHERE username = ?').pluck().all(alice).some(data => data.includes('90001')), 'the replaced copy is kept');
 });
 
 test('a game left open does not save into the next account', async t => {
