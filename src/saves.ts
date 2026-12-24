@@ -501,7 +501,9 @@ export function registerSaves(fastify: FastifyInstance) {
           };
           sql.putSave.run(row);
           // Reserve the new save first. The previous copy and its replacement commit together.
-          if (existing && backupReason) snapshotAccountCopy(username, existing, backupReason);
+          if (existing && backupReason && snapshotAccountCopy(username, existing, backupReason) === undefined &&
+            // The player agreed to replace this copy because it would be kept.
+            force && existing.hash !== baseHash) throw new StorageFull();
           return { status: "saved", ...summary(row) };
         }).immediate();
         results[game] = outcome;

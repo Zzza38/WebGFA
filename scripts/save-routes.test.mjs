@@ -61,6 +61,23 @@ test('deleting an account save always keeps a copy, even when the account is nea
   assert.equal(full.games.find(entry => entry.game === 'B').hash, hashes.B);
 });
 
+test('replacing an account save by choice keeps the old copy, or changes nothing', async () => {
+  const { username, upload, overview, post } = player();
+  const first = await upload('A', save('a'.repeat(9 * 1024 * 1024)));
+  for (const game of ['B', 'C', 'D']) await upload(game, save(game.repeat(9 * 1024 * 1024)));
+  const other = save('z'.repeat(9 * 1024 * 1024));
+  const before = await overview();
+  assert.deepEqual((await post('upload', { games: [{ game: 'A', data: other, baseHash: 'x', force: true }] })).results, { A: { status: 'full' } });
+  assert.deepEqual({ ...await overview(), now: 0 }, { ...before, now: 0 });
+  // Uploads nobody was asked about still go through without a copy.
+  assert.equal((await upload('B', other, { baseHash: before.games.find(({ game }) => game === 'B').hash, force: true })).status, 'saved');
+  assert.equal((await upload('C', other, { baseHash: 'x', updatedAt: Date.now() + 1000 })).status, 'saved');
+  // With room, the copy is kept.
+  db.prepare("DELETE FROM game_saves WHERE username = ? AND game = 'D'").run(username);
+  assert.equal((await upload('A', other, { baseHash: 'x', force: true })).status, 'saved');
+  assert.deepEqual((await overview()).states.map(({ game, hash }) => [game, hash]), [['A', first.hash]]);
+});
+
 test('an old page that counts an emulator download as a change does not replace newer progress', async () => {
   for (const name of ['ejs-roms', 'EM_PRELOAD_CACHE']) {
     const { upload, stored } = player();

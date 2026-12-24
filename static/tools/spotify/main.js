@@ -24,6 +24,7 @@ const player = {
     current: null,
     fromQueue: false,
     token: 0,
+    failed: 0, // songs of the list that failed in a row
     shuffle: false,
     repeat: "off",
     sourceUrl: null,
@@ -222,7 +223,12 @@ const songId = track => track.spotifyId ? { spotifyId: track.spotifyId } : { vid
 async function fetchAudio(track, report) {
     const known = library.tracks[track.key]?.videoId ?? songId(track).videoId;
     const hit = await cachedAudio(known);
-    if (hit) return hit.blob();
+    if (hit) {
+        const blob = await hit.blob();
+        // It was saved as another song: a playlist and a search can both have the same video.
+        if (!library.tracks[track.key]) await keepAudio(track, known, blob);
+        return blob;
+    }
     const { videoId, blob } = await fetchFromServer(track, report);
     await keepAudio(track, videoId, blob);
     return blob;
@@ -374,8 +380,24 @@ function trackRow(track, index, { onPlay, numbered = true, removable = false } =
     return row;
 }
 
+// Rebuilding a list removes the button someone reached with the keyboard. Focus goes to the same button of the same song
+// again, or to the song that took its place.
+function replaceRows(list, nodes) {
+    const button = list.querySelector("button:focus-visible");
+    const row = button?.closest(".sp-row");
+    const index = [...list.querySelectorAll(".sp-row")].indexOf(row);
+    const place = row && [...row.querySelectorAll("button")].indexOf(button);
+    list.replaceChildren(...nodes);
+    if (!row) return;
+    const rows = [...list.querySelectorAll(".sp-row")];
+    const isSame = other => other?.dataset.key === row.dataset.key;
+    const same = isSame(rows[index]) ? rows[index] : rows.find(isSame);
+    const next = same?.querySelectorAll("button")[place] ?? (same ?? rows[index] ?? rows.at(-1))?.querySelector("button");
+    next?.focus({ preventScroll: true });
+}
+
 function renderTracks(list, tracks, context) {
-    list.replaceChildren(...tracks.map((track, index) => trackRow(track, index, { onPlay: () => playContext(context, index) })));
+    replaceRows(list, tracks.map((track, index) => trackRow(track, index, { onPlay: () => playContext(context, index) })));
 }
 
 function markCurrent() {
@@ -477,7 +499,7 @@ async function saveCollection(collection) {
         if (offlineJob.key === key) offlineJob.stop = true;
         return;
     }
-    const job = { key, stop: false, full: false };
+    const job = { key, stop: false, full: false, removed: false };
     offlineJob = job;
     saveProblem = null;
     const entry = {
@@ -508,6 +530,12 @@ async function saveCollection(collection) {
                 await ensureAudio(track);
                 // It arrived but couldn't be kept, so the rest would be fetched for nothing too.
                 if (!isSaved(track) && !job.stop) job.full = job.stop = true;
+                // The playlist was removed while this song was on its way.
+                if (job.removed && !neededSongs().has(track.key) && player.current?.key !== track.key) {
+                    await saveLibrary();
+                    await removeTrack(track.key);
+                    await saveLibrary();
+                }
             } catch (error) {
                 failed.push(track);
                 console.warn(`Couldn't save ${track.title}:`, error.message);
@@ -534,16 +562,18 @@ function ask(title, detail, action) {
     return new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true }));
 }
 
+const neededSongs = () => new Set(Object.values(library.collections).flatMap(entry => entry.tracks.map(track => track.key)));
+
 async function removeCollection(collection) {
     const key = collectionKey(collection);
-    if (offlineJob?.key === key) offlineJob.stop = true;
     if (!await ask(`Remove "${collection.name}"?`, "Its songs will be deleted from this device, except ones another saved playlist still uses.", "Remove download")) return;
+    if (offlineJob?.key === key) offlineJob.stop = offlineJob.removed = true;
     await saveLibrary(); // picks up what other tabs saved
     if (saveProblem?.key === key) saveProblem = null;
     const art = library.collections[key]?.art;
     edit(({ collections }) => { delete collections[key]; });
     // Songs that another saved playlist still needs stay put.
-    const stillNeeded = new Set(Object.values(library.collections).flatMap(entry => entry.tracks.map(t => t.key)));
+    const stillNeeded = neededSongs();
     for (const track of collection.tracks) if (!stillNeeded.has(track.key)) await removeTrack(track.key);
     if (canCache) await forgetArt(await openCache(), art);
     await saveLibrary();
@@ -584,13 +614,13 @@ function renderLibrary() {
     const entries = Object.values(library.tracks).sort((a, b) => (b.playedAt || b.savedAt) - (a.playedAt || a.savedAt));
     const tracks = entries.map(entry => entry.track);
     const context = { name: "On this device", tracks };
-    $("library").replaceChildren(...tracks.map((track, index) => trackRow(track, index, { onPlay: () => playContext(context, index), removable: true })));
+    replaceRows($("library"), tracks.map((track, index) => trackRow(track, index, { onPlay: () => playContext(context, index), removable: true })));
     const collections = Object.values(library.collections).sort((a, b) => b.savedAt - a.savedAt);
     $("saved-collections").replaceChildren(...collections.map(entry => {
         const img = el("img", { alt: "", loading: "lazy" });
         setArt(img, entry.art);
         const saved = entry.tracks.filter(isSaved).length;
-        return el("button", { class: "sp-card", type: "button", onclick: () => { history.pushState({}, "", `?link=${encodeURIComponent(`https://open.spotify.com/${entry.type}/${entry.id}`)}`); lastQuery = ""; $("results-section").hidden = true; showCollection(entry); } },
+        return el("button", { class: "sp-card", type: "button", onclick: () => { history.pushState({}, "", `?link=${encodeURIComponent(`https://open.spotify.com/${entry.type}/${entry.id}`)}`); lastQuery = ""; setStatus($("status"), ""); $("results-section").hidden = true; showCollection(entry); } },
             el("div", { class: "sp-cover" }, img),
             el("span", { class: "sp-card__name", text: entry.name }),
             el("span", { class: "sp-card__meta", text: `${saved} of ${entry.tracks.length} saved` }));
@@ -641,6 +671,7 @@ function playAt(pos, { auto = false } = {}) {
 
 async function playTrack(track, { auto = false } = {}) {
     const token = ++player.token;
+    if (!auto) player.failed = 0;
     player.current = track;
     $("bar").hidden = false;
     $("now-title").textContent = track.title;
@@ -649,7 +680,12 @@ async function playTrack(track, { auto = false } = {}) {
     document.title = `${track.title} · ${artists(track)}`;
     setLoading(true);
     setStatus($("bar-status"), "");
+    // Unload the last song too, or the play button would start it again under this one's title.
     audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    if (player.sourceUrl) URL.revokeObjectURL(player.sourceUrl);
+    player.sourceUrl = null;
     markCurrent();
     renderQueue();
     updateMediaSession(track);
@@ -659,7 +695,7 @@ async function playTrack(track, { auto = false } = {}) {
             if (token === player.token) setFill($("seek"), fraction * 100);
         });
         if (token !== player.token) return;
-        if (player.sourceUrl) URL.revokeObjectURL(player.sourceUrl);
+        player.failed = 0;
         player.sourceUrl = URL.createObjectURL(blob);
         audio.src = player.sourceUrl;
         await audio.play().catch(() => {});
@@ -678,9 +714,31 @@ async function playTrack(track, { auto = false } = {}) {
         if (token !== player.token) return;
         setLoading(false);
         setStatus($("bar-status"), error.message, "error");
-        // Keep a playlist going when one song can't be found.
-        if (auto || player.context.tracks.length > 1) setTimeout(() => { if (token === player.token) next({ auto: true, skipping: true }); }, 1800);
+        // Keep a playlist going when one song can't be found, but not when none of them can.
+        // Once the login ended, only the songs on this device still play.
+        const loggedOut = error.status === 401;
+        if (!player.fromQueue) player.failed++;
+        if (player.failed >= player.order.length && !(loggedOut ? player.upNext.some(isSaved) : player.upNext.length)) return;
+        if (auto || player.context.tracks.length > 1) setTimeout(() => {
+            if (token !== player.token) return;
+            if (loggedOut) nextSaved();
+            else next({ auto: true, skipping: true });
+        }, 1800);
     }
+}
+
+// Goes on to the next song that is on this device. Does nothing when there is none.
+function nextSaved() {
+    const queued = player.upNext.findIndex(isSaved);
+    if (queued >= 0) {
+        player.fromQueue = true;
+        playTrack(player.upNext.splice(queued, 1)[0], { auto: true });
+        return;
+    }
+    const saved = index => isSaved(player.context.tracks[index]);
+    let pos = player.order.findIndex((index, at) => at > player.pos && saved(index));
+    if (pos < 0 && player.repeat !== "off") pos = player.order.findIndex(saved);
+    if (pos >= 0) playAt(pos, { auto: true });
 }
 
 function upcoming() {
@@ -739,22 +797,29 @@ function addToQueue(track) {
     }
 }
 
+function resume() {
+    if (player.sourceUrl) audio.play().catch(() => {});
+    // Nothing is loaded after a song failed, so try it again.
+    else if (player.current && $("icon-load").hidden) playTrack(player.current);
+}
+
 function togglePlay() {
     if (!player.current) return;
-    if (audio.paused) audio.play().catch(() => {});
+    if (audio.paused) resume();
     else audio.pause();
 }
 
 function setLoading(loading) {
     $("icon-load").hidden = !loading;
-    if (loading) { $("icon-play").hidden = true; $("icon-pause").hidden = true; }
+    if (loading) for (const id of ["icon-play", "icon-pause"]) $(id).toggleAttribute("hidden", true);
     else setPlaying(!audio.paused);
 }
 
 function setPlaying(playing) {
     if (!$("icon-load").hidden) return;
-    $("icon-play").hidden = playing;
-    $("icon-pause").hidden = !playing;
+    // An <svg> has no `hidden` property, only the attribute.
+    $("icon-play").toggleAttribute("hidden", playing);
+    $("icon-pause").toggleAttribute("hidden", !playing);
     $("play").setAttribute("aria-label", playing ? "Pause" : "Play");
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
 }
@@ -797,7 +862,7 @@ function renderQueue() {
         later.forEach((index, offset) => rows.push(queueRow(player.context.tracks[index], null, () => playAt(player.pos + 1 + offset))));
     }
     if (!rows.length) rows.push(el("p", { class: "sp-muted", text: "Nothing queued. Use + on a song to add it." }));
-    $("queue-list").replaceChildren(...rows);
+    replaceRows($("queue-list"), rows);
 }
 
 function queueRow(track, onRemove, onPlay) {
@@ -828,7 +893,7 @@ $("collection-remove").addEventListener("click", () => shownCollection && remove
 
 $("clear").addEventListener("click", async () => {
     if (!await ask("Remove every saved song?", "Every song and playlist will be deleted from this device. They'll download again the next time you play them.", "Remove all")) return;
-    if (offlineJob) offlineJob.stop = true;
+    if (offlineJob) offlineJob.stop = offlineJob.removed = true;
     await inTurn(() => caches.delete(CACHE_NAME));
     edits.clear();
     library = { tracks: {}, collections: {} };
@@ -886,7 +951,7 @@ audio.addEventListener("ended", () => next({ auto: true }));
 audio.addEventListener("timeupdate", () => {
     // Safari can deliver "play" while the loading spinner is still up, which setPlaying ignores,
     // leaving ▶ on a playing song. Fix the button from the real state on every tick.
-    if ($("icon-load").hidden && $("icon-pause").hidden !== audio.paused) setPlaying(!audio.paused);
+    if ($("icon-load").hidden && $("icon-pause").hasAttribute("hidden") !== audio.paused) setPlaying(!audio.paused);
     if (player.seeking || !audio.duration) return;
     $("seek").value = String(Math.round((audio.currentTime / audio.duration) * 1000));
     setFill($("seek"), (audio.currentTime / audio.duration) * 100);
@@ -900,7 +965,7 @@ audio.addEventListener("emptied", () => { $("time-now").textContent = "0:00"; $(
 
 if ("mediaSession" in navigator) {
     const handlers = {
-        play: () => audio.play().catch(() => {}),
+        play: resume,
         pause: () => audio.pause(),
         previoustrack: prev,
         nexttrack: () => next(),
@@ -928,6 +993,7 @@ function routeFromUrl() {
     else if (query && query !== lastQuery) runSearch(query, { push: false });
     else if (!link && !query) {
         lastQuery = "";
+        setStatus($("status"), "");
         $("results-section").hidden = true;
         $("collection").hidden = true;
         shownCollection = null;

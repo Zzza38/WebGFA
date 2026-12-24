@@ -42,8 +42,12 @@ function formatSize(bytes) {
 }
 
 function say(message, isError = false) {
-    statusLine.textContent = message;
-    statusLine.classList.toggle("sm-error", isError);
+    // An open game's dialog covers the page's status line and has one of its own.
+    for (const line of [statusLine, details.querySelector(".sm-status")]) {
+        if (!line) continue;
+        line.textContent = message;
+        line.classList.toggle("sm-error", isError);
+    }
 }
 
 function plural(n, word) {
@@ -80,6 +84,9 @@ function ask({ title, detail, action = "Continue", danger = false, input = null 
         }, { once: true });
     });
 }
+
+// Not a submit button: Enter in the text field presses the form's first one.
+$("confirm-cancel").addEventListener("click", () => confirmDialog.close("cancel"));
 
 function downloadFile(name, value) {
     const blob = new Blob([JSON.stringify(value)], { type: "application/json" });
@@ -138,7 +145,7 @@ function verdictBadge(item) {
     case "same": return ["Same on both", "ok"];
     case "upload": return ["This device is newer", "info"];
     case "download": return ["Account is newer", "info"];
-    case "local-only": return [model.user ? "Only on this device" : "On this device", "muted"];
+    case "local-only": return [model.user && !model.accountError ? "Only on this device" : "On this device", "muted"];
     case "account-only": return ["Only in your account", "muted"];
     case "conflict": {
         if (local?.updatedAt && remote?.updatedAt) {
@@ -385,7 +392,7 @@ function renderDetails(game) {
                 catalog[game] && el("a", { class: "wg-btn wg-btn--sm sm-play", href: catalog[game] }, "Play")),
             el("button", { class: "tl-close", type: "button", "aria-label": "Close", onclick: () => details.close() }, "×")),
         actions,
-        el("p", { class: "sm-status", role: "status", text: statusLine.textContent }),
+        el("p", { class: statusLine.className, role: "status", text: statusLine.textContent }),
         states,
         contents,
         ...(history ? [history] : []),
@@ -406,8 +413,10 @@ function unitRow(game, unit) {
     const input = el("input", { class: "wg-input", list: "sm-game-names", placeholder: "Type a game name", "aria-label": `Game for ${engine.describeUnit(unit)}` });
     const form = el("form", { class: "sm-unit__move", onsubmit: async event => {
         event.preventDefault();
-        const target = input.value.trim();
-        if (!Object.hasOwn(catalog, target)) {
+        // "Run 3 " has a space at the end in the catalog.
+        const typed = input.value.trim();
+        const target = Object.keys(catalog).find(name => name.trim() === typed);
+        if (target === undefined) {
             say("Pick a game from the list.", true);
             return;
         }
@@ -484,13 +493,18 @@ async function uploadGames(games) {
         const stale = Object.entries(results).filter(([, result]) => result.status === "stale").map(([game]) => game);
         const conflicts = Object.entries(results).filter(([, result]) => result.status === "conflict").map(([game]) => game);
         const tooBig = Object.entries(results).filter(([, result]) => result.status === "too-large").map(([game]) => game);
-        const full = values.some(result => result.status === "full");
+        const full = Object.entries(results).filter(([, result]) => result.status === "full").map(([game]) => game);
+        // The question before replacing promised to keep the account copy.
+        const notKept = full.filter(game => risky.some(item => item.game === game));
+        const noRoom = full.filter(game => !notKept.includes(game));
         const done = values.filter(result => result.status === "saved" || result.status === "same").length;
         const problems = [
             stale.length && `${names(stale)} has a newer save in your account. Check it and try again if you still want to replace it.`,
             conflicts.length && `${names(conflicts)} changed in your account a moment ago. Check it and try again.`,
             tooBig.length && `${names(tooBig)} is over 10 MB, too big to upload. Export it as a file instead.`,
-            full && "Your account save space is full. Delete old save states first.",
+            notKept.length && `Your account has no room to keep the old copy of ${names(notKept)}, so nothing was replaced there.`,
+            noRoom.length && `Your account has no room for ${names(noRoom)}.`,
+            full.length && "Delete some save states or another game's account save first.",
         ].filter(Boolean);
         if (problems.length) throw new Error(`${done ? `Uploaded ${plural(done, "game")}. ` : ""}${problems.join(" ")}`);
         return `Uploaded ${plural(done, "game")} to your account.`;
@@ -591,7 +605,9 @@ async function restoreState(game, entry) {
     await runTask("Restoring…", async () => {
         const full = await engine.getState(model.user, entry.id);
         if (!full?.data) throw new Error("That save state is gone.");
-        await engine.applyGame(game, full.data, { from: "state", source: full.source, label: `restoring "${entry.name}"` }, model.user);
+        await engine.applyGame(game, full.data, { from: "state", source: full.source, label: `restoring "${entry.name}"` },
+            // The account can't take the backup while it's unreachable, so that stays on this device too.
+            model.accountError ? null : model.user);
         return `Restored "${entry.name}". Reopen the game to see it.`;
     });
 }
@@ -721,7 +737,7 @@ async function refresh(keepDialog = false) {
 // Rebuilding the open dialog would drop what someone is typing in it, so a background refresh only updates the saves its
 // buttons use. Closing the dialog, or using one of its buttons, redraws it.
 let refreshTimer;
-const waiting = () => busy || refreshing || confirmDialog.open || importDialog.open;
+const waiting = () => document.hidden || busy || refreshing || confirmDialog.open || importDialog.open;
 function softRefresh() {
     if (waiting()) return;
     clearTimeout(refreshTimer);
@@ -730,6 +746,7 @@ function softRefresh() {
 window.addEventListener("storage", softRefresh);
 window.addEventListener("webgfa:saves-changed", softRefresh);
 window.addEventListener("focus", softRefresh);
+document.addEventListener("visibilitychange", softRefresh);
 setInterval(softRefresh, 30_000);
 
 (async () => {

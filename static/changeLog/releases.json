@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.0.199",
+    "date": "2026-12-24",
+    "notes": [
+      "The Spotify tool's play button turns into a pause button, and changing video quality no longer jumps back or starts a paused video.",
+      "Pressing Enter renames a save state instead of cancelling it.",
+      "Replacing an account save always keeps the old copy, or tells you there's no room."
+    ]
+  },
+  {
     "version": "2.0.198",
     "date": "2026-12-24",
     "note": "The admin panel no longer confirms a delete behind a message, gives back removed rights, or loses what was typed when you click outside a form."
