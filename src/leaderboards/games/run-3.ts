@@ -23,7 +23,7 @@ const RUN3_LEVELS = Object.values(RUN3_PATHS).reduce((sum, count) => sum + count
  * Reads a Haxe-serialized value (haxe.Serializer), the format OpenFL's SharedObject uses in the browser.
  * Covers what Run 3's save holds: objects, strings (with back-references), numbers, booleans, null, arrays.
  */
-export function haxeUnserialize(text: string): unknown {
+export function haxeUnserialize(text: string, limit = { nulls: 100_000 }): unknown {
   let at = 0;
   const strings: string[] = [];
   const cache: unknown[] = [];
@@ -83,9 +83,11 @@ export function haxeUnserialize(text: string): unknown {
           if (at >= text.length) throw new Error("Haxe: unterminated array");
           if (text[at] === "u") {
             // A run of nulls. The count comes from the save, so a made-up one could ask for more memory than there is.
+            // All lists share the limit, because thousands of them fit in one save.
             at++;
             const nulls = readInt();
-            if (nulls < 0 || list.length + nulls > 100_000) throw new Error("Haxe: bad null run");
+            if (nulls < 0 || nulls > limit.nulls) throw new Error("Haxe: bad null run");
+            limit.nulls -= nulls;
             for (let i = 0; i < nulls; i++) list.push(null);
           } else list.push(value());
         }
@@ -101,10 +103,11 @@ export function haxeUnserialize(text: string): unknown {
 /** Run 3's save objects, one per page path it was saved under (webgfa and the S3 launcher). */
 function run3Saves(localStorage: Record<string, string>): Record<string, unknown>[] {
   const saves: Record<string, unknown>[] = [];
+  const limit = { nulls: 100_000 };
   for (const [key, text] of Object.entries(localStorage)) {
     if (!key.endsWith(":Run3")) continue;
     try {
-      const parsed = haxeUnserialize(text);
+      const parsed = haxeUnserialize(text, limit);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) saves.push(parsed as Record<string, unknown>);
     } catch { /* not a Run 3 save */ }
   }

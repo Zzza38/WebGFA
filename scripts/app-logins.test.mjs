@@ -149,9 +149,10 @@ test('another account never opens the sign-in left on a shared device, with or w
 
 test('a player keeps their own sign-in without a key or a connection', async () => {
   account('Carol');
-  for (const how of ['Not now', 'snoozed', 'copy not fetched', 'nothing fetched', 'never marked']) {
+  for (const how of ['Not now', 'snoozed', 'copy not fetched', 'nothing fetched, old marker', 'never marked']) {
     const context = await usedBy('Carol');
     if (how === 'snoozed') await snooze(context, 'Carol');
+    if (how.endsWith('old marker')) await context.addInitScript(() => localStorage.removeItem('webgfa-app-sync.owner-id.spotify-web'));
     if (how === 'never marked') await context.addInitScript(() => {
       for (const key of Object.keys(localStorage)) if (key.startsWith('webgfa-app-sync.')) localStorage.removeItem(key);
     });
@@ -230,6 +231,21 @@ test('a renamed account keeps its sign-ins on every device', async () => {
   await home.close();
 });
 
+test('someone who takes over a deleted account\'s name never opens its sign-in, even when the check fails', async () => {
+  account('Gus');
+  const context = await usedBy('Gus');
+  users.delete('Gus');
+  account('Gus');
+  let page = await open(context, 'Gus', PASSWORD, { fail: ALL });
+  assert.match(await ready(page), /^refused: .*couldn't check whose/);
+  assert.deepEqual(await held(page), ['Gus-login', 'Gus-login'], 'nothing is cleared before the check works');
+  await page.close();
+  page = await open(context, 'Gus', PASSWORD);
+  assert.equal(await ready(page), 'open');
+  assert.deepEqual(await held(page), [null, null]);
+  await context.close();
+});
+
 test("the owner id follows a rename and isn't reused after the account is deleted", async () => {
   const owner = async name => (await site.inject({ url: '/api/app-logins', cookies: { uid: 's-' + name } })).json().owner;
   account('Fay');
@@ -238,6 +254,12 @@ test("the owner id follows a rename and isn't reused after the account is delete
   assert.equal(await owner('Fay'), id);
   renameAccount('Fay', 'Faye', { by: 'admin' });
   assert.equal(await owner('Fay'), id, 'same session, new name');
+  // An older release renames without knowing about the id.
+  db.pragma('foreign_keys = OFF');
+  db.prepare("UPDATE users SET username = 'Fern' WHERE username = 'Faye'").run();
+  assert.equal(db.prepare("SELECT value FROM metadata WHERE key = 'app_owner:Fern'").pluck().get(), id);
+  db.prepare("UPDATE users SET username = 'Faye' WHERE username = 'Fern'").run();
+  db.pragma('foreign_keys = ON');
   users.delete('Faye');
   account('Faye');
   assert.match(await owner('Faye'), /^[0-9a-f-]{36}$/);
@@ -377,7 +399,7 @@ test('accounts named like the sync markers sync like any other', async () => {
       await later();
     }
     await page.close();
-    for (const fail of [undefined, ALL]) {
+    for (const fail of [undefined, COPY]) {
       page = await open(context, name, PASSWORD, { fail });
       assert.equal(await ready(page), 'open', name);
       assert.deepEqual(await held(page), ['two', 'two'], name);

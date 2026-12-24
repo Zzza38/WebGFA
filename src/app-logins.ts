@@ -24,6 +24,10 @@ db.exec(`
   BEGIN
     DELETE FROM metadata WHERE key = 'app_owner:' || OLD.username;
   END;
+  CREATE TRIGGER IF NOT EXISTS app_owner_renamed AFTER UPDATE OF username ON users WHEN OLD.username <> NEW.username
+  BEGIN
+    UPDATE OR REPLACE metadata SET key = 'app_owner:' || NEW.username WHERE key = 'app_owner:' || OLD.username;
+  END;
 `);
 
 const sql = {
@@ -39,8 +43,8 @@ const sql = {
   addOwner: db.prepare("INSERT OR IGNORE INTO metadata (key, value) VALUES (?, ?)"),
 };
 
-// A random id that stays with the account when it's renamed (METADATA_PREFIXES in src/account-rename.ts) and goes when
-// it's deleted (the trigger above). Each device notes it next to the app sign-ins it holds, to tell whose they are.
+// A random id that stays with the account when it's renamed and goes when it's deleted. The triggers above do both, so it
+// also holds while an older release runs. Each device notes it next to the app sign-ins it holds, to tell whose they are.
 function ownerId(username: string) {
   const key = "app_owner:" + username;
   const known = metadata.get(key);

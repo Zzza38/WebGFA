@@ -161,6 +161,23 @@ test('an emulator download tracked by an older version does not make an old save
   assert.equal(await verdict(), 'same');
 });
 
+test('a copy that holds only an emulator download never replaces progress', async t => {
+  const { open } = await profile(t);
+  const page = await open('/blank');
+  await seed(page, { local: { 'alpha-key': 'LEVEL 9' }, owners: { 'ls:alpha-key': 'Alpha' } });
+  const rom = { name: 'ejs-roms', version: 1, stores: [{ name: 'files', keyPath: null, autoIncrement: false, indexes: [],
+    records: [{ key: { nodes: [], root: 'save' }, value: { nodes: [], root: 'ROM' } }] }] };
+  await page.route('**/api/saves/download', route => route.fulfill({ json: { games: { Alpha: { data: { databases: [rom] } }, Beta: { data: { localStorage: { b: '1' } } } } } }));
+  const [error, level, loaded] = await page.evaluate(async ({ rom, user }) => {
+    const engine = await import('/assets/js/save-engine.js');
+    const error = await engine.applyGame('Alpha', { databases: [rom] }, { from: 'state' }, user).then(() => null, error => error.message);
+    return [error, localStorage.getItem('alpha-key'), Object.keys(await engine.downloadAccount(['Alpha', 'Beta']))];
+  }, { rom, user });
+  assert.match(error, /no game progress/);
+  assert.equal(level, 'LEVEL 9');
+  assert.deepEqual(loaded, ['Beta']);
+});
+
 test('a save over the limit does not stop other games from syncing or go up again', async t => {
   const { account, open } = await profile(t);
   const page = await open('/blank');

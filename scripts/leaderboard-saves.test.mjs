@@ -74,6 +74,8 @@ const hostile = {
   'Run 3: text of length -4': ['guest', 'Run 3 ', () => ({ ':Run3': 'ay-4:' })],
   'Run 3: text of length -4 as a key': ['guest', 'Run 3 ', () => ({ ':Run3': 'oy-4:' })],
   'Run 3: lists that hold the one before twice, as a key': ['guest', 'Run 3 ', () => ({ ':Run3': `o${nested(28, 'ay1:xh', (list, depth) => `a${list}r${28 - depth + 2}h`)}ng` })],
+  'Run 3: 48,000 lists of 99,999 nulls': ['guest', 'Run 3 ', () => ({ ':Run3': `a${'au99999h'.repeat(48_000)}h` })],
+  'Run 3: the same in many copies': ['save', 'Run 3 ', () => local(Object.fromEntries(Array.from({ length: 48_000 }, (_, i) => [i + ':Run3', 'oy1:xau99999hg'])))],
   'Run 3: 390,000 nested lists': ['guest', 'Run 3 ', () => ({ ':Run3': 'a'.repeat(390_000) })],
   'Space Waves: runs of 200,000 nulls': ['guest', 'Space Waves', () => wavesSave(bytes(header(1), repeat(20_000, i => bytes(16, i32(i + 1, 200_000), 14, i32(200_000))))).localStorage],
   'Space Waves: items that take no bytes': ['guest', 'Space Waves', () => wavesSave(bytes(header(1), repeat(20_000, i => bytes(15, i32(i + 1, 200_000), 17)))).localStorage],

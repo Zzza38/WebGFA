@@ -6,7 +6,7 @@ import { db, metadata, users } from "./database.js";
 import games from "./catalog.js";
 import { saveStored } from "./leaderboards/index.js";
 import {
-  buildMatcher, cleanData, groupData, guessGame, hashData, isEmptyData, stableStringify,
+  buildMatcher, cleanData, groupData, guessGame, hashData, holdsEmulatorDownloads, isEmptyData, stableStringify,
   type SaveData, type SaveDatabase, type SaveRecord, type SaveStore,
 } from "../static/assets/js/save-units.js";
 
@@ -459,6 +459,9 @@ export function registerSaves(fastify: FastifyInstance) {
               if (rawUpdatedAt < existing.updated_at) {
                 return { status: "stale", account: summary(existing) };
               }
+              // An old tab next to a new one finds the downloads untracked and dates them now, however old the
+              // progress beside them is. Its time can't be trusted, so the player decides.
+              if (holdsEmulatorDownloads(raw.data)) return { status: "conflict", account: summary(existing) };
               backupReason = `Account copy before newer save from ${source.site || "another device"}`;
             } else {
               backupReason = `Account copy before upload from ${source.site || "another device"}`;

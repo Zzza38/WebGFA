@@ -353,8 +353,8 @@
             return idReady;
         }
 
-        // Whose sign-in this device holds: "nobody" (never marked), "me", "other", or "unknown" when the name differs
-        // but this account may have been renamed and its id couldn't be fetched.
+        // Whose sign-in this device holds: "nobody" (never marked), "me", "other", or "unknown" when the device has an
+        // owner's id and this account's couldn't be fetched. A name alone doesn't settle it, because names get reused.
         function holder() {
             let name = localStorage.getItem(ownerKey(app));
             if (name === null) return "nobody";
@@ -362,9 +362,8 @@
             if (name.startsWith("{")) name = "owner";
             const mark = readJson(ownerIdKey(app));
             const id = mark?.name === name && typeof mark.id === "string" ? mark.id : null;
-            if (id && accountId) return id === accountId ? "me" : "other";
-            if (name === userId(username)) return "me";
-            return id ? "unknown" : "other";
+            if (id) return !accountId ? "unknown" : id === accountId ? "me" : "other";
+            return name === userId(username) ? "me" : "other";
         }
 
         function markMine() {

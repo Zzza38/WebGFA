@@ -155,6 +155,24 @@ test('the export and the user details hold the current saves', async () => {
   assert.equal(list.json().users.find(user => user.username === 'Untouched').password, 'x');
 });
 
+test('an account renamed during the export keeps its own details and saves', async () => {
+  for (const name of ['Mover', 'Zed']) {
+    users.create({ username: name, password: 'pw-' + name, session_id: name + '-session', ...created });
+    await post('saves/upload', { games: [{ game: 'Slope', data: { localStorage: { best: name } } }] }, name + '-session');
+  }
+  const pending = app.inject({ url: '/api/admin-export-database', cookies: { uid: 'boss-session' } });
+  await new Promise(done => setImmediate(done));
+  assert.equal(rename.renameAccount('Mover', 'Moved', { by: 'Boss' }).ok, true);
+  users.create({ username: 'Mover', password: 'someone else', ...created });
+  const { users: exported, gamePopularity } = (await pending).json();
+  assert.ok(gamePopularity.updated);
+  const found = Object.values(exported).filter(user => user.password === 'pw-Mover');
+  assert.ok(found.length);
+  for (const user of found) assert.equal(user.save.localStorage.best, 'Mover');
+  for (const user of Object.values(exported)) if (user.password === 'someone else') assert.deepEqual(user.save, {});
+  assert.equal(exported.Zed.save.localStorage.best, 'Zed');
+});
+
 test('account lookups leave the old backup out, and updates and renames keep it', () => {
   const backup = JSON.stringify({ localStorage: { best: '7' } });
   users.create({ username: 'Backup', password: 'x', session_id: 'backup-session', email: 'backup@site.example', save_data: backup, ...created });

@@ -13,6 +13,7 @@ import { activeAnnouncements, allAnnouncements, endAnnouncement, postAnnouncemen
 
 import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { Readable } from "node:stream";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { sendQuasarCode, emailAvailable, emailDeliverable, sendEmailChangeCode, sendEmailChangedNotice, sendPasswordResetCode, sendAccountLink, sendSignupCode } from "./account-email.js";
 import path from "path";
@@ -1435,23 +1436,33 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           return reply.code(403).send({ error: "Admin access required" });
         }
 
-        // Export database in the old JSON format for compatibility
-        const allUsers = users.getAll();
-        const usersObj: Record<string, any> = {};
-        for (const u of allUsers) {
-          // Merging an account's saves can take a while, so let other requests in between accounts.
-          await nextTurn();
-          usersObj[u.username] = {
-            permissions: u.permissions,
-            password: u.password,
-            save: legacyAccountBackup(u.username),
-            sessionID: u.session_id,
-            email: u.email,
-            creationDate: u.creation_date,
-            coins: u.coins,
-            coinHistory: coinHistory.get(u.username),
-          };
-        }
+        // Export database in the old JSON format for compatibility. All saves together can be larger than one string may
+        // be, so accounts are read and sent one at a time, with other requests in between.
+        const usersJson = async function* () {
+          const seen = new Set<string>();
+          let comma = "";
+          // An account renamed on the way is picked up under its new name in the next round.
+          for (let names = users.getUsernames(); names.length; names = users.getUsernames().filter(name => !seen.has(name))) {
+            for (const name of names) {
+              await nextTurn();
+              // Read everything about an account at once, or a rename in between could mix two people up.
+              const u = users.get(name);
+              seen.add(name);
+              if (!u) continue;
+              yield comma + JSON.stringify(name) + ":" + JSON.stringify({
+                permissions: u.permissions,
+                password: u.password,
+                save: legacyAccountBackup(name),
+                sessionID: u.session_id,
+                email: u.email,
+                creationDate: u.creation_date,
+                coins: u.coins,
+                coinHistory: coinHistory.get(name),
+              });
+              comma = ",";
+            }
+          }
+        };
 
         const allMessages = messages.getAll();
         const messagesObj: Record<number, any> = {};
@@ -1482,11 +1493,11 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
           };
         }
 
-        reply.header("Cache-Control", "private, no-store").type("application/json").send({
-          users: usersObj,
-          messages: messagesObj,
-          gamePopularity: popObj,
-        });
+        reply.header("Cache-Control", "private, no-store").type("application/json").send(Readable.from((async function* () {
+          yield '{"users":{';
+          yield* usersJson();
+          yield `},"messages":${JSON.stringify(messagesObj)},"gamePopularity":${JSON.stringify(popObj)}}`;
+        })()));
       },
     }[service];
 

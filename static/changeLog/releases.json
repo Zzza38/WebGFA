@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.187",
+    "date": "2026-12-23",
+    "notes": [
+      "An old tab left open can't replace newer emulator progress, and loading a copy with no progress in it never clears your save.",
+      "App tools stay closed until WebGFA knows whose sign-in is on the device."
+    ]
+  },
+  {
     "version": "2.0.186",
     "date": "2026-12-23",
     "notes": [

@@ -40,6 +40,11 @@ export function isGameDatabase(name) {
         && !proxiedDatabase.test(name) && !emulatorDownloads.test(name);
 }
 
+/** True for a save sent by a page from before emulator downloads were left out. */
+export function holdsEmulatorDownloads(input) {
+    return Array.isArray(input?.databases) && input.databases.some(database => emulatorDownloads.test(database?.name));
+}
+
 export function emptyData() {
     return { localStorage: {}, cookies: {}, databases: [] };
 }

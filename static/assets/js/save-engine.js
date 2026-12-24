@@ -719,7 +719,9 @@ export function accountOverview() {
 
 export async function downloadAccount(games) {
     if (!games.length) return {};
-    return (await api("/api/saves/download", { games })).games;
+    const { games: copies } = await api("/api/saves/download", { games });
+    // An old copy can hold only an emulator download. There is nothing in it to load.
+    return Object.fromEntries(Object.entries(copies).filter(([, copy]) => !isEmptyData(cleanData(copy.data))));
 }
 
 // The server's limit for one game (GAME_SAVE_LIMIT in src/saves.ts), in UTF-8 bytes.
@@ -919,6 +921,7 @@ function exclusiveData(groups, game) {
 // `meta` = { from: "account" | "file" | "state", source, updatedAt, label }
 export async function applyGame(game, incoming, meta, user) {
     const clean = cleanData(incoming);
+    if (isEmptyData(clean)) throw new Error("That copy has no game progress in it, so nothing was changed.");
     const initialState = readState();
     const { data: initialCurrent, unreadable } = await captureAll();
     await assertComplete(game, initialState, unreadable);

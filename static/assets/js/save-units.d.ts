@@ -8,6 +8,7 @@ export interface SaveUnit {
     db?: string; store?: string; group?: string; records?: number; shared?: boolean;
 }
 export function isGameStorageKey(key: string): boolean;
+export function holdsEmulatorDownloads(input: unknown): boolean;
 export function emptyData(): SaveData;
 export function cleanData(input: unknown): SaveData;
 export function isEmptyData(data: SaveData | null | undefined): boolean;
