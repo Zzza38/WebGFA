@@ -44,6 +44,9 @@ const written = new Set();
 // localStorage keys this page or its frames set themselves. `written` can also hold what another tab changed.
 const setHere = new Set();
 const pendingWriteNotes = new Map();
+// What each key held before this page changed it, until checkPlayed() has compared them.
+const heldBefore = new Map();
+let playedTimer = 0;
 let playedHere = false;
 let lastWritesPersistAt = 0;
 let writesPersistTimer = 0;
@@ -54,12 +57,26 @@ function notePlayed() {
     playedHere = false;
 }
 
+// Many games write a key and remove it again to see if storage works, which is no progress. Neither are analytics.
+const isAnalytics = id => id.startsWith("ls:GA::");
+
+function checkPlayed() {
+    clearTimeout(playedTimer);
+    playedTimer = 0;
+    try {
+        playedHere ||= [...heldBefore].some(([id, value]) => !isAnalytics(id)
+            && value !== (id.startsWith("ls:") ? localStorage.getItem(id.slice(3)) : ckSnapshot.get(id.slice(3)) ?? null));
+    } catch { /* blocked storage */ }
+    heldBefore.clear();
+    notePlayed();
+}
+
 // Changes this page couldn't see being made: those from while it loaded, and databases a worker writes. The first full scan
 // can also find what the last player's worker wrote, so only later ones count.
 let loading = true;
 let scanned = false;
 function noteUnseen({ detail: { changed = [] } }) {
-    playedHere ||= changed.some(({ id, unit, game, at, user }) => game === myGame && !user && at >= performance.timeOrigin
+    playedHere ||= changed.some(({ id, unit, game, at, user }) => game === myGame && !user && at >= performance.timeOrigin && !isAnalytics(id ?? unit.id)
         && ((unit?.kind ?? parseUnitId(id)?.kind) === "db" ? scanned : loading));
     notePlayed();
 }
@@ -70,14 +87,12 @@ function flushWrites() {
     if (!pendingWriteNotes.size) return;
     if (writesPersistTimer) { clearTimeout(writesPersistTimer); writesPersistTimer = 0; }
     engine.noteRecentWrites(pendingWriteNotes, myGame, player);
-    notePlayed();
     pendingWriteNotes.clear();
     lastWritesPersistAt = Date.now();
 }
 
-function noteWrite(id, at = Date.now(), mine = true) {
+function noteWrite(id, at = Date.now()) {
     if (myGame) written.add(id);
-    playedHere ||= mine;
     pendingWriteNotes.set(id, at);
     const now = Date.now();
     if (now - lastWritesPersistAt >= WRITES_PERSIST_MS) {
@@ -127,6 +142,7 @@ function parseGameCookies(raw, target) {
 }
 
 function refreshQuickSnapshot() {
+    heldBefore.clear();
     lsSnapshot.clear();
     try {
         for (let i = 0, len = localStorage.length; i < len; i++) {
@@ -144,10 +160,15 @@ function refreshQuickSnapshot() {
     lastWriteSeq = engine.readState().writeSeq ?? 0;
 }
 
-function recordQuickDelta(id, at, mine) {
+// `before` is what the key held, null for nothing. Left out when another tab may have made the change.
+function recordQuickDelta(id, at, before) {
+    if (myGame && before !== undefined) {
+        if (!heldBefore.has(id)) heldBefore.set(id, before);
+        playedTimer ||= setTimeout(checkPlayed, WRITES_PERSIST_MS);
+    }
     pendingQuickTimes.set(id, at);
     pendingQuickGames.delete(id);
-    noteWrite(id, at, mine);
+    noteWrite(id, at);
     scheduleQuickFlush();
 }
 
@@ -239,7 +260,7 @@ function checkQuickTick(mine = true) {
                 if (!seqChecked) { seqChecked = true; if (hasExternalWriteSeqChange()) return; }
                 if (!now) now = Date.now();
                 lsSnapshot.set(key, val);
-                recordQuickDelta("ls:" + key, now, mine);
+                recordQuickDelta("ls:" + key, now, mine ? prev ?? null : undefined);
             }
         }
         if (gameCount < lsSnapshot.size) {
@@ -247,8 +268,9 @@ function checkQuickTick(mine = true) {
                 if (localStorage.getItem(key) === null) {
                     if (!seqChecked) { seqChecked = true; if (hasExternalWriteSeqChange()) return; }
                     if (!now) now = Date.now();
+                    const prev = lsSnapshot.get(key);
                     lsSnapshot.delete(key);
-                    recordQuickDelta("ls:" + key, now, mine);
+                    recordQuickDelta("ls:" + key, now, mine ? prev : undefined);
                 }
             }
         }
@@ -263,16 +285,18 @@ function checkQuickTick(mine = true) {
             for (const [key, val] of cookieScratch) {
                 if (ckSnapshot.get(key) !== val) {
                     if (!now) now = Date.now();
+                    const prev = ckSnapshot.get(key) ?? null;
                     ckSnapshot.set(key, val);
-                    recordQuickDelta("ck:" + key, now, mine);
+                    recordQuickDelta("ck:" + key, now, mine ? prev : undefined);
                 }
             }
             if (cookieScratch.size < ckSnapshot.size) {
                 for (const key of ckSnapshot.keys()) {
                     if (!cookieScratch.has(key)) {
                         if (!now) now = Date.now();
+                        const prev = ckSnapshot.get(key);
                         ckSnapshot.delete(key);
-                        recordQuickDelta("ck:" + key, now, mine);
+                        recordQuickDelta("ck:" + key, now, mine ? prev : undefined);
                     }
                 }
             }
@@ -299,7 +323,7 @@ const pendingDbAfter = new Map();
 
 function onDatabaseCommitted(dbName, committedAt, deleted = false) {
     if (!dbName || !isGameDatabase(dbName) || engine.isWriteSuppressed()) return;
-    noteWrite("db:" + dbName, committedAt, false);
+    noteWrite("db:" + dbName, committedAt);
     if (activeDbCaptures.has(dbName)) {
         pendingDbAfter.set(dbName, { at: committedAt, deleted });
         return;
@@ -409,7 +433,7 @@ function patchWindow(win) {
                     if (prev !== next) {
                         const now = Date.now();
                         lsSnapshot.set(k, next);
-                        recordQuickDelta("ls:" + k, now);
+                        recordQuickDelta("ls:" + k, now, prev);
                     }
                 }
                 return result;
@@ -417,18 +441,18 @@ function patchWindow(win) {
 
             storage.removeItem = function (key) {
                 let k;
-                let had = false;
+                let prev = null;
                 try {
                     if (this === win.localStorage && !engine.isWriteSuppressed()) {
                         k = String(key);
-                        if (isGameStorageKey(k)) had = getItem.call(this, k) !== null;
+                        if (isGameStorageKey(k)) prev = getItem.call(this, k);
                     }
                 } catch { /* blocked or invalid key */ }
                 const result = removeItem.apply(this, arguments);
-                if (had) {
+                if (prev !== null) {
                     const now = Date.now();
                     lsSnapshot.delete(k);
-                    recordQuickDelta("ls:" + k, now);
+                    recordQuickDelta("ls:" + k, now, prev);
                 }
                 return result;
             };
@@ -453,8 +477,9 @@ function patchWindow(win) {
                 if (removed?.length) {
                     const now = Date.now();
                     for (const k of removed) {
+                        const prev = lsSnapshot.get(k) ?? null;
                         lsSnapshot.delete(k);
-                        recordQuickDelta("ls:" + k, now);
+                        recordQuickDelta("ls:" + k, now, prev);
                     }
                 }
                 return result;
@@ -1179,6 +1204,7 @@ function start() {
     window.addEventListener("pagehide", () => {
         checkQuickTick();
         flushWrites();
+        checkPlayed();
         if (myGame) heartbeat(true);
     });
 

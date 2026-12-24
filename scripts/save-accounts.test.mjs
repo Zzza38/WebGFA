@@ -360,6 +360,29 @@ test('a renamed account keeps syncing on every device without questions', async 
   }
 });
 
+test('a game that only checks whether storage works does not count as played', async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  const open = async user => { device.user = user; return visit('/games/alpha/'); };
+  let page = await open(alice);
+  await play(page, 'alpha-best', '1');
+  await until(() => stored(alice, 'Alpha'), "Alice's upload");
+  await page.close();
+  page = await open(bob);
+  await page.evaluate(() => {
+    localStorage.setItem('test', '1');
+    localStorage.removeItem('test');
+    localStorage.setItem('alpha-best', '0');
+    localStorage.setItem('alpha-best', '1');
+    localStorage.setItem('GA::1::session', '5');
+  });
+  await pause(700);
+  await page.close();
+  page = await open(alice);
+  await play(page, 'alpha-best', '2');
+  await until(() => stored(alice, 'Alpha')['alpha-best'] === '2', "Alice's next upload");
+});
+
 test('opening a game that writes its database again without a change does not count as playing it', async t => {
   const { device, visit } = await computer(t);
   const [alice, bob] = [account('alice'), account('bob')];
