@@ -839,6 +839,7 @@
 
 .lb-tile {
     display: grid;
+    align-content: start;
     gap: 2px;
     padding: 10px 12px;
     border: 1px solid var(--line);

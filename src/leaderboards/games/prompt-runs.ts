@@ -6,7 +6,7 @@
 // Only a player's first finished run of each puzzle counts, the way the games themselves record first runs,
 // so replaying a game you already know the answers to doesn't raise your scores.
 import { db, metadata } from "../../database.js";
-import { replacePlayer, clearPlayer, type SeriesPoint } from "../store.js";
+import { clearPlayer, markGamesReset, replacePlayer, type SeriesPoint } from "../store.js";
 import type { Adapter, ProfileExtra } from "../types.js";
 
 export const PROMPTS = 7;
@@ -18,6 +18,8 @@ export interface PromptResult { t: string | null; s: number; n: number }
 export interface RunRow {
   player: string; run_id: string; mode: string; puzzle: string; prompts: string;
   started_at: number; updated_at: number; completed_at: number | null; better_than: number | null; source: string;
+  /** 1 when an admin took this game out of Best. */
+  excluded: number;
 }
 interface Game { run: RunRow; score: number; correct: number; gems: number; tiers: (string | null)[] }
 
@@ -29,7 +31,7 @@ export interface PromptBoardConfig {
   summary: string;
   /** Runs table, e.g. "krillion_runs". */
   table: string;
-  /** Metadata key holding the run ids an admin took out of Best. */
+  /** Metadata key that used to hold the run ids an admin took out of Best. The runs table marks them now. */
   excludedKey: string;
   /** Tiers by id, best first. The first one is the top tier counted as a "gem". */
   tiers: Record<string, Tier>;
@@ -42,6 +44,8 @@ export interface PromptBoardConfig {
   gamesDescription: string;
   /** The game's calendar day ("YYYY-MM-DD") at a time. Daily runs use the puzzle "daily:<day>". */
   day: (at?: number) => string;
+  /** The puzzle a run counts as, when the game offers the same one under two names. Defaults to its own. */
+  puzzleKey?: (puzzle: string) => string;
   init?: () => void;
 }
 
@@ -84,11 +88,15 @@ export function promptRunBoard(config: PromptBoardConfig) {
       completed_at INTEGER,
       better_than REAL,
       source TEXT NOT NULL DEFAULT 'proxy',
+      excluded INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (player, run_id)
     );
     CREATE INDEX IF NOT EXISTS idx_${table}_puzzle ON ${table}(player, puzzle);
     CREATE INDEX IF NOT EXISTS idx_${table}_open ON ${table}(completed_at, updated_at);
   `);
+  if (!(db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(column => column.name === "excluded")) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0`);
+  }
 
   const sql = {
     run: db.prepare(`SELECT * FROM ${table} WHERE player = ? AND run_id = ?`),
@@ -115,8 +123,9 @@ export function promptRunBoard(config: PromptBoardConfig) {
     const seen = new Set<string>();
     const games: Game[] = [];
     for (const run of sql.finished.all(player) as RunRow[]) {
-      if (seen.has(run.puzzle)) continue;
-      seen.add(run.puzzle);
+      const puzzle = config.puzzleKey?.(run.puzzle) ?? run.puzzle;
+      if (seen.has(puzzle)) continue;
+      seen.add(puzzle);
       games.push(scoreRun(run));
     }
     return games;
@@ -128,36 +137,50 @@ export function promptRunBoard(config: PromptBoardConfig) {
     return streak;
   }
 
-  // Runs an admin took out of Best: a JSON list of run_ids. They still count for games, average, accuracy,
-  // top-tier answers and streaks; only Best and the per-game series (which feeds week and month Best) skip them.
-  function excludedRuns(): Set<string> {
+  /**
+   * Games an admin took out of Best used to be one list of run ids for everyone, although players can share an id
+   * ("puzzle:<n>"). Marks each listed id in the table once. The list doesn't say whose game was meant, so everyone
+   * with a listed id keeps it out of Best, as before. The list stays for the release before this one, which adds to it
+   * if it runs again after a rollback, so the ids already moved are remembered instead of just that it happened.
+   */
+  function moveExcludedRuns() {
+    const movedKey = `${config.excludedKey}_moved`;
+    const moved = readIds(movedKey);
+    const added = [...readIds(config.excludedKey)].filter(id => !moved.has(id));
+    if (!added.length) return;
+    const mark = db.prepare(`UPDATE ${table} SET excluded = 1 WHERE run_id = ? RETURNING player`).pluck();
+    db.transaction(() => {
+      const players = new Set(added.flatMap(id => mark.all(id) as string[]));
+      for (const player of players) rebuild(player);
+      metadata.set(movedKey, JSON.stringify([...moved, ...added]));
+    }).immediate();
+  }
+
+  /** A list of run ids kept in metadata. Anything unreadable is an empty list. */
+  function readIds(key: string): Set<string> {
     try {
-      const list = JSON.parse(metadata.get(config.excludedKey) ?? "[]");
+      const list: unknown = JSON.parse(metadata.get(key) ?? "[]");
       return new Set(Array.isArray(list) ? list.filter(id => typeof id === "string") : []);
     } catch {
       return new Set();
     }
   }
 
-  function excludeRun(runId: string) {
-    const runs = excludedRuns();
-    runs.add(runId);
-    metadata.set(config.excludedKey, JSON.stringify([...runs]));
-  }
-
   /** Rebuilds a player's stats and their history from the recorded games. Idempotent. */
   function rebuild(player: string) {
     const games = countedGames(player);
-    const excluded = excludedRuns();
     const points: SeriesPoint[] = [];
-    let total = 0, best = 0, correct = 0, answered = 0, gems = 0, bestStreak = 0, streak = 0;
+    // No best at all while every game so far was dropped. A real game can still score 0.
+    let best: number | undefined;
+    let total = 0, correct = 0, answered = 0, gems = 0, bestStreak = 0, streak = 0;
     const days = new Set<number>();
     for (const [index, game] of games.entries()) {
       const at = game.run.completed_at!;
       const ref = game.run.run_id;
-      const ranked = !excluded.has(game.run.run_id);
+      // Games an admin took out of Best still count everywhere else. Week and month Best only read "game".
+      const ranked = !game.run.excluded;
       total += game.score;
-      if (ranked) best = Math.max(best, game.score);
+      if (ranked) best = Math.max(best ?? 0, game.score);
       correct += game.correct;
       answered += PROMPTS;
       gems += game.gems;
@@ -169,10 +192,10 @@ export function promptRunBoard(config: PromptBoardConfig) {
       }
       const played = index + 1;
       const add = (stat: string, value: number) => points.push({ stat, value, at, ref });
-      if (ranked) add("game", game.score);
+      add(ranked ? "game" : "dropped_game", game.score);
       add("games", played);
       add("avg", total / played);
-      add("best", best);
+      if (best !== undefined) add("best", best);
       add("correct", correct);
       add("answered", answered);
       add("accuracy", correct / answered);
@@ -188,13 +211,22 @@ export function promptRunBoard(config: PromptBoardConfig) {
     // A streak is still alive if the last daily was today or yesterday (the game's own day).
     const today = dayIndex(config.day());
     const current = days.has(today) ? streakEnding(days, today) : days.has(today - 1) ? streakEnding(days, today - 1) : 0;
-    const finals = { games: games.length, avg: total / games.length, best, correct, answered, accuracy: correct / answered, gems, streak: current, best_streak: bestStreak };
+    const finals = { games: games.length, avg: total / games.length, ...(best === undefined ? {} : { best }), correct, answered, accuracy: correct / answered, gems, streak: current, best_streak: bestStreak };
     replacePlayer(adapter, player, points, Object.entries(finals).map(([stat, value]) => ({ stat, value, at: lastAt })));
   }
 
-  /** Streaks end at midnight even when nobody plays, so recheck the players who had one going. */
+  /**
+   * Streaks end at midnight even when nobody plays, so end the ones without a daily today or yesterday. A device whose
+   * clock is fast can finish today's daily before midnight, when it didn't count yet, so those are rebuilt too.
+   */
   function refreshStreaks() {
-    const players = db.prepare("SELECT player FROM lb_current WHERE board = ? AND stat = 'streak' AND value > 0").all(adapter.id) as { player: string }[];
+    const today = config.day();
+    // Counted back on the calendar: 24 hours ago is two days back just after midnight when the clocks went forward.
+    const yesterday = new Date(Date.parse(today + "T12:00:00Z") - dayMs).toISOString().slice(0, 10);
+    const finished = `EXISTS (SELECT 1 FROM ${table} r WHERE r.player = c.player AND r.puzzle = ? AND r.mode = 'daily' AND r.completed_at IS NOT NULL)`;
+    const players = db.prepare(`SELECT c.player FROM lb_current c WHERE c.board = ? AND c.stat = 'streak'
+      AND (${finished} OR (c.value > 0 AND NOT ${finished}))`)
+      .all(adapter.id, `daily:${today}`, `daily:${yesterday}`) as { player: string }[];
     for (const { player } of players) rebuild(player);
   }
 
@@ -260,13 +292,13 @@ export function promptRunBoard(config: PromptBoardConfig) {
       {
         id: "avg", label: "Average", type: "rating", sort: "desc", format: "decimal",
         description: `Average score per game, out of ${maxScore}. Needs 3 games.`,
-        qualify: { stat: "games", min: 3 }, period: { agg: "avg", of: "game", min: 3 },
+        qualify: { stat: "games", min: 3 }, period: { agg: "avg", of: ["game", "dropped_game"], min: 3 },
         bounds: { min: 0, max: maxScore },
       },
       {
         id: "games", label: "Games", type: "count", sort: "desc", format: "int",
         description: config.gamesDescription,
-        period: { agg: "count", of: "game" }, bounds: { min: 0, integer: true },
+        period: { agg: "count", of: ["game", "dropped_game"] }, bounds: { min: 0, integer: true },
       },
       {
         id: "accuracy", label: "Accuracy", type: "ratio", sort: "desc", format: "percent",
@@ -289,11 +321,16 @@ export function promptRunBoard(config: PromptBoardConfig) {
         bounds: { min: 0, integer: true },
       },
       { id: "game", label: "Game score", type: "score", sort: "desc", format: "int", hidden: true, bounds: { min: 0, max: maxScore, integer: true } },
+      { id: "dropped_game", label: "Game score (not in Best)", type: "score", sort: "desc", format: "int", hidden: true },
       { id: "correct", label: "Answered", type: "count", sort: "desc", format: "int", hidden: true },
       { id: "answered", label: "Prompts", type: "count", sort: "desc", format: "int", hidden: true },
     ],
     mergeGuest(guest, account) {
+      if (!db.prepare(`SELECT 1 FROM ${table} WHERE player = ? LIMIT 1`).get(guest)) return;
       db.transaction(() => {
+        // A game the account only started mustn't keep out the same one the guest finished.
+        db.prepare(`DELETE FROM ${table} WHERE player = ? AND completed_at IS NULL
+          AND run_id IN (SELECT run_id FROM ${table} WHERE player = ? AND completed_at IS NOT NULL)`).run(account, guest);
         db.prepare(`UPDATE OR IGNORE ${table} SET player = ? WHERE player = ?`).run(account, guest);
         db.prepare(`DELETE FROM ${table} WHERE player = ?`).run(guest);
       }).immediate();
@@ -302,19 +339,22 @@ export function promptRunBoard(config: PromptBoardConfig) {
     },
     reset(player) {
       db.prepare(`DELETE FROM ${table} WHERE player = ?`).run(player);
+      markGamesReset(adapter.id, player);
     },
     excludeBest(player) {
-      const excluded = excludedRuns();
-      const top = countedGames(player).filter(game => !excluded.has(game.run.run_id))
+      const top = countedGames(player).filter(game => !game.run.excluded)
         .reduce<Game | null>((most, game) => !most || game.score > most.score ? game : most, null);
       if (!top) return null;
-      excludeRun(top.run.run_id);
+      db.prepare(`UPDATE ${table} SET excluded = 1 WHERE player = ? AND run_id = ?`).run(player, top.run.run_id);
       rebuild(player);
       return top.score;
     },
     profileExtras,
-    init: config.init,
+    init() {
+      moveExcludedRuns();
+      config.init?.();
+    },
   };
 
-  return { adapter, sql, tiers: TIERS, rebuild, refreshStreaks, finishStaleRuns, excludeRun };
+  return { adapter, sql, tiers: TIERS, rebuild, refreshStreaks, finishStaleRuns };
 }

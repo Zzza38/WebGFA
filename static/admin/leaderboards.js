@@ -75,7 +75,7 @@ function boardsSection(data) {
     );
     return el("section", { className: "lb-admin-block" }, el("h3", { className: "in-section", textContent: "Boards with their own stats" }),
         el("div", { className: "stats-table-container" }, table),
-        el("p", { className: "in-note", textContent: "Every other game has a plays and playtime board. Turn one off or remove a player from it below." }));
+        el("p", { className: "in-note", textContent: "The controls below work on any of these boards, by board or game name." }));
 }
 
 function flagsSection(data) {

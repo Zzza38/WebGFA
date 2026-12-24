@@ -15,7 +15,7 @@ test('Poly Track in-game leaderboard comes from the WebGFA board', async t => {
   process.env.WEBGFA_DB = join(dir, 'test.db');
   const { db, users } = await import('../src/database.ts');
   await import('../src/saves.ts');
-  const { removeEntry } = await import('../src/leaderboards/store.ts');
+  const { removeEntry, restoreEntry, touch } = await import('../src/leaderboards/store.ts');
   const { registerPolyTrackApi } = await import('../src/leaderboards/polytrack-api.ts');
   const app = Fastify();
   await app.register(cookie);
@@ -82,4 +82,34 @@ test('Poly Track in-game leaderboard comes from the WebGFA board', async t => {
   const replays = await get(`/api/polytrack/recordings?recordingIds=${board.entries[0].id},${board.entries[1].id},${cheaterId},999999`);
   assert.deepEqual(replays[0], { recording, frames: 25_162, verifiedState: 0, carColors: board.entries[0].carColors });
   assert.deepEqual(replays.slice(1), [null, null, null]);
+
+  // One save with runs on ten tracks, asked for in every way: it's read once, and every id gets its answer in place.
+  const { TRACKS } = await import('../src/leaderboards/games/poly-track.ts');
+  const tracks = Object.entries(TRACKS).slice(5, 14);
+  const store = (hash, offset) => db.prepare('INSERT OR REPLACE INTO game_saves (username, game, data, hash, size, updated_at, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run('collector', 'Poly Track',
+    JSON.stringify({ localStorage: Object.fromEntries(tracks.flatMap(([id], i) => [[0, 20_000 + i + offset], [1, 50_000 + i]].map(([slot, frames]) =>
+      [`polytrack_v4_prod_record_${slot}_default_${id}`, JSON.stringify({ frames: String(frames), recording: `run-${frames}` })]))) }), hash, 1, now, now);
+  tracks.forEach(([, name], i) => add('collector', 20_000 + i, name));
+  store('c1', 0);
+  touch();
+  const ids = db.prepare("SELECT rowid FROM lb_current WHERE player = 'account:collector' ORDER BY value").pluck().all();
+  const parse = JSON.parse;
+  let saves = 0;
+  JSON.parse = (text, ...rest) => { if (typeof text === 'string' && text.startsWith('{"localStorage"')) saves++; return parse(text, ...rest); };
+  t.after(() => { JSON.parse = parse; });
+  const runs = async list => (await get(`/api/polytrack/recordings?recordingIds=${list}`)).map(run => run && run.recording);
+  assert.deepEqual(await runs(ids), ids.map((_, i) => `run-${20_000 + i}`));
+  assert.deepEqual(await runs([ids[1], 999999, ids[0], ids[1], 'x', ids[1]]), ['run-20001', null, 'run-20000', 'run-20001', null, 'run-20001']);
+  assert.equal(saves, 1);
+  // A newer save is read again: the run closest to the ranked time counts.
+  store('c2', 7);
+  assert.deepEqual(await runs([ids[2]]), ['run-20009']);
+  assert.equal(saves, 2);
+  // Taken off the board or deleted: gone at once, whatever is remembered.
+  removeEntry('poly-track', 'account:collector', 'admin');
+  assert.deepEqual(await runs(ids.slice(0, 2)), [null, null]);
+  restoreEntry('poly-track', 'account:collector', 'admin', []);
+  assert.deepEqual(await runs([ids[2]]), ['run-20009']);
+  db.prepare("DELETE FROM game_saves WHERE username = 'collector'").run();
+  assert.deepEqual(await runs([ids[2]]), [null]);
 });

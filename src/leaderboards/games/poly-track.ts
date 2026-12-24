@@ -80,7 +80,8 @@ const adapter: Adapter = {
       description: "Fastest finish on the track, from the personal best the game saved.",
       period: { agg: "min" },
       dims: [{ id: "track", label: "Track", order: ORDER }],
-      bounds: { min: MIN_MS, max: MAX_MS, integer: true, maxJump: 10 * 60_000 },
+      // No maxJump: a slow first finish followed by a good one is a big jump, and an honest one.
+      bounds: { min: MIN_MS, max: MAX_MS, integer: true },
     },
   ],
   fromSave(data) {

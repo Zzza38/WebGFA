@@ -1,7 +1,7 @@
 // Leaderboard storage: current value per (board, stat, category, player), snapshots over time for the graphs,
 // moderation flags, resets, and which boards are switched on. Players are analytics player keys:
 // "account:<username>" or "guest:<hash>". Guests are stored (so nothing is lost when they sign up) but
-// never shown publicly. `board` is an adapter id, or a catalog name for games with only plays and playtime.
+// never shown publicly. `board` is an adapter id: a game without an adapter has no board.
 // `cat` is "" or a JSON array of the stat's category values in dim order (version first), e.g. ["Slope v1.2"].
 import { db } from "../database.js";
 import type { Adapter, Dim, Reading, Readings, StatDef } from "./types.js";
@@ -48,6 +48,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_lb_flags_status ON lb_flags(status, at);
 
   -- After an admin reset, a save-based stat ignores the save until it changes from this value.
+  -- stat '*' marks a player whose recorded games were reset, so an old save can't bring them back.
   CREATE TABLE IF NOT EXISTS lb_resets (
     board TEXT NOT NULL,
     player TEXT NOT NULL,
@@ -78,6 +79,11 @@ let version = 1;
 /** Bumped on every write, so cached boards in this process know to rebuild. */
 export function dataVersion() { return version; }
 export function touch() { version++; }
+/** Public boards never show guests, so a guest's new score doesn't need them rebuilt. */
+function touchFor(player: string) { if (!player.startsWith("guest:")) touch(); }
+
+/** The most rows one player can have on a board. Category names come from saves, so a made-up one could add thousands. */
+const MAX_CATEGORIES = 1000;
 
 const sql = {
   current: db.prepare("SELECT value FROM lb_current WHERE board = ? AND stat = ? AND cat = ? AND player = ?"),
@@ -85,6 +91,11 @@ const sql = {
     INSERT INTO lb_current (board, stat, cat, player, value, updated_at, first_at) VALUES (@board, @stat, @cat, @player, @value, @at, @at)
     ON CONFLICT(board, stat, cat, player) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
   `),
+  countRows: db.prepare("SELECT count(*) FROM lb_current WHERE board = ? AND player = ?").pluck(),
+  snapshotSince: db.prepare(`SELECT id, value, at FROM lb_snapshots WHERE board = ? AND stat = ? AND cat = ? AND player = ? AND at >= ? AND ref IS NULL
+    ORDER BY at DESC, id DESC LIMIT 1`),
+  raiseSnapshot: db.prepare("UPDATE lb_snapshots SET value = ? WHERE id = ?"),
+  dropSnapshots: db.prepare("DELETE FROM lb_snapshots WHERE board = ? AND stat = ? AND cat = ? AND player = ?"),
   snapshot: db.prepare("INSERT INTO lb_snapshots (board, stat, cat, player, value, at, ref) VALUES (?, ?, ?, ?, ?, ?, ?)"),
   snapshotRef: db.prepare(`
     INSERT INTO lb_snapshots (board, stat, cat, player, value, at, ref) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -139,6 +150,7 @@ export function normalizeReadings(adapter: Adapter, readings: Readings, version:
   const list: Reading[] = Array.isArray(readings) ? readings : Object.entries(readings).map(([stat, value]) => ({ stat, value }));
   const out: { stat: StatDef; cat: string; value: number }[] = [];
   for (const reading of list) {
+    if (out.length >= MAX_CATEGORIES) break;
     const stat = adapter.stats.find(entry => entry.id === reading?.stat);
     if (!stat || stat.ratio || typeof reading.value !== "number" || !Number.isFinite(reading.value)) continue;
     const values: string[] = [];
@@ -183,18 +195,31 @@ function flagIfNeeded(board: string, player: string, stat: StatDef, value: numbe
   sql.putFlag.run(board, player, stat.id, "flagged", problem, value, at, null);
 }
 
-function combine(rule: StatDef["keep"], stored: number | undefined, next: number) {
+/** One category's stored value after a new reading, by the stat's `keep` rule. */
+export function combine(rule: StatDef["keep"], stored: number | undefined, next: number) {
   if (stored === undefined) return next;
   if (rule === "max") return Math.max(stored, next);
   if (rule === "min") return Math.min(stored, next);
   return next;
 }
 
+/**
+ * Idle games raise a best every minute, so a better value within the same clock hour replaces the last snapshot's value
+ * instead of adding a row. Weeks and months start on the hour, so their boards don't change.
+ */
+function raisedThisHour(board: string, player: string, stat: StatDef, cat: string, value: number, at: number) {
+  if ((stat.keep !== "max" && stat.keep !== "min") || boundsProblem(stat, value)) return false;
+  const last = sql.snapshotSince.get(board, stat.id, cat, player, new Date(at).setMinutes(0, 0, 0)) as { id: number; value: number; at: number } | undefined;
+  if (!last || last.at > at || combine(stat.keep, last.value, value) !== value) return false;
+  sql.raiseSnapshot.run(value, last.id);
+  return true;
+}
+
 function writeValue(board: string, player: string, stat: StatDef, cat: string, value: number, at: number) {
   const current = sql.current.get(board, stat.id, cat, player) as { value: number } | undefined;
   if (current && sameNumber(current.value, value)) return false;
   flagIfNeeded(board, player, stat, value, current?.value, at);
-  sql.snapshot.run(board, stat.id, cat, player, value, at, null);
+  if (!current || !raisedThisHour(board, player, stat, cat, value, at)) sql.snapshot.run(board, stat.id, cat, player, value, at, null);
   sql.putCurrent.run({ board, stat: stat.id, cat, player, value, at });
   return true;
 }
@@ -214,6 +239,7 @@ function updateRatios(adapter: Adapter, player: string, at: number) {
 /** Readings from a save (or a guest's report). Applies keep rules, resets and sanity bounds, then snapshots changes. */
 export const observe = db.transaction((adapter: Adapter, player: string, readings: Readings, version: string, at = Date.now()) => {
   let changed = false;
+  let rows = sql.countRows.get(adapter.id, player) as number;
   for (const { stat, cat, value: raw } of normalizeReadings(adapter, readings, version)) {
     const reset = sql.reset.get(adapter.id, player, stat.id, cat) as { baseline: number | null } | undefined;
     if (reset) {
@@ -221,13 +247,14 @@ export const observe = db.transaction((adapter: Adapter, player: string, reading
       sql.clearReset.run(adapter.id, player, stat.id, cat);
     }
     const stored = (sql.current.get(adapter.id, stat.id, cat, player) as { value: number } | undefined)?.value;
+    if (stored === undefined && ++rows > MAX_CATEGORIES) continue;
     // A reading that's out of bounds is kept (and flagged) as read, not folded into a best.
     const next = boundsProblem(stat, raw) ? raw : combine(stat.keep, stored, raw);
     if (writeValue(adapter.id, player, stat, cat, next, at)) changed = true;
   }
   if (changed) {
     updateRatios(adapter, player, at);
-    touch();
+    touchFor(player);
   }
   return changed;
 });
@@ -238,17 +265,29 @@ export interface SeriesPoint { stat: string; cat?: string; value: number; at: nu
 export const replacePlayer = db.transaction((adapter: Adapter, player: string, points: SeriesPoint[],
   finals: { stat: string; cat?: string; value: number; at: number }[]) => {
   const board = adapter.id;
-  db.prepare("DELETE FROM lb_snapshots WHERE board = ? AND player = ?").run(board, player);
+  // A new game only adds its own points, so the snapshots already stored are compared, not written again.
+  const key = (row: { stat: string; cat: string; ref: string | null }) => JSON.stringify([row.stat, row.cat, row.ref]);
+  const old = new Map<string, { id: number; value: number; at: number }>();
+  const leftover = new Set<number>();
+  for (const row of db.prepare("SELECT id, stat, cat, value, at, ref FROM lb_snapshots WHERE board = ? AND player = ?").all(board, player) as
+    { id: number; stat: string; cat: string; value: number; at: number; ref: string | null }[]) {
+    leftover.add(row.id);
+    if (row.ref !== null) old.set(key(row), row);
+  }
   db.prepare("DELETE FROM lb_current WHERE board = ? AND player = ?").run(board, player);
   const byId = new Map(adapter.stats.map(stat => [stat.id, stat]));
   const firstAt = new Map<string, number>();
   for (const point of points) {
     const cat = point.cat ?? "";
-    sql.snapshotRef.run(board, point.stat, cat, player, point.value, point.at, point.ref);
+    const same = old.get(key({ stat: point.stat, cat, ref: point.ref }));
+    if (same) leftover.delete(same.id);
+    if (!same || same.value !== point.value || same.at !== point.at) sql.snapshotRef.run(board, point.stat, cat, player, point.value, point.at, point.ref);
     if (!firstAt.has(point.stat + cat)) firstAt.set(point.stat + cat, point.at);
     const stat = byId.get(point.stat);
     if (stat && !stat.ratio) flagIfNeeded(board, player, stat, point.value, undefined, point.at);
   }
+  const drop = db.prepare("DELETE FROM lb_snapshots WHERE id = ?");
+  for (const id of leftover) drop.run(id);
   for (const final of finals) {
     const stat = byId.get(final.stat);
     if (!stat) continue;
@@ -257,7 +296,7 @@ export const replacePlayer = db.transaction((adapter: Adapter, player: string, p
       .run(board, stat.id, cat, player, final.value, final.at, firstAt.get(stat.id + cat) ?? final.at);
     if (!stat.ratio) flagIfNeeded(board, player, stat, final.value, undefined, final.at);
   }
-  touch();
+  touchFor(player);
 });
 
 export interface PlayerRow { stat: string; cat: string; value: number; updated_at: number }
@@ -320,7 +359,8 @@ export const restoreEntry = db.transaction((board: string, player: string, by: s
       .map(entry => entry.value);
     if (row.value !== null) values.push(row.value);
     const lowerIsBetter = stats.find(entry => entry.id === row.stat)?.sort === "asc";
-    const approved = lowerIsBetter ? (values.length ? Math.min(...values) : null) : Math.max(0, ...values.map(Math.abs));
+    const approved = lowerIsBetter ? (values.length ? values.reduce((a, b) => Math.min(a, b)) : null)
+      : values.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
     sql.putFlag.run(board, player, row.stat, "approved", "Approved by an admin", approved, now, by);
   }
   touch();
@@ -339,22 +379,45 @@ export const resetStat = db.transaction((board: string, player: string, stat: st
   touch();
 });
 
-/** Clears everything a player has on one board (server adapters reset their own records first). */
+/**
+ * Clears everything a player has on one board (server adapters reset their own records first).
+ * An admin's removal and the mark that their games were reset (both stat '*') stay.
+ */
 export const clearPlayer = db.transaction((board: string, player: string) => {
   for (const table of ["lb_current", "lb_snapshots", "lb_flags", "lb_resets"]) {
-    db.prepare(`DELETE FROM ${table} WHERE board = ? AND player = ?`).run(board, player);
+    db.prepare(`DELETE FROM ${table} WHERE board = ? AND player = ? AND stat != '*'`).run(board, player);
   }
-  touch();
+  touchFor(player);
 });
+
+/** Remembers that an admin cleared this player's recorded games. */
+export function markGamesReset(board: string, player: string) {
+  db.prepare("INSERT OR REPLACE INTO lb_resets (board, player, stat, cat, baseline, at) VALUES (?, ?, '*', '', NULL, ?)").run(board, player, Date.now());
+}
+
+export function gamesWereReset(board: string, player: string) {
+  return sql.reset.get(board, player, "*", "") !== undefined;
+}
 
 // ---------- Guests ----------
 
 /** Moves a guest's save-based stats to an account. Bests take the better value, counts add up, snapshots keep their times. */
 export const mergeSaveStats = db.transaction((adapter: Adapter, guest: string, account: string) => {
   const board = adapter.id;
-  const guestRows = playerRows(board, guest);
-  if (!guestRows.length) return;
+  const allRows = playerRows(board, guest);
+  if (!allRows.length) return;
   const now = Date.now();
+  const guestRows = allRows.filter(row => {
+    const stat = adapter.stats.find(entry => entry.id === row.stat);
+    // An admin reset this value. The game's own storage still had it after logging out, so it isn't a new score.
+    // The reset stays: the account's save can hold the same value too.
+    const reset = sql.reset.get(board, account, row.stat, row.cat) as { baseline: number | null } | undefined;
+    const wasReset = typeof reset?.baseline === "number" && sameNumber(reset.baseline, row.value);
+    // Without a best to keep, the account's own value wins, so the guest's history isn't part of it either.
+    const accountWins = (stat?.merge ?? stat?.keep ?? "latest") === "latest" && sql.current.get(board, row.stat, row.cat, account) !== undefined;
+    if (wasReset || accountWins) sql.dropSnapshots.run(board, row.stat, row.cat, guest);
+    return !wasReset && !accountWins;
+  });
   db.prepare("UPDATE lb_snapshots SET player = ? WHERE board = ? AND player = ?").run(account, board, guest);
   for (const row of guestRows) {
     const stat = adapter.stats.find(entry => entry.id === row.stat);

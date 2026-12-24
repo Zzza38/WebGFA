@@ -171,12 +171,15 @@
 
     // ---------- The viewer's own card ----------
 
+    // A stat like a track's best time is ranked in one category, so name it.
+    const rankText = stat => `#${stat.rank} of ${stat.of}${stat.scope ? ` · ${stat.scope}` : ""}`;
+
     function renderYou() {
         const box = $("lb-you");
         if (!me || !board) return;
         const stats = (me.stats ?? []).slice(0, 4);
         const tiles = stats.map(stat => `<div class="lb-tile"><span>${escapeHtml(stat.label)}</span><b>${escapeHtml(format(stat.value, stat))}</b>
-            ${stat.rank ? `<small>#${stat.rank} of ${stat.of}</small>` : ""}</div>`).join("");
+            ${stat.rank ? `<small>${escapeHtml(rankText(stat))}</small>` : ""}</div>`).join("");
         if (me.guest) {
             box.hidden = false;
             box.innerHTML = `<div class="lb-you-text"><span class="lb-you-badge">Your guest stats</span>
@@ -249,7 +252,7 @@
                 <p class="lb-muted">${escapeHtml(data.title)}${lastPlayed ? ` · ${escapeHtml(lastPlayed)}` : ""}</p></div>
             </header>
             <div class="lb-tiles lb-profile-tiles">${data.stats.map(stat => `<div class="lb-tile"><span>${escapeHtml(stat.label)}</span>
-                <b>${escapeHtml(format(stat.value, stat))}</b>${stat.rank ? `<small>#${stat.rank} of ${stat.of}</small>` : "<small>unranked</small>"}</div>`).join("")}</div>
+                <b>${escapeHtml(format(stat.value, stat))}</b>${stat.rank ? `<small>${escapeHtml(rankText(stat))}</small>` : "<small>unranked</small>"}</div>`).join("")}</div>
             <div class="lb-profile-charts"></div>
             <div class="lb-profile-extras"></div>
             ${data.stats.map(breakdownList).join("")}`;

@@ -22,6 +22,8 @@ export function binaryFormatterFields(bytes: Uint8Array): Record<string, number 
       length |= (byte & 0x7f) << shift;
       if (!(byte & 0x80)) break;
     }
+    // A made-up length can be negative, which would step backwards and read the same record forever.
+    if (length < 0 || at + length > bytes.length) throw new Error("bad string");
     const value = Buffer.from(bytes.subarray(at, at + length)).toString("utf8");
     at += length;
     return value;

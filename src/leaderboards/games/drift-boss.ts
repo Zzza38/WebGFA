@@ -14,12 +14,14 @@ import { lsMatching } from "../save-formats.js";
 
 const KEY = /^mjs-drift-boss-game-v[\d.]+(?:-dailyreward)?$/;
 const CARS = 8;
+// One shared collator: localeCompare with options builds a new one for every comparison.
+const byVersion = new Intl.Collator(undefined, { numeric: true });
 
 interface DriftBossSave { score?: unknown; cars?: unknown }
 
 function readSave(data: Parameters<NonNullable<Adapter["fromSave"]>>[0]): DriftBossSave | null {
   // A newer build would add a second key; read the highest version.
-  const [, text] = lsMatching(data, KEY).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).at(-1) ?? [];
+  const [, text] = lsMatching(data, KEY).sort(([a], [b]) => byVersion.compare(a, b)).at(-1) ?? [];
   if (!text) return null;
   try {
     const value = JSON.parse(text);

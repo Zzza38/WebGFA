@@ -12,6 +12,7 @@ import { idbfsFiles, num, parsePlayerPrefs } from "../save-formats.js";
 export function unpackMsgpack(bytes: Uint8Array): unknown {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let at = 0;
+  let items = 0;
   const text = (length: number) => { const v = Buffer.from(bytes.subarray(at, at + length)).toString("utf8"); at += length; return v; };
   const list = (count: number) => { const out: unknown[] = []; for (let i = 0; i < count; i++) out.push(read()); return out; };
   const map = (count: number) => {
@@ -23,6 +24,7 @@ export function unpackMsgpack(bytes: Uint8Array): unknown {
   function read(): unknown {
     const type = bytes[at++];
     if (type === undefined) throw new Error("MessagePack ended early");
+    if (++items > 1_000_000) throw new Error("MessagePack holds too much");
     if (type <= 0x7f) return type;
     if (type <= 0x8f) return map(type & 0x0f);
     if (type <= 0x9f) return list(type & 0x0f);

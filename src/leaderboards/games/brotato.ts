@@ -59,7 +59,8 @@ const adapter: Adapter = {
         continue;
       }
       for (const entry of Array.isArray(save.difficulties_unlocked) ? save.difficulties_unlocked : []) {
-        if (typeof entry?.character_id !== "string" || !Array.isArray(entry.zones_difficulty_info)) continue;
+        // The name is shown on the board, so only ids the game could have written count.
+        if (typeof entry?.character_id !== "string" || !/^character_[a-z0-9_]{1,40}$/.test(entry.character_id) || !Array.isArray(entry.zones_difficulty_info)) continue;
         const character = characterName(entry.character_id);
         for (const zone of entry.zones_difficulty_info) {
           for (const record of [zone?.max_difficulty_beaten, zone?.max_endless_wave_beaten]) {

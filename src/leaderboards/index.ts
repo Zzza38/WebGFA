@@ -127,7 +127,12 @@ export function guestReport(player: string, game: string, storage: Record<string
     if (size > 400_000) break;
     localStorage[key] = value;
   }
-  const readings = found.adapter.fromSave({ localStorage, cookies: {}, databases: [] }, { game, version: found.version });
+  let readings;
+  try {
+    readings = found.adapter.fromSave({ localStorage, cookies: {}, databases: [] }, { game, version: found.version });
+  } catch {
+    return false; // not a save the game could have written
+  }
   return readings ? observe(found.adapter, player, readings, found.version) : false;
 }
 
@@ -178,10 +183,10 @@ export function startLeaderboards() {
   setImmediate(() => {
     for (const [game, { adapter }] of byGame) {
       if (adapter.source !== "save") continue;
-      const rows = db.prepare("SELECT username, data, hash, updated_at FROM game_saves WHERE game = ?").all(game) as
+      const rows = db.prepare(`SELECT username, data, hash, updated_at FROM game_saves WHERE game = ? AND NOT EXISTS
+        (SELECT 1 FROM lb_save_seen s WHERE s.game = game_saves.game AND s.player = 'account:' || game_saves.username AND s.hash = game_saves.hash)`).all(game) as
         { username: string; data: string; hash: string; updated_at: number }[];
       for (const row of rows) {
-        if (lastSaveHash(game, `account:${row.username}`) === row.hash) continue;
         try {
           saveStored(row.username, game, JSON.parse(row.data), row.hash, row.updated_at);
         } catch { /* unreadable save: skip */ }

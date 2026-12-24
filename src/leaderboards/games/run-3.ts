@@ -52,7 +52,8 @@ export function haxeUnserialize(text: string): unknown {
       }
       case "y": {
         const length = readInt();
-        if (text[at++] !== ":") throw new Error("Haxe: bad string");
+        // A negative length would step backwards and read the same string forever.
+        if (text[at++] !== ":" || length < 0 || at + length > text.length) throw new Error("Haxe: bad string");
         const raw = text.slice(at, at + length);
         at += length;
         let decoded = raw;
@@ -68,7 +69,9 @@ export function haxeUnserialize(text: string): unknown {
         while (text[at] !== "g") {
           if (at >= text.length) throw new Error("Haxe: unterminated object");
           const key = value();
-          object[String(key)] = value();
+          // Keys are always strings. Turning nested arrays into one can take forever, because they can repeat each other.
+          if (typeof key !== "string") throw new Error("Haxe: bad object key");
+          object[key] = value();
         }
         at++;
         return object;
@@ -95,16 +98,17 @@ export function haxeUnserialize(text: string): unknown {
   return value();
 }
 
-/** Run 3's save object, from whichever page path it was saved under (webgfa or the S3 launcher). */
-function run3Save(localStorage: Record<string, string>): Record<string, unknown> | null {
+/** Run 3's save objects, one per page path it was saved under (webgfa and the S3 launcher). */
+function run3Saves(localStorage: Record<string, string>): Record<string, unknown>[] {
+  const saves: Record<string, unknown>[] = [];
   for (const [key, text] of Object.entries(localStorage)) {
     if (!key.endsWith(":Run3")) continue;
     try {
       const parsed = haxeUnserialize(text);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) saves.push(parsed as Record<string, unknown>);
     } catch { /* not a Run 3 save */ }
   }
-  return null;
+  return saves;
 }
 
 const adapter: Adapter = {
@@ -131,17 +135,17 @@ const adapter: Adapter = {
     },
   ],
   fromSave(data) {
-    const save = run3Save(data.localStorage);
-    if (!save) return null;
+    const saves = run3Saves(data.localStorage);
+    // The site and the launcher each keep their own copy, so every field takes the higher value.
+    const highest = (field: string) => saves.reduce((most, save) => Math.max(most, num(save[field]) ?? 0), 0);
     const out: Reading[] = [];
     let levels = 0;
     for (const [path, count] of Object.entries(RUN3_PATHS)) {
-      const progress = num(save[`explore${path}`]);
-      if (progress !== null && progress > 0) levels += Math.min(progress, count);
+      levels += Math.min(highest(`explore${path}`), count);
     }
     if (levels > 0) out.push({ stat: "levels", value: levels });
-    const best = num(save.infinite);
-    if (best !== null && best > 0) out.push({ stat: "infinite", value: Math.round(best / 30) });
+    const best = highest("infinite");
+    if (best > 0) out.push({ stat: "infinite", value: Math.round(best / 30) });
     return out.length ? out : null;
   },
 };

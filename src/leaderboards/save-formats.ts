@@ -95,7 +95,7 @@ export function decodeIdbValue(input: unknown): unknown {
     if (!Array.isArray(entry)) return undefined;
     const [type, value] = entry;
     if (type === "undefined") return undefined;
-    if (type === "bigint") return BigInt(value);
+    if (type === "bigint") return String(value).length <= 10_000 ? BigInt(value) : undefined; // millions of digits take seconds
     if (type === "number") return Number(value);
     if (type !== "ref" || !Number.isInteger(value)) return undefined;
     if (done.has(value)) return done.get(value);
@@ -106,9 +106,12 @@ export function decodeIdbValue(input: unknown): unknown {
     switch (kind) {
       case "object":
       case "array": {
-        const target: Record<string, unknown> = kind === "array" ? new Array(first as number) as never : {};
+        // A list's length comes from the save, and a made-up one would reserve memory for it. The items alone set it here.
+        const target: Record<string, unknown> = kind === "array" ? [] as never : {};
         done.set(value, target);
-        for (const [key, item] of (kind === "array" ? second : first) as [string, unknown][]) target[key] = decode(item);
+        for (const [key, item] of (kind === "array" ? second : first) as [string, unknown][]) {
+          if (kind !== "array" || key !== "length") target[key] = decode(item);
+        }
         return target;
       }
       case "map": {
@@ -123,7 +126,11 @@ export function decodeIdbValue(input: unknown): unknown {
         for (const item of first as unknown[]) target.add(decode(item));
         return target;
       }
-      case "date": result = new Date(decode(first) as number); break;
+      case "date": {
+        const time = decode(first);
+        result = new Date(typeof time === "number" ? time : NaN);
+        break;
+      }
       case "regexp": result = new RegExp(String(first), String(second)); break;
       case "buffer": result = toArrayBuffer(Buffer.from(String(first), "base64")); break;
       case "view": {
@@ -336,6 +343,7 @@ class Reader {
         for (let key = this.string3(); key; key = this.string3()) result[key] = this.amf3();
         const list: unknown[] = [];
         for (let i = 0; i < dense; i++) list.push(this.amf3());
+        delete result.length; // copying a made-up one over would reserve that much memory
         return Object.keys(result).length ? Object.assign(list, result) : list;
       }
       case 10: {

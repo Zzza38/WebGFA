@@ -1,5 +1,17 @@
 [
   {
+    "version": "2.0.186",
+    "date": "2026-12-23",
+    "notes": [
+      "A broken save can no longer freeze the site or the leaderboards.",
+      "Your rank on a leaderboard card now matches the score next to it and says which track or level it's for.",
+      "Logging in after playing as a guest keeps your Unkrillion games and no longer inflates your weekly gains.",
+      "Bloons and Run 3 leaderboards count progress from both the site and the school launcher.",
+      "Beating a very slow Poly Track time no longer hides all your times.",
+      "Guest scores that fail to send are tried again, and leaderboards load faster."
+    ]
+  },
+  {
     "version": "2.0.185",
     "date": "2026-12-23",
     "notes": [

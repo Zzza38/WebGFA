@@ -40,14 +40,14 @@ const adapter: Adapter = {
     },
   ],
   fromSave(data) {
-    const so = ruffleSharedObjects(data, KEY)[0]?.data;
-    if (!so) return null;
+    // The site and the launcher each keep their own copy, so take the best of both.
+    const copies = ruffleSharedObjects(data, KEY).map(so => so.data);
     const readings: Reading[] = [];
     let beaten = 0;
     for (let level = 1; level <= LEVELS; level++) {
-      if (so[`level${level + 1}`] === "clear") beaten = level;
-      const best = num(so[`levelbest${level}`]);
-      if (best !== null && best > 0) readings.push({ stat: "best", value: best / 100, cat: { level: String(level) } });
+      if (copies.some(so => so[`level${level + 1}`] === "clear")) beaten = level;
+      const best = copies.reduce((most, so) => Math.max(most, num(so[`levelbest${level}`]) ?? 0), 0);
+      if (best > 0) readings.push({ stat: "best", value: best / 100, cat: { level: String(level) } });
     }
     if (beaten) readings.push({ stat: "levels", value: beaten });
     return readings.length ? readings : null;
