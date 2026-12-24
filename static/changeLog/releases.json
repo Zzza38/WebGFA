@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.209",
+    "date": "2026-12-24",
+    "note": "On a shared browser, your account save is also safe when the other player's game only saves as they leave."
+  },
+  {
     "version": "2.0.208",
     "date": "2026-12-24",
     "note": "On a shared browser, 2048, Motox3m, Drift Boss and other games no longer hold up your saves because someone else opened them."

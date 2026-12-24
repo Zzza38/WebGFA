@@ -372,6 +372,8 @@ test('a game that only checks whether storage works does not count as played', a
   await page.evaluate(() => {
     localStorage.setItem('test', '1');
     localStorage.removeItem('test');
+    localStorage.test = '1';
+    localStorage.removeItem('test');
     localStorage.setItem('alpha-best', '0');
     localStorage.setItem('alpha-best', '1');
     localStorage.setItem('GA::1::session', '5');
@@ -381,6 +383,12 @@ test('a game that only checks whether storage works does not count as played', a
   page = await open(alice);
   await play(page, 'alpha-best', '2');
   await until(() => stored(alice, 'Alpha')['alpha-best'] === '2', "Alice's next upload");
+  await page.close();
+  // Saving only on the way out does count.
+  page = await open(bob);
+  await page.evaluate(() => addEventListener('pagehide', () => localStorage.setItem('alpha-best', '0')));
+  await page.goto(base + '/blank');
+  await until(() => page.evaluate(bob => localStorage.getItem('webgfa.saves.players')?.includes(bob), bob), 'the note');
 });
 
 test('opening a game that writes its database again without a change does not count as playing it', async t => {

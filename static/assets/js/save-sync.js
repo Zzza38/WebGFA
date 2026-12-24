@@ -47,6 +47,7 @@ const pendingWriteNotes = new Map();
 // What each key held before this page changed it, until checkPlayed() has compared them.
 const heldBefore = new Map();
 let playedTimer = 0;
+let leaving = false;
 let playedHere = false;
 let lastWritesPersistAt = 0;
 let writesPersistTimer = 0;
@@ -164,7 +165,9 @@ function refreshQuickSnapshot() {
 function recordQuickDelta(id, at, before) {
     if (myGame && before !== undefined) {
         if (!heldBefore.has(id)) heldBefore.set(id, before);
-        playedTimer ||= setTimeout(checkPlayed, WRITES_PERSIST_MS);
+        // A game can save after the pagehide below, when no timer runs anymore.
+        if (leaving) checkPlayed();
+        else playedTimer ||= setTimeout(checkPlayed, WRITES_PERSIST_MS);
     }
     pendingQuickTimes.set(id, at);
     pendingQuickGames.delete(id);
@@ -451,6 +454,8 @@ function patchWindow(win) {
                 const result = removeItem.apply(this, arguments);
                 if (prev !== null) {
                     const now = Date.now();
+                    // A value set as a property wasn't seen, so a storage test that removes one changed nothing.
+                    prev = lsSnapshot.get(k) ?? null;
                     lsSnapshot.delete(k);
                     recordQuickDelta("ls:" + k, now, prev);
                 }
@@ -1205,8 +1210,10 @@ function start() {
         checkQuickTick();
         flushWrites();
         checkPlayed();
+        leaving = true;
         if (myGame) heartbeat(true);
     });
+    window.addEventListener("pageshow", () => { leaving = false; });
 
     if (myGame) {
         heartbeat();
