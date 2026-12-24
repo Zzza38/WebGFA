@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.203",
+    "date": "2026-12-24",
+    "note": "Big game files being saved for offline play hold up the loading bar for 5 seconds at most, not 20."
+  },
+  {
     "version": "2.0.202",
     "date": "2026-12-24",
     "note": "Video tools get checked on every update before it goes out."

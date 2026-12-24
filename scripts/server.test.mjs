@@ -370,13 +370,21 @@ test('a null byte in a bundle path is a bad request that names no folder', async
 
 test('HEAD answers like GET and records nothing', async () => {
   const plays = () => db.prepare('SELECT * FROM game_popularity ORDER BY 1').all();
-  const log = () => readFileSync(join(dir, 'logs/webgfa.csv'), 'utf8');
+  // The server writes the lines just after it answers, so this waits until no more come.
+  const log = async () => {
+    for (let last; ;) {
+      const now = readFileSync(join(dir, 'logs/webgfa.csv'), 'utf8');
+      if (now === last) return now;
+      last = now;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  };
   const statuses = async method => Promise.all(['/', '/settings/', '/settings', '/games/downloaded/test-even/', '/games/test-plain/index.html', '/tools/calculator/', '/nope/', '/admin/']
     .map(async path => { const { status, headers, body } = await get(path, undefined, method); return { path, status, location: headers.location, cache: headers['cache-control'], empty: method === 'GET' || body === '' }; }));
   const expected = await statuses('GET');
-  const before = [plays(), log()];
+  const before = [plays(), await log()];
   assert.deepEqual(await statuses('HEAD'), expected);
-  assert.deepEqual([plays(), log()], before);
+  assert.deepEqual([plays(), await log()], before);
 });
 
 test('a password in the address of the login page never reaches the request log', async () => {

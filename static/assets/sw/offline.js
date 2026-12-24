@@ -586,9 +586,10 @@
     const stamped = url.searchParams.has("v");
     // New cartridges arrive while the site is open. Keep the last index for offline launches.
     if (url.pathname === "/games/99v-games/emu/cdn.json") force = true;
-    // Already on its way for offline play. Downloading it again next to that takes both twice as long.
+    // Already on its way for offline play. Downloading it again next to that takes both twice as long. The game sees
+    // nothing meanwhile, so a big file on a slow connection doesn't wait for long.
     if (!cached && !force && warmUrls.has(urlKey)) {
-      await within(warmUrls.get(urlKey).catch(() => {}), 20_000);
+      await within(warmUrls.get(urlKey).catch(() => {}), 5_000);
       await findSaved();
     }
     const otherVersion = isOtherVersion();

@@ -32,7 +32,7 @@ setTimeout(() => {
     description: 'd'.repeat(6000), automatic_captions: { en: ['x'] },
     formats: [{ format_id: '18', vcodec: 'avc1', acodec: 'mp4a', width: 640, height: 360, protocol: 'https', tbr: 800, fragments: [] }] }));
   fs.writeFileSync(option('-o').replace('%(format_id)s.%(ext)s', '18.mp4'), 'video');
-}, 200);
+}, download && option('-o').includes('bbbbbbbbbb') ? 1500 : 200); // Still busy when the last of many is asked for.
 `);
 script('ffmpeg', `#!${process.execPath}\nrequire('node:fs').writeFileSync(process.argv.at(-1), 'muxed');\n`);
 process.env.PATH = dir + delimiter + process.env.PATH;
