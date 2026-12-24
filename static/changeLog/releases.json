@@ -1,5 +1,16 @@
 [
   {
+    "version": "2.0.197",
+    "date": "2026-12-24",
+    "notes": [
+      "Logging in before the page has finished loading works, and your password never ends up in the address.",
+      "Logging in on a shared browser no longer copies the last person's tab cloak onto your account.",
+      "Turning off the panic key, or typing in its address box, no longer sets a new panic key by accident.",
+      "You can use the same color for buttons and background without losing your other colors.",
+      "Leaderboards can't freeze on nearly equal scores, and a tab that failed to load can be clicked again."
+    ]
+  },
+  {
     "version": "2.0.196",
     "date": "2026-12-24",
     "note": "A failed sign-out from an app tool can't erase your synced sign-in anymore."

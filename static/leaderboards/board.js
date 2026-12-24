@@ -11,6 +11,7 @@
     let board = null;
     let loadToken = 0;
     let refocusDim = null;
+    let failed = false; // The last load failed, so clicking a choice that is already selected tries again.
     const dims = $("lb-dims");
 
     function setUrl() {
@@ -52,6 +53,12 @@
             } else {
                 $("lb-rows-empty").hidden = false;
                 $("lb-rows-empty").textContent = "The board couldn't load. Try again in a bit.";
+                // The old board stays up, so go back to its choices.
+                failed = true;
+                state.stat = board.stat.id;
+                state.period = board.period;
+                state.cat = board.selection.length ? JSON.stringify(board.selection) : "";
+                refocusDim = null;
             }
         } finally {
             document.body.classList.remove("lb-loading");
@@ -71,8 +78,12 @@
     }
 
     function renderControls() {
-        $("lb-tabs").innerHTML = board.stats.map(stat => `<button type="button" role="tab" data-stat="${escapeHtml(stat.id)}"
+        const tabs = $("lb-tabs");
+        const onTab = tabs.contains(document.activeElement);
+        tabs.innerHTML = board.stats.map(stat => `<button type="button" role="tab" data-stat="${escapeHtml(stat.id)}"
             aria-selected="${stat.id === board.stat.id}">${escapeHtml(stat.label)}</button>`).join("");
+        // The new tabs replaced the one that was just used, so put focus back.
+        if (onTab) tabs.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
         for (const button of $("lb-periods").querySelectorAll("button")) {
             button.setAttribute("aria-pressed", String(button.dataset.period === board.period));
             button.disabled = !board.stat.periods && button.dataset.period !== "all";
@@ -153,12 +164,15 @@
             stat, step: Boolean(stat.step), ownName: me?.name, label: `Top players' ${stat.label.toLowerCase()} over time`,
             empty: "Charts fill in as players play.",
         });
-        const mine = me?.name ? board.rows.find(row => row.name === me.name)?.value : undefined;
+        // The rows stop at 100. Further down, the viewer's own card has the same number on a plain all-time board.
+        const mine = me?.name ? board.rows.find(row => row.name === me.name)?.value
+            ?? (board.period === "all" && !board.dims.length ? me.stats?.find(entry => entry.id === stat.id && entry.rank)?.value : undefined) : undefined;
         LB.histogram($("lb-histogram"), board.histogram, { stat, mark: mine });
         $("lb-dist-note").textContent = board.total ? `${board.total} player${board.total === 1 ? "" : "s"}` : "";
     }
 
     function render() {
+        failed = false;
         $("lb-content").hidden = false;
         $("lb-missing").hidden = true;
         renderHero();
@@ -209,9 +223,12 @@
             me = await api(`/api/leaderboards/me?board=${encodeURIComponent(slug)}`);
             if (board) {
                 renderYou();
-                renderPodium();
-                renderTable();
-                renderCharts();
+                // Only a signed-in player has a row and a bar to mark.
+                if (me.name) {
+                    renderPodium();
+                    renderTable();
+                    renderCharts();
+                }
             }
         } catch { /* optional */ }
     }
@@ -296,14 +313,14 @@
         const player = event.target.closest("[data-player]");
         if (player) return openProfile(player.dataset.player);
         const tab = event.target.closest("[data-stat]");
-        if (tab && tab.dataset.stat !== state.stat) {
+        if (tab && (failed || tab.dataset.stat !== state.stat)) {
+            if (tab.dataset.stat !== state.stat) state.cat = "";
             state.stat = tab.dataset.stat;
-            state.cat = "";
             load();
             return;
         }
         const period = event.target.closest("[data-period]");
-        if (period && !period.disabled && period.dataset.period !== state.period) {
+        if (period && !period.disabled && (failed || period.dataset.period !== state.period)) {
             state.period = period.dataset.period;
             load();
         }
@@ -331,13 +348,16 @@
 
     function choosePicker(picker, option) {
         closePicker(picker, true);
-        if (!board || option.getAttribute("aria-selected") === "true") return;
+        const same = option.getAttribute("aria-selected") === "true";
+        if (!board || (same && !failed)) return;
         const index = Number(picker.dataset.dim);
         refocusDim = index;
-        // Later pickers depend on earlier ones, so reset them.
-        const selection = board.selection.slice(0, index);
-        selection.push(option.dataset.value);
-        state.cat = JSON.stringify(selection);
+        if (!same) {
+            // Later pickers depend on earlier ones, so reset them.
+            const selection = board.selection.slice(0, index);
+            selection.push(option.dataset.value);
+            state.cat = JSON.stringify(selection);
+        }
         load();
     }
 

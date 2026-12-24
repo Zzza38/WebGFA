@@ -38,7 +38,7 @@
         };
         const checkReload = async () => {
             try {
-                const response = await fetch(new URL("/api/reload-signal", home), { cache: "no-cache" });
+                const response = await fetch(new URL("/api/reload-signal", home).href, { cache: "no-cache" });
                 if (!response.ok) return;
                 const { at } = await response.json();
                 if (typeof at !== "number") return;
@@ -166,7 +166,7 @@
 
     async function load() {
         try {
-            const response = await fetch(new URL("/api/announcements", home));
+            const response = await fetch(new URL("/api/announcements", home).href);
             if (!response.ok) return;
             const { announcements } = await response.json();
             if (Array.isArray(announcements)) render(announcements);

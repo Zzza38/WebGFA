@@ -61,10 +61,9 @@
 
     function applyCustomization() {
         const defaults = configuredDefaults();
-        const main = normalize(read("cus-mainColor"));
-        const bg = normalize(read("cus-bgColor"));
+        const saved = Object.keys(cssVars).map(key => normalize(read(`cus-${key}Color`)));
         // An old glitch saved every color as the same value; treat that as "not customized".
-        const glitched = main && main === bg;
+        const glitched = saved[0] && saved.every(color => color === saved[0]);
 
         for (const [key, prop] of Object.entries(cssVars)) {
             const value = normalize(read(`cus-${key}Color`));
@@ -91,7 +90,7 @@
     ];
     const filteredAttributes = ["aria-label", "alt", "placeholder", "title"];
     const filteredSelector = filteredAttributes.map(name => `[${name}]`).join();
-    const skipDisplayText = "script, style, noscript, template, code, pre, [contenteditable='true']";
+    const skipDisplayText = "script, style, noscript, template, code, pre, [contenteditable='true'], [data-exact]";
 
     function filterSafe(value) {
         if (typeof value !== "string" || !value) return value;

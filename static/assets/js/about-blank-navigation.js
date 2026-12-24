@@ -480,24 +480,36 @@ updateTabAppearance();
         const res = await fetch("/api/cloak", { credentials: "same-origin", cache: "no-store" });
         if (!res.ok) return;
         const { cloak, signedIn } = await res.json();
-        const localAt = Number(localStorage.getItem("webgfa-cloak-at")) || 0;
+        // The saved copy of this page doesn't say who is signed in. Without a name there is no telling whose cloak
+        // this browser has, so leave it for the next normal visit.
+        const user = document.querySelector('meta[name="webgfa-user"]')?.content;
+        if (signedIn && !user) return;
         const localName = localStorage.getItem("nameAB");
         const localIcon = localStorage.getItem("icoAB");
-        // Settings leaves the username here until the account has the cloak. On a shared browser, a cloak that
-        // someone else picked must not replace this account's own.
-        const user = document.querySelector('meta[name="webgfa-user"]')?.content;
-        const unsent = Boolean(signedIn && user) && localStorage.getItem("webgfa-cloak-pending") === user;
+        // On a shared browser, a cloak that someone else picked must neither outrank this account's own nor be
+        // saved to it. A cloak picked as a guest has no owner. The tab keeps it until this account has one.
+        const owner = localStorage.getItem("webgfa-cloak-owner");
+        const theirs = Boolean(signedIn && owner && owner !== user);
+        const localAt = theirs ? 0 : Number(localStorage.getItem("webgfa-cloak-at")) || 0;
+        const synced = at => {
+            localStorage.setItem("webgfa-cloak-at", String(at));
+            if (user) localStorage.setItem("webgfa-cloak-owner", user);
+        };
+        // Settings leaves the username here until the account has the cloak.
+        const unsent = Boolean(signedIn) && localStorage.getItem("webgfa-cloak-pending") === user;
         if (cloak && cloak.updatedAt > localAt) {
             if (unsent) localStorage.removeItem("webgfa-cloak-pending");
             if (cloak.title === localName && cloak.icon === localIcon) {
-                localStorage.setItem("webgfa-cloak-at", String(cloak.updatedAt));
+                synced(cloak.updatedAt);
                 return;
             }
             localStorage.setItem("nameAB", cloak.title);
             localStorage.setItem("icoAB", cloak.icon);
-            localStorage.setItem("webgfa-cloak-at", String(cloak.updatedAt));
+            synced(cloak.updatedAt);
             updateTabAppearance();
-        } else if (localName && localIcon && signedIn && (!cloak || (unsent && localAt > cloak.updatedAt))) {
+        } else if (cloak && cloak.updatedAt === localAt) {
+            synced(localAt); // Saved before owners were.
+        } else if (localName && localIcon && signedIn && !theirs && (!cloak || (unsent && localAt > cloak.updatedAt))) {
             // A cloak picked before it was saved to the account, or whose upload failed: upload it once.
             const up = await fetch("/api/cloak", {
                 method: "POST",
@@ -507,8 +519,10 @@ updateTabAppearance();
             });
             const saved = up.ok ? (await up.json()).cloak : null;
             if (saved) {
-                localStorage.setItem("webgfa-cloak-at", String(saved.updatedAt));
+                synced(saved.updatedAt);
                 if (unsent) localStorage.removeItem("webgfa-cloak-pending");
+            } else if (unsent && up.status === 400) {
+                localStorage.removeItem("webgfa-cloak-pending"); // Refused for good.
             }
         }
     } catch { /* offline: keep this browser's cloak */ }

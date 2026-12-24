@@ -35,7 +35,9 @@
         </div>
 
         <section class="wg-panel wg-rise" style="--i: 1">
-            <form id="loginForm">
+            <!-- Sent before main.js is ready, this still works, and the password stays out of the address (src/server.ts). -->
+            <form id="loginForm" method="post" action="/login">
+                <input type="hidden" name="page" value="1">
                 <div class="wg-field">
                     <label for="username">Username</label>
                     <input type="text" id="username" name="username" autocomplete="username" required>

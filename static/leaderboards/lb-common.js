@@ -18,15 +18,19 @@
     function big(log, short = false) {
         if (!Number.isFinite(log)) return "0";
         if (log < 3) return Math.round(10 ** log).toLocaleString("en-US");
-        const group = Math.floor(log / 3);
+        let group = Math.floor(log / 3);
+        // Rounding can reach the next name: 999,600 is "1 million", not "1000 thousand".
+        if (Math.round(10 ** (log - group * 3)) >= 1000) group++;
         const names = short ? SHORT_NAMES : BIG_NAMES;
         if (group < names.length) {
             const lead = 10 ** (log - group * 3);
             const digits = lead >= 100 ? 0 : lead >= 10 ? 1 : 2;
             return `${lead.toFixed(digits).replace(/\.0+$/, "")}${short ? "" : " "}${names[group]}`;
         }
-        const exponent = Math.floor(log);
-        return `${(10 ** (log - exponent)).toFixed(short ? 1 : 2)}e${exponent}`;
+        let exponent = Math.floor(log);
+        const digits = short ? 1 : 2;
+        if (Number((10 ** (log - exponent)).toFixed(digits)) >= 10) exponent++;
+        return `${(10 ** (log - exponent)).toFixed(digits)}e${exponent}`;
     }
 
     function duration(ms, precise) {
@@ -85,13 +89,15 @@
     }
 
     function niceTicks(min, max, count = 4) {
-        if (min === max) { min -= 1; max += 1; }
+        // Values this close count as equal. A step between them would be too small to ever get past `max`.
+        const size = Math.max(Math.abs(min), Math.abs(max));
+        if (max - min <= 1e-12 * size) { min -= Math.max(1, size * 1e-9); max += Math.max(1, size * 1e-9); }
         const raw = (max - min) / count;
         const magnitude = 10 ** Math.floor(Math.log10(raw));
         const step = [1, 2, 2.5, 5, 10].map(m => m * magnitude).find(m => m >= raw) ?? raw;
         const start = Math.floor(min / step) * step;
         const ticks = [];
-        for (let value = start; value <= max + step * 0.001; value += step) ticks.push(+value.toPrecision(12));
+        for (let value = start; value <= max + step * 0.001 && ticks.length < 50; value += step) ticks.push(+value.toPrecision(12));
         if (ticks[ticks.length - 1] < max) ticks.push(+(ticks[ticks.length - 1] + step).toPrecision(12));
         return ticks;
     }

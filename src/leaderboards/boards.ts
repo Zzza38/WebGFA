@@ -386,7 +386,9 @@ function histogram(values: number[], stat: StatDef) {
   const target = Math.min(12, Math.max(4, Math.ceil(Math.sqrt(values.length)) + 2));
   const raw = (high - low) / target;
   const magnitude = 10 ** Math.floor(Math.log10(raw));
-  const width = stat.format === "percent" ? 0.1 : ([1, 2, 2.5, 5, 10].map(m => m * magnitude).find(w => w >= raw) ?? raw);
+  const nice = stat.format === "percent" ? 0.1 : ([1, 2, 2.5, 5, 10].map(m => m * magnitude).find(w => w >= raw) ?? raw);
+  // Whole numbers get whole bars, or several would read the same ("2 – 2").
+  const width = stat.format === "int" ? Math.max(1, Math.ceil(nice)) : nice;
   const first = Math.floor(low / width) * width;
   const bins: { from: number; to: number; count: number }[] = [];
   // Nothing is above 100%, so a perfect score belongs in the last bin instead of one of its own.
@@ -601,6 +603,7 @@ export function boardIndex(): Cached {
       const primary = findStat(board.key, board.adapter?.primary ?? "playtime")!;
       const { selection } = pickers(board, primary, []);
       const rows = rankedRows(board, primary, selection, "all");
+      const ranks = rankAll(rows);
       const ranked = board.adapter
         ? (db.prepare(`SELECT count(DISTINCT x.player) AS n FROM lb_current x JOIN ${publicPlayer("x.player")} WHERE x.board = ?
           AND NOT EXISTS (SELECT 1 FROM lb_flags f WHERE f.board = x.board AND f.player = x.player AND f.stat = '*' AND f.status = 'removed')`)
@@ -609,7 +612,7 @@ export function boardIndex(): Cached {
       // Only players with a score on this board count; having just played the game doesn't.
       return {
         ...boardHeader(board), players: Math.max(ranked, rows.length), stat: statInfo(board, primary),
-        top: rows.slice(0, 3).map(row => ({ name: nameOf(row.player), value: row.value })),
+        top: rows.slice(0, 3).map((row, index) => ({ rank: ranks[index], name: nameOf(row.player), value: row.value })),
       };
     };
     const featured = [...byKey.values()].filter(board => board.adapter && !disabled.has(board.key)).map(entry)

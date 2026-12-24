@@ -338,7 +338,10 @@ export function setBoardEnabled(board: string, enabled: boolean, by: string) {
 export interface FlagRow { board: string; player: string; stat: string; status: string; reason: string; value: number | null; at: number; by: string | null }
 
 export function listFlags(): FlagRow[] {
-  return db.prepare(`SELECT * FROM lb_flags WHERE status IN ('flagged', 'removed') AND player LIKE 'account:%' ORDER BY at DESC LIMIT 500`).all() as FlagRow[];
+  // A removed player's flagged values wait until the player is back.
+  return db.prepare(`SELECT * FROM lb_flags f WHERE status IN ('flagged', 'removed') AND player LIKE 'account:%'
+    AND NOT (status = 'flagged' AND EXISTS (SELECT 1 FROM lb_flags r WHERE r.board = f.board AND r.player = f.player AND r.stat = '*' AND r.status = 'removed'))
+    ORDER BY at DESC LIMIT 500`).all() as FlagRow[];
 }
 
 /** Takes a player's whole entry on a board off the public board. */

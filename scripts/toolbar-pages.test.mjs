@@ -485,6 +485,51 @@ for (const [name, marker, uploads] of [['its own', 'ann', 1], ["someone else's",
     });
 }
 
+for (const [name, owner, cloak, expected] of [
+    ['an older cloak of its own', 'amy', { title: 'Edpuzzle', icon: '/edpuzzle.ico', updatedAt: 1000 }, { posts: 0, shown: 'Edpuzzle', at: '1000', owner: 'ann' }],
+    ['no cloak', 'amy', null, { posts: 0, shown: 'Google', at: '2000', owner: 'amy' }],
+    ['no cloak, and one a guest picked,', null, null, { posts: 1, shown: 'Google', at: '3000', owner: 'ann' }],
+    ['the same cloak from before owners were saved', null, { title: 'Google', icon: '/google.ico', updatedAt: 2000 }, { posts: 0, shown: 'Google', at: '2000', owner: 'ann' }],
+]) {
+    test(`an account with ${name} on a browser with ${owner ? "someone else's" : "nobody's"} cloak`, async t => {
+        let posts = 0;
+        const { page } = await open(t, {
+            head: '<meta name="webgfa-user" content="ann">',
+            storage: { nameAB: 'Google', icoAB: '/google.ico', 'webgfa-cloak-at': '2000', ...(owner && { 'webgfa-cloak-owner': owner }) },
+            pages: { '/api/cloak': route => {
+                if (route.request().method() === 'GET') return route.fulfill({ json: { signedIn: true, cloak } });
+                posts++;
+                return route.fulfill({ json: { cloak: { updatedAt: 3000 } } });
+            } },
+        });
+        await wait(500);
+        const [shown, at, now] = await page.evaluate(() => ['nameAB', 'webgfa-cloak-at', 'webgfa-cloak-owner'].map(key => localStorage.getItem(key)));
+        assert.deepEqual({ posts, shown, at, owner: now }, expected);
+    });
+}
+
+// The saved copy of the toolbar, shown when the server is slow or down, has no webgfa-user tag.
+for (const [name, owner, cloak] of [
+    ['a newer cloak that still has to be uploaded', 'ann', { title: 'Clever | Portal', icon: '/clever.ico', updatedAt: 1000 }],
+    ["someone else's cloak and an account without one", 'amy', null],
+]) {
+    test(`a toolbar that does not know who is signed in leaves ${name} alone`, async t => {
+        let asked = 0, posts = 0;
+        const { page } = await open(t, {
+            storage: { nameAB: 'Google', icoAB: '/google.ico', 'webgfa-cloak-at': '2000', 'webgfa-cloak-owner': owner, 'webgfa-cloak-pending': owner },
+            pages: { '/api/cloak': route => {
+                if (route.request().method() === 'GET') { asked++; return route.fulfill({ json: { signedIn: true, cloak } }); }
+                posts++;
+                return route.fulfill({ json: { cloak: { updatedAt: 3000 } } });
+            } },
+        });
+        await wait(500);
+        assert.deepEqual([asked, posts], [1, 0]);
+        assert.deepEqual(await page.evaluate(() => ['nameAB', 'icoAB', 'webgfa-cloak-at', 'webgfa-cloak-owner', 'webgfa-cloak-pending'].map(key => localStorage.getItem(key))),
+            ['Google', '/google.ico', '2000', owner, owner]);
+    });
+}
+
 test('reloading every open page keeps a toolbar player on their page, without a prompt from the toolbar', async t => {
     let at = 1;
     const { page, frame, at: arrive, go } = await open(t, { clock: true,

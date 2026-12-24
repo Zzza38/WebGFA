@@ -18,7 +18,7 @@ import { PERIODS, boardData, boardIndex, boardVisible, findBoard, guestSummary, 
 import { catValues, clearPlayer, disabledBoards, listFlags, removeEntry, resetStat, restoreEntry, setBoardEnabled } from "./store.js";
 import { registerPolyTrackApi } from "./polytrack-api.js";
 
-const PUBLIC_CACHE = "public, max-age=30, stale-while-revalidate=300";
+const PUBLIC_CACHE = "public, max-age=30";
 
 /** Paths that skip guest-session creation in server.ts (they don't depend on who asks). */
 export const publicLeaderboardPaths = ["/api/leaderboards/public/index", "/api/leaderboards/public/board", "/api/leaderboards/public/player", "/api/leaderboards/public/resolve"];
@@ -190,7 +190,14 @@ export function registerLeaderboards(fastify: FastifyInstance) {
     const name = typeof body.name === "string" ? body.name.slice(0, 60) : "";
     const stat = typeof body.stat === "string" ? body.stat : "";
     if (!board) return reply.code(400).send({ error: "Unknown board." });
-    const player = `account:${name}`;
+    // The typed name if it has something on this board, also when the account is gone. Otherwise the account it belongs to.
+    const onBoard = (player: string) => Boolean(
+      db.prepare("SELECT 1 FROM lb_current WHERE board = ? AND player = ? UNION SELECT 1 FROM lb_flags WHERE board = ? AND player = ?").get(board.key, player, board.key, player));
+    const account = onBoard(`account:${name}`) ? undefined : users.findByName(name)?.username;
+    const player = `account:${account ?? name}`;
+    if (name && ["remove", "restore"].includes(String(body.action)) && !account && !onBoard(player)) {
+      return reply.code(404).send({ error: "No player with that name on this board." });
+    }
     switch (body.action) {
       case "toggle":
         setBoardEnabled(board.key, body.enabled === true, user.username);
