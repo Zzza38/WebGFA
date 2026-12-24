@@ -118,14 +118,18 @@
             });
         }
         const room = inbox?.global;
-        if (room?.lastMessage) {
-            const last = room.lastMessage;
+        if (room?.mention) {
+            // The message that mentions you, which may not be the newest one.
+            const { createdAt, senderName, preview } = room.mention;
             chats.push({
-                key: "global", at: last.createdAt, member: null,
-                title: "Global chat", sender: last.senderName, preview: last.preview, url: "/tools/messages/?room=global",
-                wanted: !last.fromMe && !room.muted && room.unread > 0 && room.mentioned && !last.deletedBy,
+                key: "global", at: createdAt, member: null,
+                title: "Global chat", sender: senderName, preview, url: "/tools/messages/?room=global",
+                wanted: !room.muted,
             });
         }
+        // The newest message is where Global chat has been seen up to, so a later mention counts as new at any age.
+        // It comes after the mention, which it is never older than.
+        if (room?.lastMessage) chats.push({ key: "global", at: room.lastMessage.createdAt, wanted: false });
         return chats;
     }
 
@@ -162,7 +166,8 @@
     /* ---------- Checking ---------- */
 
     function check() {
-        if (!account || document.hidden) return Promise.resolve();
+        // In full screen nobody would see the toast, and it would count as shown.
+        if (!account || document.hidden || document.fullscreenElement) return Promise.resolve();
         if (checking) {
             again = true;
             return checking;
@@ -171,7 +176,7 @@
         checking = (async () => {
             try {
                 const inbox = await query("chat.inbox", { accountId: current.id });
-                if (account !== current || !inbox) return;
+                if (account !== current || !inbox || document.fullscreenElement) return;
                 updateUnread(inbox.unreadChats, inbox.unreadAt);
                 announce(inbox);
             } catch (error) {
@@ -199,6 +204,7 @@
         } catch {
             return;
         }
+        if (event?.typing) return; // The list doesn't show who is typing.
         if (event?.kind === "peer" || event?.kind === "group") schedule();
         else if (event?.kind === "global" && !globalTimer) {
             globalTimer = setTimeout(() => {
@@ -214,10 +220,11 @@
         clearTimeout(retryTimer);
         const current = new EventSource(href("/api/chat/events"), { withCredentials: true });
         source = current;
+        fallbackPoll(); // Until it opens. Some networks hold the stream back without an error.
         current.onopen = () => {
             if (source !== current) return;
             retryMs = 3000;
-            clearTimeout(pollTimer);
+            stopPoll();
             // Events aren't replayed, so catch up on anything that arrived while the stream was down.
             schedule(0);
         };
@@ -237,7 +244,9 @@
             if (source === current) reconnectLater(5000 + Math.random() * 5000);
         });
         current.onerror = () => {
-            if (source !== current || current.readyState !== EventSource.CLOSED) return;
+            if (source !== current) return;
+            fallbackPoll();
+            if (current.readyState !== EventSource.CLOSED) return; // The browser reconnects by itself.
             reconnectLater(retryMs);
             retryMs = Math.min(retryMs * 2, 60_000);
         };
@@ -248,11 +257,19 @@
         source = null;
     }
 
+    // Checks once a minute until the stream is open. A poll that is already due keeps its time, so a stream that
+    // keeps failing can't put it off.
     function fallbackPoll() {
-        clearTimeout(pollTimer);
+        if (!account || pollTimer) return;
         pollTimer = setTimeout(() => {
-            if (!source) check().finally(fallbackPoll);
+            pollTimer = 0;
+            if (!source || source.readyState !== source.OPEN) check().finally(fallbackPoll);
         }, fallbackPollMs);
+    }
+
+    function stopPoll() {
+        clearTimeout(pollTimer);
+        pollTimer = 0;
     }
 
     document.addEventListener("visibilitychange", () => {
@@ -264,6 +281,9 @@
         }
         if (source) schedule(0);
         else connect();
+    });
+    document.addEventListener("fullscreenchange", () => {
+        if (account && !document.fullscreenElement) schedule(0);
     });
 
     /* ---------- Toasts ---------- */
@@ -425,7 +445,7 @@
         unreadAt = "";
         if (trigger) trigger.hidden = true;
         clearTimeout(checkTimer);
-        clearTimeout(pollTimer);
+        stopPoll();
         clearTimeout(retryTimer);
         clearTimeout(hiddenTimer);
         clearTimeout(globalTimer);

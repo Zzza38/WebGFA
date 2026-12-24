@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.191",
+    "date": "2026-12-24",
+    "notes": [
+      "Messages that failed while you were offline are sent when you reconnect.",
+      "One unread mention no longer makes every Global message pop up.",
+      "Quiet hours follow your own time zone, and notifications stop when you log out.",
+      "Messages loads faster and uses less data."
+    ]
+  },
+  {
     "version": "2.0.190",
     "date": "2026-12-24",
     "notes": [

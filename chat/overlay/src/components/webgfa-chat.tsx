@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MessagesView } from './views/messages';
 import { PeopleView } from './views/webgfa-people';
 import { MessageToasts } from './webgfa-message-toasts';
-import { CHAT_ACTIVITY_EVENT, clearChatMemory } from './use-chat';
+import { CHAT_ACTIVITY_EVENT, clearChatMemory, resumeChatSends, useChatInbox } from './use-chat';
 import { Icon } from './icon';
 import { instantParts } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -48,6 +48,11 @@ export function WebGfaChat({ initial, initialQuery, renderedAt }: {
     const request = ++latestRequest.current;
     try {
       const response = await fetch(path + 'context', { cache: 'no-store' });
+      // Only the rename screen takes this address elsewhere (src/account-rename.ts). A reload leads there.
+      if (response.redirected) {
+        location.reload();
+        return false;
+      }
       if (!response.ok && response.status !== 401) return false;
       const next: ChatContext | null = await response.json();
       if (request !== latestRequest.current) return false;
@@ -91,6 +96,13 @@ export function WebGfaChat({ initial, initialQuery, renderedAt }: {
     };
   }, [refresh]);
 
+  // Messages that failed while the connection was down go out when it comes back.
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current) resumeChatSends(initial.user.id);
+    wasOnline.current = online;
+  }, [online, initial.user.id]);
+
   const navigate: ChatState['navigate'] = useCallback((view, values, options) => {
     const next = new URLSearchParams(values);
     if (view === 'people') next.set('view', 'people');
@@ -107,6 +119,8 @@ export function WebGfaChat({ initial, initialQuery, renderedAt }: {
     context, now, timeZone, today: instantParts(now.toISOString(), timeZone).date,
     online, params, navigate, refresh, setChatUnread,
   };
+  // One chat list for the view and the toasts. It stays active, because a phone with a chat open still toasts.
+  const inbox = useChatInbox(state);
   return <>
     <header className="app-topbar sticky top-0 z-30 border-b bg-background pt-[env(safe-area-inset-top)]">
       <nav aria-label="WеbGFА chat" className="mx-auto flex h-14 max-w-[1440px] items-center gap-2 px-4 sm:px-6">
@@ -124,9 +138,9 @@ export function WebGfaChat({ initial, initialQuery, renderedAt }: {
     <main id="main" tabIndex={-1} className={cn('mx-auto w-full max-w-[1440px] px-4 py-5 sm:px-6 lg:p-8',
       !viewingPeople && 'lg:flex lg:h-[calc(100dvh-3.5rem)] lg:flex-col',
       threadOpen && 'max-lg:flex max-lg:h-[var(--chat-h,calc(100dvh-3.5rem))] max-lg:flex-col max-lg:pb-0')}>
-      {viewingPeople ? <PeopleView state={state} /> : <MessagesView state={state} />}
+      {viewingPeople ? <PeopleView state={state} /> : <MessagesView state={state} inbox={inbox} />}
     </main>
-    <MessageToasts state={state} />
+    <MessageToasts state={state} inbox={inbox.inbox} />
   </>;
 }
 

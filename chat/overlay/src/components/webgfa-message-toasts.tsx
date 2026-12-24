@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useChatInbox, type ChatInbox } from './use-chat';
+import type { ChatInbox } from './use-chat';
 import type { ChatState } from './webgfa-chat-state';
 
 /**
@@ -9,8 +9,7 @@ import type { ChatState } from './webgfa-chat-state';
  * (static/assets/js/message-toasts.js, styled by /assets/css/messages.css) and follow the same
  * rules: never your own messages or a muted chat, and Global chat only when someone mentions you.
  *
- * The chat list subscription shares the app's one event stream, so this adds no connection. Whatever is already in
- * the list when Messages opens is the starting point; only messages after that toast.
+ * Whatever is already in the chat list when Messages opens is the starting point; only messages after that toast.
  */
 type Chat = {
   key: string; at: string; title: string; sender: string | null; preview: string | null;
@@ -36,11 +35,16 @@ function chatsIn(inbox: ChatInbox): Chat[] {
       avatar: null, params: { group: group.id }, wanted: !last.fromMe && !group.muted && group.unread > 0 && !last.deletedBy });
   }
   const room = inbox.global;
-  if (room.lastMessage) {
-    const last = room.lastMessage;
-    chats.push({ key: 'global', at: last.createdAt, title: 'Global chat', sender: last.senderName, preview: last.preview,
-      avatar: null, params: { room: 'global' }, wanted: !last.fromMe && !room.muted && room.unread > 0 && room.mentioned && !last.deletedBy });
+  if (room.mention) {
+    // The message that mentions you, which may not be the newest one.
+    const { createdAt, senderName, preview } = room.mention;
+    chats.push({ key: 'global', at: createdAt, title: 'Global chat', sender: senderName, preview,
+      avatar: null, params: { room: 'global' }, wanted: !room.muted });
   }
+  // The newest message is where Global chat has been seen up to, so an older mention that turns up later (its sender was
+  // unblocked) isn't new. It comes after the mention, which it is never older than.
+  if (room.lastMessage) chats.push({ key: 'global', at: room.lastMessage.createdAt, title: 'Global chat', sender: null, preview: null,
+    avatar: null, params: { room: 'global' }, wanted: false });
   return chats;
 }
 
@@ -61,9 +65,9 @@ function line(toast: Toast): string {
   return toast.count > 1 ? `${toast.count} new messages · ${clipped}` : clipped;
 }
 
-export function MessageToasts({ state }: { state: ChatState }) {
-  const { inbox } = useChatInbox(state, true);
+export function MessageToasts({ state, inbox }: { state: ChatState; inbox: ChatInbox | null }) {
   const seen = useRef<Map<string, string> | null>(null);
+  const openedAt = useRef('');
   const nextId = useRef(0);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const openKey = openKeyOf(state.params);
@@ -81,10 +85,13 @@ export function MessageToasts({ state }: { state: ChatState }) {
     const known = seen.current;
     if (!known) {
       seen.current = new Map(chats.map((chat) => [chat.key, chat.at]));
+      openedAt.current = inbox.unreadAt;
       return;
     }
-    const fresh = chats.filter((chat) => chat.wanted && chat.at > (known.get(chat.key) ?? '') && chat.key !== openKeyRef.current);
-    for (const chat of chats) if (chat.at > (known.get(chat.key) ?? '')) known.set(chat.key, chat.at);
+    // A chat that wasn't in the first list, such as one with someone just unblocked, starts from when that list was made.
+    const isNew = (chat: Chat) => chat.at > (known.get(chat.key) ?? openedAt.current);
+    const fresh = chats.filter((chat) => chat.wanted && isNew(chat) && chat.key !== openKeyRef.current);
+    for (const chat of chats) if (isNew(chat)) known.set(chat.key, chat.at);
     if (!fresh.length) return;
     setToasts((current) => {
       // A burst across many chats becomes one toast; a burst in one chat updates that chat's toast.
