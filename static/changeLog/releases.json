@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.194",
+    "date": "2026-12-24",
+    "notes": [
+      "Coming back to the home page no longer hides games from the For you grid.",
+      "Search finds games with an apostrophe in their name however you type it.",
+      "The home page scrolls and opens more smoothly.",
+      "Game files come from the site right away when another player can't be reached."
+    ]
+  },
+  {
     "version": "2.0.193",
     "date": "2026-12-24",
     "notes": [
@@ -25,7 +35,7 @@
     "notes": [
       "Messages that failed while you were offline are sent when you reconnect.",
       "One unread mention no longer makes every Global message pop up.",
-      "Quiet hours follow your own time zone, and notifications stop when you log out.",
+      "Notifications pause overnight in US Eastern time instead of during the evening, and stop when you log out.",
       "Messages loads faster and uses less data."
     ]
   },

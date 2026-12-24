@@ -1284,7 +1284,6 @@ export async function handleApiRequest(request: FastifyRequest, reply: FastifyRe
               monthly: game.monthly,
               weekly: game.weekly,
               playtimeMs: game.playtime_ms,
-              url: availableGames[game.game_name],
             };
           }
           const json = JSON.stringify(popObj);
