@@ -1,5 +1,16 @@
 [
   {
+    "version": "2.0.185",
+    "date": "2026-12-23",
+    "notes": [
+      "Fixed a security problem where requests from different players could get mixed up.",
+      "Krillion no longer loads ads, and Unkrillion waits for a slow judge instead of giving up.",
+      "Happy Wheels keeps showing levels it already loaded while its level site is down.",
+      "Opening a game with many files no longer disconnects you from file sharing.",
+      "Messages and background chess use less data."
+    ]
+  },
+  {
     "version": "2.0.184",
     "date": "2026-12-23",
     "notes": [

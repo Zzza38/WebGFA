@@ -6,6 +6,7 @@ import { db, users, emailVerified } from './database.js';
 import { noticePage } from './notice-page.js';
 import { injectHead } from './chat.js';
 import { LAUNCHER_ORIGIN } from './launcher.js';
+import { frameBody } from './proxy-request.js';
 
 // Quasar (the owner's school schedule app) runs as a WebGFA tool. A separate Quasar process, built with the base
 // path /tools/quasar, serves every page and API under that path; only the main document gets a WebGFA activity script. Quasar trusts
@@ -148,10 +149,9 @@ export function registerQuasar(app: FastifyInstance, pageTags?: (request: Fastif
         '<form method="post" action="/tools/quasar?start=1"><button class="wg-btn" type="submit">Create or connect Quasar account</button></form>');
     }
     // The local form only opens the official Quasar page. Quasar handles verification and creation.
-    if (start) {
-      delete headers['content-length'];
-      delete headers['content-type'];
-    }
+    const method = start ? 'GET' : req.method;
+    if (start) delete headers['content-type'];
+    const sendBody = frameBody(req.raw, headers, method);
     const page = pageTags && (document || start);
     if (page) {
       headers['accept-encoding'] = 'identity';
@@ -160,7 +160,7 @@ export function registerQuasar(app: FastifyInstance, pageTags?: (request: Fastif
     }
     reply.hijack();
     const upstream = httpRequest({
-      hostname: target.hostname, port: target.port || 80, method: start ? 'GET' : req.method, path: start ? PREFIX : req.url, headers,
+      hostname: target.hostname, port: target.port || 80, method, path: start ? PREFIX : req.url, headers,
     }, res => {
       const inject = page && res.statusCode === 200 && res.headers['content-type']?.startsWith('text/html') && !res.headers['content-encoding'];
       for (const [name, value] of Object.entries(res.headers)) {
@@ -200,8 +200,7 @@ export function registerQuasar(app: FastifyInstance, pageTags?: (request: Fastif
     });
     reply.raw.on('close', () => upstream.destroy());
     req.raw.on('error', () => upstream.destroy());
-    if (start) { req.raw.resume(); upstream.end(); }
-    else req.raw.pipe(upstream);
+    sendBody(upstream);
     return reply;
   });
 }

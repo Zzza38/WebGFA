@@ -5,6 +5,7 @@ import { connect as tlsConnect } from 'node:tls';
 import type { Duplex } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { users } from './database.js';
+import { frameBody, recheckAccess } from './proxy-request.js';
 
 export const ROBLOX_PREFIX = '/games/roblox/play';
 const DEFAULT_HOST = 'www.roblox.com';
@@ -50,13 +51,12 @@ function isAllowedHost(host: string): boolean {
 }
 
 function stripReadyParam(url: string): string {
-  try {
-    const parsed = new URL(url, 'http://webgfa.local');
-    parsed.searchParams.delete(READY_PARAM);
-    return parsed.pathname + (parsed.search ? parsed.search : '');
-  } catch {
-    return url;
-  }
+  // Everything else in the address stays exactly as the page wrote it, because a signed URL covers the raw query.
+  if (!url.includes(READY_PARAM)) return url;
+  const at = url.indexOf('?');
+  if (at === -1) return url;
+  const query = url.slice(at + 1).split('&').filter(part => part.split('=')[0] !== READY_PARAM).join('&');
+  return url.slice(0, at) + (query ? '?' + query : '');
 }
 
 function routeFromUrl(url: string): UpstreamRoute | null {
@@ -365,14 +365,9 @@ function browserRuntime(): string {
     return SUFFIXES.some(suffix => value === suffix || value.endsWith('.' + suffix));
   };
   const upstreamPathname = value => {
-    try {
-      const pathname = new URL(value, location.href).pathname;
-      const parts = pathname.split('/').filter(Boolean);
-      if (parts[0] === 'games' && parts[1] === 'roblox' && parts[2] === 'play' && allowed(parts[3])) {
-        return '/' + parts.slice(4).join('/');
-      }
-      return pathname;
-    } catch { return String(value); }
+    if (typeof value !== 'string' || !value.startsWith(P + '/')) return value;
+    const [host, ...path] = value.slice(P.length + 1).split('/');
+    return allowed(host) ? '/' + path.join('/') : value;
   };
   if (!Object.prototype.hasOwnProperty.call(window, '__webgfaRobloxPathname')) {
     Object.defineProperty(window, '__webgfaRobloxPathname', { value: upstreamPathname, configurable: false, enumerable: false });
@@ -432,6 +427,7 @@ function browserRuntime(): string {
         const name = pair.slice(0, equals).trim();
         const cookieValue = pair.slice(equals + 1).trim();
         let path = '/';
+        let domain = HOST;
         const attributes = [];
         for (const raw of parts) {
           const attribute = raw.trim();
@@ -440,10 +436,17 @@ function browserRuntime(): string {
           const key = (split === -1 ? attribute : attribute.slice(0, split)).trim().toLowerCase();
           const attributeValue = split === -1 ? '' : attribute.slice(split + 1).trim();
           if (key === 'path') path = attributeValue.startsWith('/') ? attributeValue : '/';
-          else if (key === 'expires' || key === 'max-age') attributes.push(attribute);
+          else if (key === 'domain') {
+            // The same tag the server gives a cookie for this domain, so one replaces the other.
+            const shared = attributeValue.replace(/^\\./, '').toLowerCase();
+            if (shared && allowed(shared) && cookieDomainMatches(shared, HOST)) domain = shared;
+          } else if (key === 'expires' || key === 'max-age') attributes.push(attribute);
         }
         const scope = location.protocol === 'https:' ? ['SameSite=None', 'Secure'] : ['SameSite=Lax'];
-        nativeCookie.set.call(this, [encodeCookieTag(name, HOST, path) + '=' + cookieValue, 'Path=' + P + '/', ...scope, ...attributes].join('; '));
+        const store = (host, text, extra) => nativeCookie.set.call(this, [encodeCookieTag(name, host, path) + '=' + text, 'Path=' + P + '/', ...scope, ...extra].join('; '));
+        // Older versions kept shared cookies under the page's own host, where they would hide this one.
+        if (domain !== HOST) store(HOST, '', ['Max-Age=0']);
+        store(domain, cookieValue, attributes);
       }
     });
   }
@@ -487,6 +490,11 @@ function browserRuntime(): string {
     [window.HTMLIFrameElement, 'src'], [window.HTMLMediaElement, 'src'], [window.HTMLSourceElement, 'src'],
     [window.HTMLAnchorElement, 'href']
   ]) patchProperty(kind, property);
+  // AngularJS puts a route on a spare link and reads its pathname back.
+  const anchorPath = Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype, 'pathname');
+  if (anchorPath && anchorPath.get && anchorPath.configurable) {
+    Object.defineProperty(HTMLAnchorElement.prototype, 'pathname', { ...anchorPath, get() { return upstreamPathname(anchorPath.get.call(this)); } });
+  }
   const nativeSetAttribute = Element.prototype.setAttribute;
   Element.prototype.setAttribute = function(name, value) {
     const lower = String(name).toLowerCase();
@@ -570,11 +578,13 @@ function rewriteRobloxJavaScript(source: string, route: UpstreamRoute): string {
   if (!/-SduiLandingPage\.js(?:$|\?)/.test(route.path)) return source;
   return source
     .replace(/window\.location\.pathname/g, 'window.__webgfaRobloxPathname(window.location.pathname)')
-    .replace(/n4\.location\.pathname/g, 'window.__webgfaRobloxPathname(n4.location.pathname)');
+    // The bundle's own short name for window, which changes with every Roblox build.
+    .replace(/(?<![\w$.])(?!window\.)[\w$]+\.location\.pathname(?!\s*=(?!=))/g, read => `window.__webgfaRobloxPathname(${read})`);
 }
 
 function rewriteCssUrls(css: string, route: UpstreamRoute): string {
-  return css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (whole, quote: string, target: string) =>
+  // Lowercase only: this also runs over whole pages, where URL( is a script's.
+  return css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g, (whole, quote: string, target: string) =>
     `url(${quote}${resourceUrl(target, route)}${quote})`);
 }
 
@@ -613,7 +623,7 @@ function rewriteHtml(html: string, route: UpstreamRoute): string {
   return /<head[^>]*>/i.test(rewritten) ? rewritten.replace(/<head[^>]*>/i, match => match + script) : script + rewritten;
 }
 
-export function registerRobloxWebPlay(app: FastifyInstance) {
+export function registerRobloxWebPlay(app: FastifyInstance, recheckMs = 60_000) {
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
     if (!isRobloxProxyUrl(req.url)) return;
     if (!isAdminSession(req.cookies.uid)) return deny(reply);
@@ -636,9 +646,12 @@ export function registerRobloxWebPlay(app: FastifyInstance) {
     const route = routeFromUrl(requestUrl);
     if (!route) return reply.code(400).type('text/plain').send('Blocked Roblox proxy host.');
 
+    const headers = requestHeaders(req, route);
+    const sendBody = frameBody(req.raw, headers);
+
     reply.hijack();
     const upstream = httpsRequest({
-      hostname: route.host, port: 443, method: req.method, path: route.path, headers: requestHeaders(req, route), timeout: 30_000,
+      hostname: route.host, port: 443, method: req.method, path: route.path, headers, timeout: 30_000,
     }, res => {
       const out: Record<string, string | string[]> = {};
       for (const [name, value] of Object.entries(res.headers as IncomingHttpHeaders)) {
@@ -690,15 +703,15 @@ export function registerRobloxWebPlay(app: FastifyInstance) {
     });
     reply.raw.on('close', () => upstream.destroy());
     req.raw.on('error', () => upstream.destroy());
-    if (req.method === 'GET' || req.method === 'HEAD') upstream.end();
-    else req.raw.pipe(upstream);
+    sendBody(upstream);
     return reply;
   });
 
   app.server.on('upgrade', (req, socket: Duplex, head: Buffer) => {
     const url = req.url ?? '';
     if (!isRobloxProxyUrl(url)) return;
-    if (!isAdminSession(cookieSession(req.headers.cookie))) {
+    const session = cookieSession(req.headers.cookie);
+    if (!isAdminSession(session)) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
     }
@@ -749,5 +762,7 @@ export function registerRobloxWebPlay(app: FastifyInstance) {
     const close = () => { target.destroy(); socket.destroy(); };
     target.on('error', close);
     socket.on('error', close);
+    socket.on('close', close);
+    recheckAccess(socket, () => isAdminSession(session), close, recheckMs);
   });
 }

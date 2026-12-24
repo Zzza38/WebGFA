@@ -2,6 +2,7 @@ import { selfplayDisabled, selfplayOptedOutSession } from './selfplay-optout.js'
 import { request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isTestAccount, users } from './database.js';
+import { compressed, frameBody } from './proxy-request.js';
 import { recordBatch, runnerId } from './selfplay-stats.js';
 
 // Background chess self-play (static/selfplay/bg.js) runs the Rookery SDK, which talks to the Rookery
@@ -22,7 +23,7 @@ const PATHS = new Set([
 ]);
 
 // Only these request headers are forwarded upstream; nothing identifying WebGFA or its cookies goes along.
-const FORWARD = new Set(['authorization', 'content-type', 'content-length', 'accept', 'accept-encoding', 'range', 'if-none-match', 'if-modified-since']);
+const FORWARD = new Set(['authorization', 'content-type', 'accept', 'accept-encoding', 'range', 'if-none-match', 'if-modified-since']);
 
 // This site's own session cookie. One that can't be decoded counts as no session.
 function sessionCookie(req: FastifyRequest): string | undefined {
@@ -72,14 +73,19 @@ export function registerSelfplay(app: FastifyInstance) {
     // every WebGFA visitor would look like 127.0.0.1 and share one limit. Cloudflare sets cf-connecting-ip.
     headers['x-forwarded-for'] = String(req.headers['cf-connecting-ip'] ?? req.ip);
 
+    const sendBody = frameBody(req.raw, headers);
+
     reply.hijack();
     const upstream = httpRequest(
       { host: ROOKERY_HOST, port: ROOKERY_PORT, method: req.method, path: req.url, headers, timeout: 30_000 },
       res => {
-        reply.raw.writeHead(res.statusCode ?? 502, res.headers);
+        for (const [name, value] of Object.entries(res.headers)) if (value !== undefined) reply.raw.setHeader(name, value);
+        // Rookery sends the engine uncompressed, and every visitor with self-play on downloads it.
+        const out = path.startsWith('/api/') ? reply.raw : compressed(req.raw, res, reply.raw);
+        reply.raw.writeHead(res.statusCode ?? 502);
         res.on('error', () => reply.raw.destroy());
         if (path === '/api/upload' && req.method === 'POST' && res.statusCode === 200) tapUpload(req, res);
-        res.pipe(reply.raw);
+        res.pipe(out);
       },
     );
     upstream.on('timeout', () => upstream.destroy(new Error('rookery upstream timed out')));
@@ -89,7 +95,6 @@ export function registerSelfplay(app: FastifyInstance) {
     });
     reply.raw.on('close', () => upstream.destroy());
     req.raw.on('error', () => upstream.destroy());
-    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') upstream.end();
-    else req.raw.pipe(upstream);
+    sendBody(upstream);
   });
 }

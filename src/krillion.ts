@@ -26,6 +26,9 @@ export function registerKrillion(app: FastifyInstance) {
       'next-action', 'next-hmr-refresh', 'x-nextjs-data'],
     assetPrefix: '/_next/',
     hidden: { paths: ['/party'], notice: partyNotice },
+    // Its ads come from Mediavine, set up for krillion.io only. Unkrillion's are off too, and src/unkrillion.ts says why.
+    // The load has to fail and not answer with an empty script, or Krillion keeps its ad space open.
+    blockedHosts: ['scripts.mediavine.com'],
     siblings: { 'unkrillion.io': '/games/unkrillion/' },
     // Leaderboards: the answers Krillion judges and the games it records pass through here, so the server notes
     // them for the player who sent them (src/leaderboards/games/krillion.ts). It only listens: the request and

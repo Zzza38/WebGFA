@@ -15,6 +15,10 @@ const START_MS = 2400;
 const FINISH_MS = 2850;
 const IDLE_MS = 1800;
 const HIDDEN_MS = 60_000;
+// The server closes a socket that keeps sending more than 24 messages a second (src/p2p.ts). Offers, ICE candidates and
+// the list of saved files count too, so lookups get half of that.
+const FIND_RATE = 12;
+const FIND_BURST = 32;
 const DISABLED_RECHECK_MS = 240_000;
 const RTC = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }] };
 
@@ -328,6 +332,7 @@ class Swarm {
       const url = new URL(SIGNAL_PATH, site);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const socket = this.socket = new WebSocket(url);
+      this.finds = { tokens: FIND_BURST, time: performance.now() };
       socket.onerror = () => this.debugError("Signaling socket failed");
       const opening = setTimeout(() => {
         if (!this.id) {
@@ -387,8 +392,19 @@ class Swarm {
     return peer;
   }
 
+  takeFind() {
+    const now = performance.now();
+    this.finds.tokens = Math.min(FIND_BURST, this.finds.tokens + (now - this.finds.time) * FIND_RATE / 1000);
+    this.finds.time = now;
+    if (this.finds.tokens < 1) return false;
+    this.finds.tokens--;
+    return true;
+  }
+
   async find(hash, signal) {
     if (!this.ready || !await until(this.ready.promise, signal)) return [];
+    // Opening a game with many files asks for more than that. The rest come from the CDN at once.
+    if (!this.takeFind()) return [];
     const request = this.nextRequest();
     const result = deferred();
     this.lookups.set(request, result);

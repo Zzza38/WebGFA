@@ -6,6 +6,7 @@ import path from 'node:path';
 import { Transform } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { LAUNCHER_ORIGIN } from './launcher.js';
+import { compressed, frameBody } from './proxy-request.js';
 
 export function injectHead(markup: string) {
   let pending = '';
@@ -91,7 +92,7 @@ export function registerChat(app: FastifyInstance, root: string, pageTags: (requ
     }
     const headers: OutgoingHttpHeaders = {};
     for (const name of ['host', 'accept', 'accept-encoding', 'accept-language', 'content-type',
-      'content-length', 'origin', 'sec-fetch-site', 'user-agent', 'if-none-match', 'if-modified-since']) {
+      'origin', 'sec-fetch-site', 'user-agent', 'if-none-match', 'if-modified-since']) {
       if (req.headers[name] !== undefined) headers[name] = req.headers[name];
     }
     const page = pathname === '/tools/messages/' && req.method === 'GET';
@@ -112,10 +113,11 @@ export function registerChat(app: FastifyInstance, root: string, pageTags: (requ
       headers['sec-fetch-site'] = 'same-origin';
     }
     headers['x-webgfa-bridge'] = secret;
+    // A made-up cookie can hold characters no header may carry. Real sessions are UUIDs.
     const session = req.cookies.uid;
-    if (session && !session.startsWith('GUEST-ACCOUNT-')) headers['x-webgfa-session'] = session;
+    if (session && /^[\w-]+$/.test(session) && !session.startsWith('GUEST-ACCOUNT-')) headers['x-webgfa-session'] = session;
+    const sendBody = frameBody(req.raw, headers);
 
-    reply.hijack();
     const upstream = httpRequest({ hostname: '127.0.0.1', port, method: req.method, path: req.url, headers }, res => {
       const inject = page && res.statusCode === 200 && res.headers['content-type']?.startsWith('text/html')
         && !res.headers['content-encoding'];
@@ -124,18 +126,22 @@ export function registerChat(app: FastifyInstance, root: string, pageTags: (requ
         if (value !== undefined && !['connection', 'keep-alive', 'transfer-encoding', 'set-cookie'].includes(name)) reply.raw.setHeader(name, value);
       }
       if (inject) reply.raw.setHeader("cache-control", "private, no-store");
+      const out = /^(?:text\/html|application\/json)\b/i.test(res.headers['content-type'] ?? '')
+        ? compressed(req.raw, res, reply.raw) : reply.raw;
       reply.raw.writeHead(res.statusCode ?? 502);
       res.on('error', () => reply.raw.destroy());
-      if (inject) res.setEncoding('utf8').pipe(injectHead(pageTags(req))).pipe(reply.raw);
-      else res.pipe(reply.raw);
+      if (inject) res.setEncoding('utf8').pipe(injectHead(pageTags(req))).pipe(out);
+      else res.pipe(out);
     });
+    // Only now, so a request Node refuses to build still gets Fastify's error reply.
+    reply.hijack();
     upstream.on('error', () => {
       if (!reply.raw.headersSent) reply.raw.writeHead(502).end('Messages disconnected.');
       else reply.raw.destroy();
     });
     reply.raw.on('close', () => upstream.destroy());
     req.raw.on('error', () => upstream.destroy());
-    req.raw.pipe(upstream);
+    sendBody(upstream);
     return reply;
   });
 }

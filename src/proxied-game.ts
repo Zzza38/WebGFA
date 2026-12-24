@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { request as httpsRequest } from 'node:https';
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isTestPlayer, users } from './database.js';
 import { LAUNCHER_ORIGIN } from './launcher.js';
 import { playerKey } from './game-activity.js';
+import { frameBody } from './proxy-request.js';
 
 // Some web games (Krillion, Unkrillion) refuse to be framed by other sites, so WebGFA serves each one from its
 // own origin under a prefix such as /games/krillion/play. A scoped service worker sends the app's root-relative
@@ -35,6 +37,10 @@ export interface ProxiedGameOptions {
   siblings?: Record<string, string>;
   /** Rewrites a JavaScript file's text, for apps that read location.pathname directly. */
   rewriteScript?: (path: string, text: string) => string;
+  /** Hosts whose scripts never load, such as an ad network. The game sees a failed download, as under an ad blocker. */
+  blockedHosts?: string[];
+  /** How long a call under /api/ may go without an answer, when the game itself waits longer than IDLE_MS. */
+  apiTimeout?: number;
   /** Results the server can see: which calls to watch and what to do with the JSON request (empty for GET) and response. */
   watch?: {
     route: (path: string, method: string) => unknown;
@@ -52,6 +58,8 @@ const WATCH_REQUEST_BYTES = 16 * 1024;
 const WATCH_RESPONSE_BYTES = 64 * 1024;
 // Rewritten scripts are buffered. Anything larger passes through unchanged.
 const REWRITE_BYTES = 8 * 1024 * 1024;
+
+const IDLE_MS = 20_000;
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -120,6 +128,22 @@ function bootstrap(options: ProxiedGameOptions, swPath: string) {
         document.querySelector('button').onclick = () => location.reload();
       });
     return;
+  }
+  const blockedHosts = ${JSON.stringify(options.blockedHosts ?? [])};
+  if (blockedHosts.length) {
+    // This data: address can't be decoded, so it fires "error" without a request.
+    const allowed = value => {
+      try { return blockedHosts.includes(new URL(value, location.href).hostname) ? 'data:text/javascript;base64,%25' : value; }
+      catch { return value; }
+    };
+    const src = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'src');
+    Object.defineProperty(HTMLScriptElement.prototype, 'src', { ...src, set(value) { src.set.call(this, allowed(value)); } });
+    const setAttribute = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name, value) {
+      // Links too: the app preloads a script before it adds it.
+      const loads = (this instanceof HTMLScriptElement || this instanceof HTMLLinkElement) && /^(?:src|href)$/i.test(name);
+      return setAttribute.call(this, name, loads ? allowed(value) : value);
+    };
   }
   const inside = path => path === P || path.startsWith(P + '/');
   const fix = value => {
@@ -242,6 +266,10 @@ export function registerProxiedGame(app: FastifyInstance, options: ProxiedGameOp
 
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
     if (req.url !== PREFIX && !req.url.startsWith(PREFIX + '/') && !req.url.startsWith(PREFIX + '?')) return;
+    // The service worker's scope is the prefix with a slash. Without it the page would register the worker and reload forever.
+    if ((req.method === 'GET' || req.method === 'HEAD') && !req.url.startsWith(PREFIX + '/')) {
+      return reply.redirect(PREFIX + '/' + req.url.slice(PREFIX.length));
+    }
     if (req.url.split('?')[0] === SW_PATH) {
       return reply.header('Content-Type', 'text/javascript').header('Cache-Control', 'no-cache')
         .header('Service-Worker-Allowed', PREFIX + '/').send(workerScript);
@@ -279,8 +307,11 @@ export function registerProxiedGame(app: FastifyInstance, options: ProxiedGameOp
       } catch { /* never let leaderboard bookkeeping get in the game's way */ }
     }
 
+    const sendBody = frameBody(req.raw, headers);
+    const timeout = path.startsWith('/api/') ? options.apiTimeout ?? IDLE_MS : IDLE_MS;
+
     reply.hijack();
-    const upstreamRequest = httpsRequest({ hostname: UPSTREAM, port: 443, method: req.method, path, headers, timeout: 20_000 }, res => {
+    const upstreamRequest = httpsRequest({ hostname: UPSTREAM, port: 443, method: req.method, path, headers, timeout }, res => {
       const out: Record<string, string | string[]> = {};
       for (const [name, value] of Object.entries(res.headers as IncomingHttpHeaders)) {
         if (value !== undefined && !dropResponseHeaders.has(name)) out[name] = value;
@@ -319,6 +350,17 @@ export function registerProxiedGame(app: FastifyInstance, options: ProxiedGameOp
         // Pages always carry the current startup code. Rewritten build files keep hashed names upstream, so
         // they can be cached, but not for long, in case the rewrite itself changes.
         out['cache-control'] = isHtml ? 'no-cache' : 'public, max-age=3600';
+        // The tag is for the rewritten text, so a changed rewrite still reaches players within the hour.
+        if (isScript && req.method === 'GET') {
+          const tag = `"${createHash('sha1').update(body).digest('base64url')}"`;
+          out.etag = 'W/' + tag;
+          const known = String(req.headers['if-none-match'] ?? '').split(',').map(value => value.trim().replace(/^W\//, ''));
+          if (known.includes(tag) || known.includes('*')) {
+            delete out['content-length'];
+            reply.raw.writeHead(304, out).end();
+            return;
+          }
+        }
         reply.raw.writeHead(res.statusCode ?? 502, out);
         reply.raw.end(body);
       });
@@ -329,11 +371,8 @@ export function registerProxiedGame(app: FastifyInstance, options: ProxiedGameOp
       else reply.raw.destroy();
     });
     reply.raw.on('close', () => upstreamRequest.destroy());
-    if (req.method === 'GET' || req.method === 'HEAD') upstreamRequest.end();
-    else {
-      req.raw.pipe(upstreamRequest);
-      if (watch) watch.body = teeBody(req.raw, WATCH_REQUEST_BYTES);
-    }
+    sendBody(upstreamRequest);
+    if (watch && req.method === 'POST') watch.body = teeBody(req.raw, WATCH_REQUEST_BYTES);
     return reply;
   });
 }
