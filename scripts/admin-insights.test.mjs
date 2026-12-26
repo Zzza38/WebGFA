@@ -69,6 +69,14 @@ test('names sort without looking at capitals, and the last activity is exact', (
   addHour.run(bucket, 'account:Early', 'Slope');
   seen.run('account:Early', 'Early', bucket - hour, bucket - hour, bucket - hour);
   assert.equal(list('ms').find(row => row.name === 'Early').last, bucket);
+  // The order holds across pages, also when everyone was here in the same hour.
+  for (let i = 0; i < 40; i++) {
+    addHour.run(bucket, 'account:Busy' + i, 'Slope');
+    seen.run('account:Busy' + i, 'Busy' + i, bucket, bucket, bucket + 100 + i * 7 % 40);
+  }
+  const pages = [0, 1].flatMap(page => players({ days: '7', sort: 'last', dir: 'desc', page }).rows.map(row => row.last));
+  assert.equal(pages.length, 45);
+  assert.deepEqual(pages, [...pages].sort((a, b) => b - a));
 });
 
 test('a game that left the catalog says so, even with an address from its plays', () => {

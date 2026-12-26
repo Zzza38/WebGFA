@@ -194,9 +194,6 @@ function withUrl<T extends { name: string }>(row: T) {
 
 const playerSorts: Record<string, string> = { toolMs: "toolMs", opens: "opens", plays: "plays", ms: "ms", games: "games", last: "last", name: "player COLLATE NOCASE" };
 
-const lastSeen = db.prepare(`SELECT max(t) AS t FROM (SELECT max(last_at) AS t FROM counted_taste_sessions WHERE player = ?
-  UNION ALL SELECT max(last_at) FROM rec_tools WHERE player = ?)`);
-
 export function players(q: Query) {
   const days = readDays(q, true);
   const zone = readZone(q);
@@ -224,19 +221,20 @@ export function players(q: Query) {
     tools = `SELECT player AS p, sum(opens) AS opens, max(bucket) AS last FROM counted_tool_hours
       WHERE bucket >= @start AND bucket < @end GROUP BY player`;
   }
+  // The hourly tables only know the hour someone was last active. The player panel has the exact time, so show that here too.
+  // Looking it up takes a moment per player, so all of them only get one when it decides the order.
+  const exact = days === "all" ? "last" : `max(last, coalesce((SELECT max(last_at) FROM counted_taste_sessions WHERE player = found.player), 0),
+    coalesce((SELECT max(last_at) FROM rec_tools WHERE player = found.player), 0))`;
   const rows = db.prepare(`WITH gameTotals AS (${source}), toolTotals AS (${tools}),
     toolTime AS (SELECT player AS p, sum(ms) AS toolMs FROM counted_tool_hours
-      ${days === "all" ? "" : "WHERE bucket >= @start AND bucket < @end"} GROUP BY player)
-    SELECT p AS player, coalesce(plays,0) AS plays, coalesce(ms,0) AS ms, coalesce(games,0) AS games,
+      ${days === "all" ? "" : "WHERE bucket >= @start AND bucket < @end"} GROUP BY player),
+    found AS (SELECT p AS player, coalesce(plays,0) AS plays, coalesce(ms,0) AS ms, coalesce(games,0) AS games,
       coalesce(opens,0) AS opens, coalesce(toolMs,0) AS toolMs,
       max(coalesce(gameTotals.last,0),coalesce(toolTotals.last,0)) AS last, count(*) OVER () AS total
-    FROM gameTotals FULL JOIN toolTotals USING(p) LEFT JOIN toolTime USING(p) ${filters} ORDER BY ${sort} ${dir}, player LIMIT @limit OFFSET @offset`).all(params) as
+    FROM gameTotals FULL JOIN toolTotals USING(p) LEFT JOIN toolTime USING(p) ${filters})
+    SELECT player, plays, ms, games, opens, toolMs, ${exact} AS last, total
+    FROM found ORDER BY ${sort === "last" ? exact : sort} ${dir}, player LIMIT @limit OFFSET @offset`).all(params) as
     { player: string; plays: number; ms: number; games: number; opens: number; toolMs: number; last: number; total: number }[];
-  // The hourly tables only know the hour someone was last active. The player panel has the exact time, so show that here too.
-  if (days !== "all") {
-    for (const row of rows) row.last = Math.max(row.last, (lastSeen.get(row.player, row.player) as { t: Num }).t ?? 0);
-    if (sort === "last") rows.sort((a, b) => dir === "ASC" ? a.last - b.last : b.last - a.last);
-  }
   return { days, page, pageSize, total: rows[0]?.total ?? 0, rows: describePlayers(rows.map(({ total, ...r }) => r)) };
 }
 

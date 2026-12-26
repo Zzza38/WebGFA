@@ -773,11 +773,16 @@ export async function recordChanges(data, attribute, options = true) {
 
 // ---------- Account ----------
 
+// The account this page was opened for.
+function pageAccount() {
+    const name = document.querySelector('meta[name="webgfa-user"]')?.content;
+    return name && name !== "guest" ? name : null;
+}
+
 // Who plays on this page when nobody is known to be signed in. A copy kept for offline play names nobody, and people often
 // play on after signing out, so then it is whoever signed in here last.
 export function lastPlayer() {
-    const name = document.querySelector('meta[name="webgfa-user"]')?.content;
-    return name && name !== "guest" ? name : readState().signedIn?.user ?? null;
+    return pageAccount() ?? readState().signedIn?.user ?? null;
 }
 
 let userPromise;
@@ -1151,8 +1156,9 @@ export async function removeGameFromDevice(game, user) {
     if (!initialMine || isEmptyData(initialMine)) return;
     await createState({ user, game, name: "Before deleting from this device", data: initialMine, auto: true });
     const matcher = await loadMatcher();
-    // A guest can be anyone, so nobody is named.
-    const player = user ?? await currentUser();
+    // A guest can be anyone, so nobody is named. Without an answer from the server it is still the page's account.
+    const guest = await window.WebGFA?.getUser?.() === "guest";
+    const player = user ?? await currentUser() ?? (guest ? null : pageAccount());
     await withLock(async () => {
         const state = readState();
         const { data: current, unreadable: nowUnreadable } = await captureAgain(initialMine);

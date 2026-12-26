@@ -539,7 +539,7 @@ test('the first visit after the update asks about what the other player synced l
   assert.deepEqual([stored(bob, 'Alpha'), stored(bob, 'Gamma')], [null, null]);
 });
 
-test('a player who deletes what someone else left starts over without questions', async t => {
+test('after a player deletes a save, only the other player is asked about a new start', async t => {
   const { device, visit } = await computer(t);
   const [alice, bob] = [account('alice'), account('bob')];
   await give(bob, 'Alpha', { 'alpha-best': '5' });
@@ -599,6 +599,29 @@ test('a save someone deleted without signing in is not replaced by a new start',
   page = await visit('/page');
   await page.getByText('Alpha has a different save here than in your account.').waitFor();
   assert.deepEqual(stored(alice, 'Alpha'), { 'alpha-best': '90000' });
+});
+
+test('a player who deletes their own save during an outage starts over without questions', async t => {
+  const { device, visit } = await computer(t);
+  const alice = account('alice');
+  device.user = alice;
+  let page = await visit('/games/alpha/');
+  await play(page, 'alpha-best', '90000');
+  await until(() => stored(alice, 'Alpha'), "Alice's upload");
+  await pause(300);
+  await page.goto(base + '/page');
+  await page.waitForFunction(() => window.__webgfaSaveSync);
+  device.offline = true;
+  await page.evaluate(async () => {
+    const engine = await import('/assets/js/save-engine.js');
+    await engine.currentUser(true);
+    await engine.removeGameFromDevice('Alpha', null);
+  });
+  device.offline = false;
+  await page.goto(base + '/games/alpha/');
+  await page.waitForFunction(() => window.__webgfaSaveSync);
+  await play(page, 'alpha-best', '1');
+  await until(() => stored(alice, 'Alpha')['alpha-best'] === '1', 'her new start');
 });
 
 test('the Save Data Manager starts over when someone else signs in', async t => {

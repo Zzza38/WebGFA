@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.218",
+    "date": "2026-12-26",
+    "notes": [
+      "Deleting your own save while the site is down no longer makes it ask whose save it is later.",
+      "The admin player list stays in order across pages when sorted by last seen."
+    ]
+  },
+  {
     "version": "2.0.217",
     "date": "2026-12-26",
     "note": "If someone deletes your save from a shared browser without logging in, or logs in again after deleting it, your account save still isn't replaced without asking."
