@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.214",
+    "date": "2026-12-26",
+    "notes": [
+      "On a shared browser, playing without a connection counts as your progress, so it can't replace the last player's account save without asking them.",
+      "Two games saving at the same moment in different tabs no longer lose track of who played.",
+      "The Save Data Manager starts over when someone else logs in, instead of keeping the last account's save open.",
+      "A new account whose name was used before uploads its games right away."
+    ]
+  },
+  {
     "version": "2.0.213",
     "date": "2026-12-26",
     "notes": [

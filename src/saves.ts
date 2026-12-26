@@ -379,7 +379,7 @@ function readOwners(username: string) {
 
 // The random id src/app-logins.ts keeps for each account. Its triggers move it when the account is renamed and drop it when
 // the account is deleted, so a browser can tell a new name from another player.
-function accountId(username: string) {
+export function accountId(username: string) {
   const key = "app_owner:" + username;
   if (!metadata.get(key)) sql.addAccountId.run(key, randomUUID());
   return metadata.get(key);

@@ -413,7 +413,9 @@ function couldBeSameTitle(wantedTitle: string, theirTitle: string): boolean {
   const [mine, theirs] = [a, b].map(title => title.split(" ").filter(word => !FILLER_WORDS.has(word)).join(" "));
   if (wordOverlap(mine || a, theirs || b) || !comparable(a, b)) return true;
   const [left, right] = [a, b].map(title => title.replaceAll(" ", "")); // "LoveGame" is "Love Game"
-  if (left.includes(right) || right.includes(left)) return true;
+  // "Me" is in "Home" by accident.
+  const chance = /^[a-z\d]{1,3}$/;
+  if (left === right || (!chance.test(left) && !chance.test(right) && (left.includes(right) || right.includes(left)))) return true;
   return a.split(" ").some(word => b.split(" ").some(other => nearlySameWord(word, other)));
 }
 

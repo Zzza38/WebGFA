@@ -103,8 +103,15 @@ function fileSlug(text) {
 
 // ---------- Building the picture ----------
 
+let openedFor = null;
 async function load() {
     const user = await engine.currentUser(true);
+    if (user && openedFor && user !== openedFor) {
+        // What is on screen, an open dialog included, belongs to the last account.
+        location.reload();
+        await new Promise(() => {});
+    }
+    openedFor ??= user;
     let snapshot;
     try {
         snapshot = await engine.snapshotOverview(user);
@@ -601,9 +608,13 @@ async function deleteAccount(games) {
 }
 
 async function createState(game, name) {
-    const item = findItem(game);
-    if (!item || partlyRead([item])) return;
+    if (!findItem(game)) return;
     await runTask("Saving a state…", async () => {
+        // Whose save it is gets checked now, so the save has to be from now as well.
+        await load();
+        const item = findItem(game);
+        if (!item) throw new Error("That save is gone.");
+        if (item.incomplete) throw new Error(`This browser couldn't read all of ${gameLabel(game)}. Reload the page and try again.`);
         const { local } = await engine.createState({
             user: model.user, game, name, data: item.data, fromAccount: !item.local && Boolean(item.remote),
         });

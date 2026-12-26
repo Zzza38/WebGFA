@@ -130,7 +130,7 @@ test('a different song by the same artist is not a match', () => {
     ['Girl Crush - Recorded at Metropolis Studios, London', 'Matilda'], ['Wonderwall', 'YOUtopia'],
     ["Summer's End", 'Motion Sickness'], ['Spooky', 'Steal'], ['Intentions', 'Home'],
     ['22', 'Style'], ['1979', 'Zero'], ['1979', '1989'], ['Style', '22'], ['22', '\u685c'], ['Home', 'Hole'],
-    ['!!!', 'Hello'], ['!!!', 'Hello!!!'], ['Hello', '!!!'], ['!!!', '???'], ['The Night', 'The Ocean'], ['\uc0ac\ub791', '\uc774\ubcc4'],
+    ['!!!', 'Hello'], ['!!!', 'Hello!!!'], ['Hello', '!!!'], ['!!!', '???'], ['The Night', 'The Ocean'], ['Me', 'Home'], ['\uc0ac\ub791', '\uc774\ubcc4'],
   ]) assert.ok(rate(title, song) < 30, `${title} is not ${song}`);
   for (const [title, song] of [
     ['Wonderwall', 'Wonderwall'], ['Song (feat. Someone) - Remastered 2011', 'Song'], ['LoveGame', 'Love Game'],

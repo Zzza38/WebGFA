@@ -13,7 +13,7 @@ import { chromium } from 'playwright';
 const dir = mkdtempSync(join(tmpdir(), 'webgfa-save-accounts-'));
 process.env.WEBGFA_DB = join(dir, 'test.db');
 process.env.WEBGFA_CHAT_DB = join(dir, 'no-messages.sqlite');
-const { registerSaves } = await import('../src/saves.ts');
+const { accountId, registerSaves } = await import('../src/saves.ts');
 const { db, users } = await import('../src/database.ts');
 await import('../src/app-logins.ts'); // Keeps an account's id when it is renamed.
 const { renameAccount } = await import('../src/account-rename.ts');
@@ -52,11 +52,12 @@ async function computer(t) {
   const context = await browser.newContext();
   context.setDefaultTimeout(10_000);
   t.after(() => context.close());
-  const device = { user: null, uploads: 0, checks: 0, owners: 0, offline: false, beforeUpload: null, answerUpload: null, inline: '', session: null };
+  const device = { user: null, uploads: 0, checks: 0, owners: 0, offline: false, beforeUpload: null, answerUpload: null, inline: '', session: null, unnamed: false };
   await context.route('**/*', async route => {
     const request = route.request();
     const { pathname, search } = new URL(request.url());
-    const meta = `<!doctype html><meta name="webgfa-user" content="${device.user ?? 'guest'}">`;
+    // Pages kept for offline play name nobody.
+    const meta = '<!doctype html>' + (device.unnamed ? '' : `<meta name="webgfa-user" content="${device.user ?? 'guest'}"${device.user ? ` data-id="${accountId(device.user)}"` : ''}>`);
     if (pathname === '/blank') return route.fulfill({ contentType: 'text/html', body: meta });
     if (pathname === '/tools/fileSave/') return route.fulfill({ contentType: 'text/html', body: meta + '<script type="module" src="/assets/js/save-sync.js"></script>' + await readFile(new URL('../static/tools/fileSave/index.html', import.meta.url), 'utf8') });
     if (pathname === '/page') return route.fulfill({ contentType: 'text/html', body: meta + '<body><script type="module" src="/assets/js/save-sync.js"></script>' });
@@ -222,7 +223,7 @@ test('a second player without a save of their own', async t => {
   const tab = await open(carl, '/page');
   page = await open(carl);
   await page.evaluate(() => { localStorage['alpha-best'] = '4'; });
-  await until(() => page.evaluate(carl => localStorage.getItem('webgfa.saves.players')?.includes(carl), carl), 'the note');
+  await until(() => page.evaluate(carl => Object.keys(localStorage).some(key => key.startsWith('webgfa.saves.player:') && key.includes(carl)), carl), 'the note');
   await page.close();
   await tab.close();
   page = await open(alice);
@@ -334,11 +335,15 @@ const restore = value => page => page.evaluate(async value => {
   await engine.currentUser(true); // The manager asks again each time, and gets no answer offline.
   await engine.applyGame('Alpha', { localStorage: { 'alpha-best': value }, cookies: {}, databases: [] }, { from: 'state' }, null);
 }, value);
-for (const [name, path, change, { inline = '', offline = false, shared = false, guessed = false } = {}] of [
+for (const [name, path, change, { inline = '', offline = false, shared = false, guessed = false, unnamed = false, older = false } = {}] of [
   ['changes it on a page nobody named', '/games/alpha/settings.html', page => play(page, 'alpha-best', '4')],
   ['removes a piece on a page nobody named', '/games/alpha/settings.html', page => page.evaluate(() => localStorage.removeItem('alpha-best'))],
   ['removes a piece matched by name', '/games/alpha/settings.html', page => page.evaluate(() => localStorage.removeItem('alpha-level')), { guessed: true }],
   ['opens a page nobody named that saves while it loads', '/games/alpha/settings.html', () => {}, { inline: "localStorage.setItem('alpha-best', '2')" }],
+  ['writes a database while the page loads', '/games/alpha/', () => pause(3000), { inline: `indexedDB.open('alpha-saves').onupgradeneeded = event =>
+    event.target.result.createObjectStore('slots').put({ level: 2 }, 'one')` }],
+  ['plays the copy kept for offline play', '/games/alpha/', page => play(page, 'alpha-best', '4'), { offline: true, unnamed: true }],
+  ['synced a copy with an older version', '/games/alpha/', page => play(page, 'alpha-best', '4'), { shared: true, older: true }],
   ['restores a state without a connection', '/page', restore('3'), { offline: true }],
   ['restores a state after saving the same copy to his account', '/page', restore('3'), { shared: true }],
 ]) test(`a returning player is asked after someone else ${name}`, async t => {
@@ -360,13 +365,27 @@ for (const [name, path, change, { inline = '', offline = false, shared = false, 
     await until(async () => (await tracked(page)).holders.Alpha?.user === bob, "Bob's upload");
     await page.close();
   }
-  device.inline = inline;
+  if (unnamed) await (await visit('/page')).close();
+  Object.assign(device, { inline, unnamed });
+  if (unnamed) device.offline = true;
   page = await visit(path);
   device.offline = offline;
   await change(page);
   await pause(500);
+  if (older) {
+    await until(() => stored(bob, 'Alpha')?.['alpha-best'] === '4', "Bob's next upload");
+    await pause(300);
+    // What a version that didn't note any of this leaves behind.
+    await page.evaluate(() => {
+      const { signedIn, names, holders, renamed, ...state } = JSON.parse(localStorage.getItem('webgfa.saves'));
+      localStorage.setItem('webgfa.saves', JSON.stringify(state));
+      for (const key of Object.keys(localStorage)) if (key.startsWith('webgfa.saves.player:')) localStorage.removeItem(key);
+    });
+  }
   await page.close();
-  Object.assign(device, { user: alice, offline: false, inline: '' });
+  Object.assign(device, { user: alice, offline: false, unnamed: false, inline: '' });
+  // She plays on before anything compares the copies.
+  if (older) await play(await visit('/games/alpha/'), 'alpha-level', '2');
   page = await visit('/page');
   await page.getByText('Alpha has a different save here than in your account.').waitFor();
   await pause(1500);
@@ -438,17 +457,42 @@ test('a new account with the name of a deleted one does not get its progress', a
   users.delete(alice);
   db.prepare('DELETE FROM game_saves WHERE username = ?').run(alice);
   users.create({ username: alice, password: 'unused', session_id: 'session-' + alice });
-  page = await visit('/games/alpha/');
+  // A game the new player starts right away uploads, also the second time.
+  page = await visit('/games/beta/');
+  for (const value of ['1', '2']) {
+    await play(page, 'beta-best', value);
+    await until(() => stored(alice, 'Beta')?.['beta-best'] === value, 'a game of their own');
+  }
+  await page.goto(base + '/games/alpha/');
+  await page.waitForFunction(() => window.__webgfaSaveSync);
   await play(page, 'alpha-best', '90001');
-  await until(async () => Object.keys((await tracked(page)).names).length === 2, 'the new account');
   await play(leftOpen, 'gamma-best', '42');
   await pause(2500);
   assert.deepEqual([stored(alice, 'Alpha'), stored(alice, 'Gamma')], [null, null]);
-  // Games the new player starts sync like always.
-  await page.goto(base + '/games/beta/');
-  await page.waitForFunction(() => window.__webgfaSaveSync);
-  await play(page, 'beta-best', '1');
-  await until(() => stored(alice, 'Beta'), 'a game of their own');
+});
+
+test('the Save Data Manager starts over when someone else signs in', async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  device.user = alice;
+  let page = await visit('/games/alpha/');
+  await play(page, 'alpha-best', '90000');
+  await until(() => stored(alice, 'Alpha'), "Alice's upload");
+  await page.goto(base + '/tools/fileSave/');
+  await page.getByText('Alpha', { exact: true }).first().click();
+  await page.getByText('Same on both').last().waitFor();
+  device.user = bob;
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => window.dispatchEvent(new Event('focus')))]);
+  await page.getByText('Alpha', { exact: true }).first().click();
+  // Another tab changes the save just before he keeps a state of it. The state is of what is there now.
+  await page.evaluate(() => localStorage.setItem('alpha-best', '6'));
+  await page.getByRole('button', { name: 'Save a state' }).last().click();
+  await page.getByText("in this browser only, because this save may be someone else's.").first().waitFor();
+  const kept = await page.evaluate(async () => {
+    const engine = await import('/assets/js/save-engine.js');
+    return (await engine.getState(null, (await engine.listStates(null))[0].id)).data.localStorage['alpha-best'];
+  });
+  assert.deepEqual([kept, states(bob)], ['6', []]);
 });
 
 test('a game that saves while it loads, opened right after signing in, belongs to the new player', async t => {
@@ -566,7 +610,7 @@ test('a game that only checks whether storage works does not count as played', a
   page = await open(bob);
   await page.evaluate(() => addEventListener('pagehide', () => localStorage.setItem('alpha-best', '0')));
   await page.goto(base + '/blank');
-  await until(() => page.evaluate(bob => localStorage.getItem('webgfa.saves.players')?.includes(bob), bob), 'the note');
+  await until(() => page.evaluate(bob => Object.keys(localStorage).some(key => key.startsWith('webgfa.saves.player:') && key.includes(bob)), bob), 'the note');
 });
 
 test('opening a game that writes its database again without a change does not count as playing it', async t => {
@@ -601,7 +645,7 @@ test('opening a game that writes its database again without a change does not co
   await write(page, 'level-bob');
   await page.close();
   page = await open(alice);
-  await until(() => page.evaluate(bob => localStorage.getItem('webgfa.saves.players')?.includes(bob), bob), 'the note');
+  await until(() => page.evaluate(bob => Object.keys(localStorage).some(key => key.startsWith('webgfa.saves.player:') && key.includes(bob)), bob), 'the note');
   await write(page, 'level-new');
   await sync(device);
   await pause(1500);

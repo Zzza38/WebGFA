@@ -34,7 +34,7 @@ import { handleApiRequest, handleLogin, toolsPayload } from "./api.js";
 import { getArtworkBundle } from "./artwork.js";
 import { registerWebhook, releaseInfo } from "./release.js";
 import { registerChat } from "./chat.js";
-import { registerSaves } from "./saves.js";
+import { accountId, registerSaves } from "./saves.js";
 import { startLoadFailures } from "./load-failures.js";
 import { registerAppLogins } from "./app-logins.js";
 import { registerWebSsh, SSH_PREFIX } from "./webssh.js";
@@ -977,7 +977,9 @@ async function serveHtmlFile(
       const artVersion = getArtworkBundle(staticDir).version;
       headExtras.push(`<meta name="webgfa-artwork" content="/api/artwork?v=${artVersion}">`);
     }
-    if (!offline) headExtras.push(`<meta name="webgfa-user" content="${escapeAttr(user ?? "guest")}">`);
+    // The id tells an account from a later one with the same name (static/assets/js/save-engine.js).
+    const id = signedIn && user ? ` data-id="${accountId(user)}"` : "";
+    if (!offline) headExtras.push(`<meta name="webgfa-user" content="${escapeAttr(user ?? "guest")}"${id}>`);
 
     // Start capturing diagnostics before the page's own scripts. Some games ship without a head tag.
     const head = findTag(html, /<head\b[^>]*>/);

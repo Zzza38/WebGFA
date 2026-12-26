@@ -19,13 +19,10 @@ const pageFrame = () => document.getElementById("webgfa-page-host")?.shadowRoot?
 const isGamePage = Boolean(myGame) || location.pathname.startsWith("/games/");
 // Who has this game open.
 let player = null;
-let playerId;
-// The first account check can happen in another tab. Follow that account if its name changes
-// or gets reused, even when this game hasn't written its first save yet.
+const playerId = document.querySelector('meta[name="webgfa-user"]')?.dataset.id;
+// Follows the account if its name changes or gets reused while the page is open.
 function trackPlayer({ names }) {
-    if (!player) return;
-    playerId ??= Object.keys(names).find(id => names[id] === player);
-    if (playerId) player = names[playerId] ?? player;
+    if (player) player = names[playerId] ?? player;
 }
 
 const isWrapper = location.href === "about:blank" || location.pathname === "/toolbar.html";
@@ -88,13 +85,12 @@ function checkPlayed() {
 }
 
 // Changes this page couldn't see being made: those from while it loaded, and databases a worker writes. The first full scan
-// can also find what the last player's worker wrote, so only later ones count.
+// can also find what the last player's worker wrote. Counting that can ask a needless question, which beats losing a save.
 let loading = true;
-let scanned = false;
 function noteUnseen({ detail: { changed = [] } }) {
     for (const { unit, id = unit.id, game, at, user } of changed) {
         if ((!myGame || game === myGame) && !user && at >= performance.timeOrigin && !isAnalytics(id)
-            && (parseUnitId(id)?.kind === "db" ? scanned : loading)) {
+            && (loading || parseUnitId(id)?.kind === "db")) {
             playedHere.add(myGame ?? id);
             playedAt = at;
         }
@@ -186,8 +182,8 @@ function recordQuickDelta(id, at, before) {
     if (isGamePage && before !== undefined) {
         if (!heldBefore.has(id)) heldBefore.set(id, before);
         playedAt = at;
-        // A game can save after the pagehide below, when no timer runs anymore.
-        if (leaving) checkPlayed();
+        // A game can save after the pagehide below, when no timer runs anymore. In a hidden tab they run late.
+        if (leaving || document.hidden) checkPlayed();
         else playedTimer ||= setTimeout(checkPlayed, WRITES_PERSIST_MS);
     }
     pendingQuickTimes.set(id, at);
@@ -724,13 +720,14 @@ function scheduleUploadCycle() {
 async function initUploadSchedule(before) {
     // What a player starts right after signing in counts as theirs, also when the game saves before this script runs.
     const user = await engine.currentUser();
+    const { signedIn, names } = engine.readState();
+    if (user && (signedIn?.user !== user || (playerId && names[playerId] !== user))) await engine.noteUser(user, { id: playerId, before });
+    const state = engine.readState();
     if (isGamePage) {
-        player = user;
-        trackPlayer(engine.readState());
+        player = user ?? engine.openedBy();
+        trackPlayer(state);
     }
     notePlayed();
-    if (user && engine.readState().signedIn?.user !== user) await engine.noteUser(user, { before });
-    const state = engine.readState();
     if (state.uploadDueAt) {
         scheduleUploadCycle();
         return;
@@ -1249,10 +1246,7 @@ function start() {
         heartbeat();
         setInterval(heartbeat, 10_000);
         const initialDelay = engine.readState().baselineAt ? 2_000 : 50;
-        setTimeout(() => fullScan().then(() => {
-            scanned = true;
-            scheduleAdaptiveFullScan();
-        }), initialDelay);
+        setTimeout(() => fullScan().then(() => scheduleAdaptiveFullScan()), initialDelay);
     } else if (isWrapper) {
         if (!engine.readState().baselineAt) {
             setTimeout(() => fullScan().then(() => scheduleAdaptiveFullScan()), 500);

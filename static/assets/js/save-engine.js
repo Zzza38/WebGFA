@@ -531,14 +531,21 @@ export function noteRecentWrites(entries, game, user) {
 // The accounts that changed each game here since it was last synced or loaded, and when each last did. Only the page that
 // makes a change says who played, at once, so no other page can be first or take the credit. A page that doesn't know its
 // game notes the piece it changed instead.
-const PLAYERS_KEY = "webgfa.saves.players";
+// Each note is an entry of its own. Tabs that changed one list at the same time would lose each other's notes.
+const PLAYER_PREFIX = "webgfa.saves.player:";
+const playerKey = (key, user) => PLAYER_PREFIX + JSON.stringify([key, user]);
 
+// { game or piece: { account: when } }
 function readPlayers() {
-    try { return JSON.parse(localStorage.getItem(PLAYERS_KEY) ?? "{}") ?? {}; } catch { return {}; }
-}
-
-function writePlayers(players) {
-    try { localStorage.setItem(PLAYERS_KEY, JSON.stringify(players)); } catch { /* full storage */ }
+    const players = {};
+    try {
+        for (const entry of Object.keys(localStorage)) {
+            if (!entry.startsWith(PLAYER_PREFIX)) continue;
+            const [key, user] = JSON.parse(entry.slice(PLAYER_PREFIX.length));
+            (players[key] ??= {})[user] = Number(localStorage.getItem(entry)) || 0;
+        }
+    } catch { /* blocked storage */ }
+    return players;
 }
 
 // A deleted piece can be the only one whose game we have to look up by name.
@@ -548,9 +555,12 @@ function needsPlayerMatcher(state) {
 
 // `keys` are games or ids of pieces. `at` is when the player changed them.
 export function notePlayer(keys, user, at) {
-    const players = readPlayers();
-    for (const key of keys) players[key] = { ...players[key], [user]: Math.max(at, players[key]?.[user] ?? 0) };
-    writePlayers(players);
+    try {
+        for (const key of keys) {
+            const entry = playerKey(key, user);
+            localStorage.setItem(entry, String(Math.max(at, Number(localStorage.getItem(entry)) || 0)));
+        }
+    } catch { /* full storage */ }
 }
 
 // Which game a note is about.
@@ -571,16 +581,10 @@ function playersOf(state, game) {
 // `before` keeps who changed a game after the copy that was synced had been read.
 function forgetPlayers(state, games, before = Infinity) {
     const gameOf = notedGame(state);
-    const players = readPlayers();
-    let forgot = false;
-    for (const key of Object.keys(players)) {
+    for (const [key, players] of Object.entries(readPlayers())) {
         if (!games.includes(gameOf(key))) continue;
-        const later = Object.entries(players[key]).filter(([, at]) => at >= before);
-        if (later.length) players[key] = Object.fromEntries(later);
-        else delete players[key];
-        forgot = true;
+        for (const [user, at] of Object.entries(players)) if (at < before) localStorage.removeItem(playerKey(key, user));
     }
-    if (forgot) writePlayers(players);
 }
 
 function writeKeyForUnit(unit) {
@@ -769,8 +773,11 @@ export async function recordChanges(data, attribute, options = true) {
 
 // ---------- Account ----------
 
-function openedBy() {
+// Who opened this page, for when the server can't be asked. A copy kept for offline play names nobody, so that is whoever
+// signed in here last.
+export function openedBy() {
     const name = document.querySelector('meta[name="webgfa-user"]')?.content;
+    if (name === undefined) return readState().signedIn?.user ?? null;
     return name && name !== "guest" ? name : null;
 }
 
@@ -1281,12 +1288,11 @@ export const noteUser = (user, { id, before } = {}) => updateState(state => {
         const name = state.names[earlier] = "#" + earlier;
         retireName(state, user, name);
         if (state.signedIn?.user === user) state.signedIn.user = name;
-        const players = readPlayers();
-        for (const names of Object.values(players)) {
-            if (names[user]) names[name] = names[user];
-            delete names[user];
+        for (const [key, players] of Object.entries(readPlayers())) {
+            if (players[user] === undefined) continue;
+            notePlayer([key], name, players[user]);
+            localStorage.removeItem(playerKey(key, user));
         }
-        writePlayers(players);
     }
     const last = state.signedIn?.user ?? (state.synced[user] ? user : Object.keys(state.synced)[0] ?? user);
     if (last !== user) {
@@ -1330,9 +1336,9 @@ export function mayBeAnothers(state, user, game, data, remote) {
     const holder = state.holders[game]?.user;
     if (holder) return holder !== user && (mine === undefined || state.synced[holder]?.[game] !== mine);
     if (mine !== undefined) {
-        // Older versions kept no holder.
-        const here = hashData(data);
-        return Object.entries(state.synced).some(([name, games]) => name !== user && games[game] === here);
+        // Older versions kept no holder. If someone else synced a different copy, this could have started as theirs.
+        return hashData(data) !== mine
+            && Object.entries(state.synced).some(([name, games]) => name !== user && games[game] !== undefined && games[game] !== mine);
     }
     const before = state.signedIn?.before ?? [];
     if (!before.length || !listUnits(data).some(unit => !unit.shared && (before.includes(unit.id) || before.includes(writeKeyForUnit(unit))))) return false;
@@ -1348,6 +1354,8 @@ export async function snapshotOverview(user, { record = true, attribute = null }
         const capturedSeq = initialState.writeSeq ?? 0;
         const readAt = Date.now();
         const { data, unreadable } = await captureAll();
+        // A page that just changed a save takes a moment to say who played (checkPlayed in save-sync.js).
+        if (user) await new Promise(done => setTimeout(done, 150));
         if (record) {
             const hasUnowned = listUnits(data).some(unit => !initialState.owners[unit.id])
                 || Object.keys(initialState.units ?? {}).some(id => !initialState.owners[id])
