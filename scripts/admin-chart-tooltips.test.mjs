@@ -157,6 +157,7 @@ test('phone admins can read charts, switch sections and manage users without sid
   await sort.locator('button').tap();
   assert.equal(await row.locator('.in-user').textContent(), 'alex');
   await page.locator('#user-search').fill('example.com');
+  await page.locator('#users-tbody tr').nth(1).waitFor({ state: 'detached' }); // the search waits for a pause in typing
   assert.equal(await page.locator('#users-tbody tr').count(), 1);
 
   // A saved change reloads the user list. Keep the search and expanded row.

@@ -12,8 +12,11 @@
 
     function topList(entry) {
         if (!entry.top.length) return `<p class="lb-card-empty">No one ranked yet. Be first.</p>`;
-        return `<ol class="lb-mini">${entry.top.map((row, index) => `<li class="is-${medal[index]}"><span class="lb-mini-rank">${index + 1}</span>
-            <span class="lb-mini-name">${escapeHtml(row.name)}</span><b>${escapeHtml(format(row.value, entry.stat))}</b></li>`).join("")}</ol>`;
+        return `<ol class="lb-mini">${entry.top.map((row, index) => {
+            const rank = row.rank ?? index + 1; // A list the browser kept from before has no ranks.
+            return `<li class="is-${medal[rank - 1]}"><span class="lb-mini-rank">${rank}</span>
+            <span class="lb-mini-name">${escapeHtml(row.name)}</span><b>${escapeHtml(format(row.value, entry.stat))}</b></li>`;
+        }).join("")}</ol>`;
     }
 
     function featuredCard(entry) {

@@ -19,7 +19,7 @@ after(() => browser?.close());
 async function profile(t) {
   const context = await browser.newContext();
   t.after(() => context.close());
-  const account = { games: new Map(), owners: {}, uploads: [], overviews: 0, limit: 12 * MiB, fail: null, gate: null };
+  const account = { games: new Map(), owners: {}, uploads: [], overviews: 0, ownerPosts: 0, catalog: [], limit: 12 * MiB, fail: null, gate: null };
   const summary = ([game, { hash, updatedAt }]) => ({ game, hash, updatedAt, size: 1, source: { site: 'other', device: '' } });
   await context.route('**/*', async route => {
     const request = route.request();
@@ -32,6 +32,7 @@ async function profile(t) {
     const game = /^\/games\/(alpha|beta)\/$/.exec(pathname)?.[1];
     if (game) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><script type="module" src="/assets/js/save-sync.js" data-save-game="${game === 'alpha' ? 'Alpha' : 'Beta'}"></script>` });
     if (pathname.startsWith('/assets/js/')) return route.fulfill({ contentType: 'text/javascript', body: await script(pathname) });
+    if (pathname === '/api/getGames') account.catalog.push(request.url());
     if (pathname === '/api/getGames') return json({ base: { Alpha: '/games/alpha/', Beta: '/games/beta/', Plain: '/games/plain/' } });
     if (pathname === '/api/get-user') return json({ user });
     if (pathname === '/api/saves') {
@@ -42,6 +43,7 @@ async function profile(t) {
       await gate?.();
       return json({ ...reply, games: [...account.games].map(summary), owners: account.owners });
     }
+    if (pathname === '/api/saves/owners') account.ownerPosts++;
     if (pathname === '/api/saves/owners') return json({ owners: account.owners });
     if (pathname === '/api/saves/states') return json({ id: 1 });
     if (pathname === '/api/saves/upload') {
@@ -106,7 +108,7 @@ async function until(check, what) {
 }
 
 test('emulator downloads are not saves, emulator save states are', () => {
-  for (const name of ['ejs-roms', 'ejs-system', 'ejs-bios', 'EmulatorJS-roms', 'EmulatorJS-core', 'EmulatorJS-bios', 'UnityCache']) {
+  for (const name of ['ejs-roms', 'ejs-system', 'ejs-bios', 'EmulatorJS-roms', 'EmulatorJS-core', 'EmulatorJS-bios', 'EM_PRELOAD_CACHE', 'UnityCache']) {
     assert.equal(isGameDatabase(name), false, name);
   }
   for (const name of ['ejs-states', 'EmulatorJS-states', '/data/saves', '/idbfs']) assert.equal(isGameDatabase(name), true, name);
@@ -115,7 +117,7 @@ test('emulator downloads are not saves, emulator save states are', () => {
 test('a capture leaves emulator downloads out', async t => {
   const { open } = await profile(t);
   const page = await open('/blank');
-  await seed(page, { databases: { 'ejs-roms': 'cartridge', 'EmulatorJS-core': 'core', 'ejs-states': 'state', '/data/saves': 'battery' } });
+  await seed(page, { databases: { 'ejs-roms': 'cartridge', EM_PRELOAD_CACHE: 'game files', 'EmulatorJS-core': 'core', 'ejs-states': 'state', '/data/saves': 'battery' } });
   const names = await page.evaluate(async () => {
     const { captureGameDatabases } = await import('/assets/js/game-idb.js');
     return (await captureGameDatabases()).map(database => database.name).sort();
@@ -201,7 +203,7 @@ test('an account copy without progress is named instead of reported as loaded', 
   await page.route('**/api/saves/download', route => route.fulfill({ json: { games: {} } }));
   await page.goto(base + '/page');
   await page.getByRole('button', { name: 'Load all' }).click();
-  await page.getByText("The account copy of Alpha has no progress in it, so it wasn't loaded.").waitFor();
+  await page.getByText("The account copy of Alpha was gone or had no progress in it, so it wasn't loaded.").waitFor();
 });
 
 test('an offer left open does not replace a save the account got meanwhile', async t => {
@@ -383,4 +385,300 @@ test('a game that saves constantly is scanned about once a second, with exact ch
   assert.equal(state.owners['ls:progress'].game, 'Plain');
   assert.ok(Math.abs(state.units['ls:progress'].at - heard) <= 25, `recorded ${state.units['ls:progress'].at - heard} ms off`);
   assert.equal(state.log.Plain[0].text, 'Changed while playing on saves.test');
+});
+
+// ---------- Uploads ----------
+
+const levels = (key, level) => ({ localStorage: { [key]: level }, cookies: {}, databases: [] });
+const makeDue = page => page.evaluate(() => {
+  const state = JSON.parse(localStorage.getItem('webgfa.saves'));
+  localStorage.setItem('webgfa.saves', JSON.stringify({ ...state, uploadDueAt: 1, lastUploadAt: 0 }));
+});
+
+test('progress saved while a sync waits for the account gets its own upload', async t => {
+  const { account, open } = await profile(t);
+  for (const synced of [{}, { Alpha: hashData(levels('alpha-key', 'level 10')) }]) {
+    // With and without something to upload when the sync starts.
+    const page = await open('/blank');
+    await seed(page, { local: { 'alpha-key': 'level 10' }, owners: { 'ls:alpha-key': 'Alpha' }, synced });
+    if (synced.Alpha) account.games.set('Alpha', { data: levels('alpha-key', 'level 10'), hash: synced.Alpha, updatedAt: 1 });
+    let answered = false;
+    account.gate = async () => {
+      await page.evaluate(() => localStorage.setItem('alpha-key', 'level 99'));
+      await page.waitForTimeout(1500);
+      answered = true;
+    };
+    await page.goto(base + '/games/alpha/');
+    await until(() => answered, 'the first sync');
+    await page.waitForTimeout(500);
+    const state = await readState(page);
+    assert.ok(state.uploadDueAt > Date.now(), 'the newer save is scheduled');
+    account.uploads.length = 0;
+    await makeDue(page);
+    await page.reload();
+    await until(() => account.uploads.length, 'the second upload');
+    assert.equal(account.games.get('Alpha').data.localStorage['alpha-key'], 'level 99');
+    // Nothing changed since, so it stops there.
+    await page.waitForTimeout(1500);
+    assert.equal((await readState(page)).uploadDueAt, 0);
+    await page.close();
+    account.games.clear();
+  }
+});
+
+test('two open pages look once when there turns out to be nothing to upload', async t => {
+  const { account, open } = await profile(t);
+  const blank = await open('/blank');
+  await seed(blank, { local: { 'alpha-key': 'level 1' }, owners: { 'ls:alpha-key': 'Alpha' }, synced: { Alpha: hashData(levels('alpha-key', 'level 1')) } });
+  account.games.set('Alpha', { data: levels('alpha-key', 'level 1'), hash: hashData(levels('alpha-key', 'level 1')), updatedAt: 1 });
+  await blank.evaluate(at => {
+    const state = JSON.parse(localStorage.getItem('webgfa.saves'));
+    localStorage.setItem('webgfa.saves', JSON.stringify({ ...state, uploadDueAt: at, lastUploadAt: 0 }));
+  }, Date.now() + 5000);
+  await open('/games/alpha/');
+  await open('/games/beta/');
+  await until(() => account.overviews, 'the check');
+  await blank.waitForTimeout(2000);
+  assert.equal(account.overviews, 1);
+  assert.deepEqual(account.uploads, []);
+  assert.equal((await readState(blank)).uploadDueAt, 0);
+});
+
+test('two open pages do the work for one upload once, and one that fails does not stop the other', async t => {
+  const { context, account, open } = await profile(t);
+  const blank = await open('/blank');
+  await seed(blank, { local: { 'alpha-key': 'level 1' }, owners: { 'ls:alpha-key': 'Alpha' } });
+  const at = Date.now() + 5000;
+  const dueAt = at => blank.evaluate(at => {
+    const state = JSON.parse(localStorage.getItem('webgfa.saves'));
+    localStorage.setItem('webgfa.saves', JSON.stringify({ ...state, uploadDueAt: at, lastUploadAt: 0 }));
+  }, at);
+  await dueAt(at);
+  const pages = [await open('/games/alpha/'), await open('/games/beta/')];
+  await until(() => account.uploads.length, 'the upload');
+  await blank.waitForTimeout(1500);
+  assert.equal(account.overviews, 1);
+  assert.deepEqual(account.uploads, [['Alpha']]);
+  for (const page of pages) await page.close();
+
+  // The first page to get its turn can't reach the account. The next one still uploads right after.
+  await blank.evaluate(() => localStorage.setItem('alpha-key', 'level 2'));
+  await dueAt(Date.now() + 5000);
+  const broken = await context.newPage();
+  await broken.addInitScript(() => { window.fetch = () => new Promise((_, reject) => setTimeout(reject, 1000, new Error('offline'))); });
+  await broken.goto(base + '/games/beta/');
+  await broken.waitForTimeout(500);
+  await open('/games/alpha/');
+  account.uploads.length = 0;
+  await until(() => account.uploads.length, 'the other page');
+  assert.equal(account.games.get('Alpha').data.localStorage['alpha-key'], 'level 2');
+});
+
+test('saves upload from a game that replaced fetch with one that only takes text', async t => {
+  const { context, account, open } = await profile(t);
+  const blank = await open('/blank');
+  await seed(blank, { local: { 'alpha-key': '1' } });
+  await context.addInitScript(() => {
+    const original = window.fetch;
+    window.fetch = (url, ...rest) => { url.endsWith('.pck'); return original(url, ...rest); };
+  });
+  await open('/games/alpha/');
+  await until(() => account.games.has('Alpha'), 'the upload');
+});
+
+test('times from a clock that ran ahead do not stop uploads', async t => {
+  const { context, account, open } = await profile(t);
+  const blank = await open('/blank');
+  await seed(blank, { local: { 'alpha-key': '1' }, owners: { 'ls:alpha-key': 'Alpha' } });
+  await blank.evaluate(() => {
+    const ahead = Date.now() + 40 * 86400_000;
+    const state = JSON.parse(localStorage.getItem('webgfa.saves'));
+    state.units['ls:alpha-key'].at = ahead;
+    localStorage.setItem('webgfa.saves', JSON.stringify({ ...state, lastUploadAt: ahead, uploadDueAt: ahead + 60_000, lastCheckAt: ahead }));
+  });
+  await context.addInitScript(() => {
+    window.__long = 0;
+    const set = window.setTimeout;
+    window.setTimeout = (work, delay, ...rest) => { if (delay > 2 ** 31) window.__long++; return set(work, delay, ...rest); };
+  });
+  const page = await open('/games/alpha/');
+  await until(() => account.games.has('Alpha'), 'the upload that was waiting');
+  await until(async () => (await readState(page)).synced[user]?.Alpha, 'the synced hash');
+  await page.evaluate(() => localStorage.setItem('alpha-key', '2'));
+  await page.waitForTimeout(1500);
+  const wait = (await readState(page)).uploadDueAt - Date.now();
+  assert.ok(wait > 0 && wait <= 60_000, `the next upload is ${wait} ms away`);
+  // Only set back by a little: the upload waits, but isn't forgotten.
+  const next = await page.evaluate(async () => {
+    const engine = await import('/assets/js/save-engine.js');
+    const now = Date.now();
+    await engine.updateState(state => { state.lastUploadAt = now + 55_000; state.uploadDueAt = 0; engine.armUploadDue(state); });
+    return engine.readState().uploadDueAt - now;
+  });
+  assert.equal(next, 115_000);
+  assert.equal(await page.evaluate(() => window.__long), 0);
+});
+
+test('saving the same pieces again does not send the owner list again', async t => {
+  const { account, open } = await profile(t);
+  const blank = await open('/blank');
+  await seed(blank, {});
+  const page = await open('/games/alpha/');
+  for (const level of ['1', '2', '3']) {
+    await page.evaluate(level => localStorage.setItem('progress', level), level);
+    await until(async () => (await readState(page)).units['ls:progress']?.hash === hashString(level), 'the change');
+    await makeDue(page);
+    await page.reload();
+    await until(() => account.games.get('Alpha')?.data.localStorage.progress === level, 'the upload');
+    await page.waitForTimeout(300);
+  }
+  assert.equal(account.ownerPosts, 1);
+  assert.equal((await readState(page)).owners['ls:progress'].game, 'Alpha');
+});
+
+// ---------- Resetting one game ----------
+
+test('a game that clears localStorage only loses its own saves', async t => {
+  const { open } = await profile(t);
+  const blank = await open('/blank');
+  await seed(blank, {
+    local: { 'alpha-key': '1', 'beta-key': '2', shared: '3', unsorted: '4', 'cus-mainColor': 'red', 'webgpt-chats': '[]' },
+    owners: { 'ls:alpha-key': 'Alpha', 'ls:beta-key': 'Beta', 'ls:shared': 'Beta' },
+  });
+  const page = await open('/games/alpha/');
+  await page.waitForFunction(() => window.__webgfaSaveSync);
+  const left = await page.evaluate(() => {
+    localStorage.setItem('shared', 'mine now');
+    sessionStorage.setItem('session', '1');
+    localStorage.clear();
+    sessionStorage.clear();
+    localStorage.setItem('prestige', '1');
+    return [Object.keys(localStorage).filter(key => !key.startsWith('webgfa.')).sort(), sessionStorage.length];
+  });
+  assert.deepEqual(left, [['beta-key', 'cus-mainColor', 'prestige', 'unsorted', 'webgpt-chats'], 0]);
+  await until(async () => (await readState(page)).gameEvents.Alpha, 'the reset to be recorded');
+  const state = await readState(page);
+  assert.equal(state.owners['ls:beta-key'].game, 'Beta');
+  assert.equal(state.units['ls:alpha-key'], undefined);
+});
+
+// ---------- Prompts ----------
+
+test('a save that will not load is named, and the ones after it still load', async t => {
+  const { context, account, open } = await profile(t);
+  const copies = { Alpha: levels('alpha-key', 'a'), Beta: levels('beta-key', 'x'.repeat(6 * MiB)), Plain: levels('plain-key', 'p') };
+  for (const [game, data] of Object.entries(copies)) account.games.set(game, { data, hash: hashData(data), updatedAt: 1000 });
+  await context.route('**/api/saves/download', route => {
+    const { games } = route.request().postDataJSON();
+    return route.fulfill({ json: { games: Object.fromEntries(games.map(game => [game, account.games.get(game)])) } });
+  });
+  let page = await open('/page');
+  await page.getByRole('button', { name: 'Load all' }).click();
+  await page.getByText("Couldn't load Beta. This browser is out of storage space for game saves.").waitFor();
+  assert.deepEqual(await page.evaluate(() => [localStorage.getItem('alpha-key'), localStorage.getItem('beta-key'), localStorage.getItem('plain-key')]), ['a', null, 'p']);
+  // Only the one that failed is offered again.
+  await page.evaluate(() => {
+    const state = JSON.parse(localStorage.getItem('webgfa.saves'));
+    localStorage.setItem('webgfa.saves', JSON.stringify({ ...state, lastCheckAt: 0 }));
+  });
+  page = await open('/page');
+  await page.getByText("Your account has a save for Beta that isn't on this device. Load it?").waitFor();
+  await page.getByRole('button', { name: 'Load them' }).click();
+  await page.getByText("Couldn't load Beta.").waitFor();
+  assert.doesNotMatch(await page.locator('.wgs-status').textContent(), /Loaded/);
+});
+
+test('Not now and unchecked games are not asked about again, a newer copy is', async t => {
+  const { account, open } = await profile(t);
+  const put = (game, level) => account.games.set(game, { data: levels(game, level), hash: hashData(levels(game, level)), updatedAt: Date.now() });
+  put('Alpha', '1');
+  put('Beta', '1');
+  const next = async () => {
+    const page = await open('/blank');
+    await page.evaluate(() => {
+      const state = JSON.parse(localStorage.getItem('webgfa.saves') ?? '{"v":1}');
+      localStorage.setItem('webgfa.saves', JSON.stringify({ ...state, lastCheckAt: 0 }));
+    });
+    const before = account.overviews;
+    await page.goto(base + '/page');
+    await until(() => account.overviews > before, 'the check');
+    await page.waitForTimeout(500);
+    return page;
+  };
+  await (await next()).getByRole('button', { name: 'Not now' }).click();
+  assert.equal(await (await next()).locator('.wgs-panel').count(), 0);
+  put('Beta', '2');
+  await (await next()).getByText("Your account has a save for Beta that isn't on this device.").waitFor();
+});
+
+// ---------- Reading and writing ----------
+
+test('loading a save without databases reads the databases once', async t => {
+  const { open } = await profile(t);
+  const page = await open('/blank');
+  await seed(page, { local: { 'alpha-key': '1' }, databases: { 'beta-db': 'level 5' }, owners: { 'ls:alpha-key': 'Alpha', [dbUnit('beta-db')]: 'Beta' } });
+  const result = await page.evaluate(async () => {
+    const engine = await import('/assets/js/save-engine.js');
+    let lists = 0;
+    const { databases } = IDBFactory.prototype;
+    IDBFactory.prototype.databases = function () { lists++; return databases.call(this); };
+    await engine.applyGame('Alpha', { localStorage: { 'alpha-key': '2' } }, { from: 'state' }, null);
+    const loading = lists;
+    await engine.removeGameFromDevice('Alpha', null);
+    const removing = lists - loading;
+    const left = (await engine.groupLocal(await engine.captureData())).get('Beta');
+    return { loading, removing, alpha: localStorage.getItem('alpha-key'), beta: left?.databases.length };
+  });
+  assert.deepEqual(result, { loading: 1, removing: 1, alpha: null, beta: 1 });
+});
+
+test('bytes come back the same', async t => {
+  const { open } = await profile(t);
+  const page = await open('/blank');
+  const [all, none, broken] = await page.evaluate(async () => {
+    const { decodeValue } = await import('/assets/js/game-idb.js');
+    const read = text => decodeValue({ root: ['ref', 0], nodes: [['buffer', text]] });
+    const bytes = Uint8Array.from({ length: 256 }, (_, i) => i);
+    const back = read(btoa(String.fromCharCode(...bytes)));
+    let error = null;
+    try { read('not base64!'); } catch (failure) { error = failure.name; }
+    return [back.byteLength === 256 && new Uint8Array(back).every((byte, i) => byte === i), read('').byteLength, error];
+  });
+  assert.deepEqual([all, none, broken], [true, 0, 'InvalidCharacterError']);
+});
+
+test('a save state that does not fit in the browser says so', async t => {
+  const { context, open } = await profile(t);
+  const page = await open('/blank');
+  const session = await context.newCDPSession(page);
+  await session.send('Storage.overrideQuotaForOrigin', { origin: base, quotaSize: 3 * MiB });
+  const results = await page.evaluate(async () => {
+    const engine = await import('/assets/js/save-engine.js');
+    const results = [];
+    for (let i = 0; i < 5; i++) {
+      const text = Array.from({ length: 1024 * 1024 }, () => String.fromCharCode(33 + Math.random() * 90)).join('');
+      results.push(await Promise.race([
+        engine.createState({ user: null, game: 'Alpha', name: 'State ' + i, data: { localStorage: { text }, cookies: {}, databases: [] } }).then(() => 'saved', error => error.message),
+        new Promise(resolve => setTimeout(resolve, 4000, 'no answer')),
+      ]));
+    }
+    return results;
+  });
+  assert.equal(results[0], 'saved');
+  assert.equal(results.at(-1), 'This browser is out of storage space for game saves.', JSON.stringify(results));
+  assert.ok(!results.includes('no answer'));
+});
+
+test('the game list comes from the address the page names', async t => {
+  const { account, open } = await profile(t);
+  const page = await open('/blank');
+  const load = () => page.evaluate(async () => (await import('/assets/js/save-engine.js')).loadCatalog());
+  await load();
+  await page.reload();
+  await page.evaluate(() => { document.head.innerHTML = '<meta name="webgfa-catalog" data-games="/api/getGames?v=g1">'; });
+  assert.equal((await load()).Alpha, '/games/alpha/');
+  await page.reload();
+  await page.evaluate(() => { document.head.innerHTML = '<meta name="webgfa-catalog" data-public="/list.json">'; });
+  await load();
+  assert.deepEqual(account.catalog.map(url => url.slice(base.length)), ['/api/getGames', '/api/getGames?v=g1', '/api/getGames']);
 });

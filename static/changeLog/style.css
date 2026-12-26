@@ -1,3 +1,5 @@
+/* The list is long and mostly off screen, so the browser lays out a release when it comes near. */
+.release { content-visibility: auto; contain-intrinsic-size: auto 120px; }
 .release + .release { margin-block-start: clamp(2rem, 5vw, 4rem); }
 .release header {
     display: flex;

@@ -12,6 +12,10 @@ if (workerUrl.searchParams.has("scramjet")) {
   try {
     importScripts(UPSTREAM + "/assets/sw/launcher.js");
   } catch {
+    if (self.registration?.active) {
+      // An update that can't load its script must not replace the worker that is there. The browser tries again later.
+      self.addEventListener("install", event => event.waitUntil(Promise.reject(new Error("The site's worker did not load"))));
+    }
     // A new registration still works when the upstream worker script is unavailable.
     startLegacyLauncher();
   }

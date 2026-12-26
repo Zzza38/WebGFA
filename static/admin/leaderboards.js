@@ -52,6 +52,13 @@ function button(label, payload, className = "small-btn", confirmText) {
     return node;
 }
 
+// Names stay as they are. site.js swaps letters in words like "game" everywhere else.
+function exact(name) {
+    const node = el("span", { textContent: name });
+    node.dataset.exact = "";
+    return node;
+}
+
 const actions = (...nodes) => el("div", { className: "row-actions" }, ...nodes);
 
 function boardsSection(data) {
@@ -82,6 +89,7 @@ function flagsSection(data) {
     const flagged = data.flags;
     count.hidden = !flagged.filter(flag => flag.status === "flagged").length;
     count.textContent = flagged.filter(flag => flag.status === "flagged").length;
+    const format = flag => data.custom.find(board => board.board === flag.board)?.stats.find(stat => stat.id === flag.stat)?.format;
     const block = el("section", { className: "lb-admin-block" }, el("h3", { className: "in-section", textContent: "Flagged and removed" }));
     if (!flagged.length) {
         block.append(el("p", { className: "in-empty", textContent: "Nothing flagged. Every entry is within its game's sanity limits." }));
@@ -90,12 +98,12 @@ function flagsSection(data) {
     block.append(el("div", { className: "stats-table-container" }, el("table", {},
         el("thead", {}, el("tr", {}, ...["Player", "Board", "Stat", "Status", "Why", "Value", "When", ""].map(text => el("th", { textContent: text })))),
         el("tbody", {}, ...flagged.map(flag => el("tr", {},
-            el("td", { textContent: flag.name }),
+            el("td", {}, exact(flag.name)),
             el("td", {}, flag.slug ? el("a", { href: `/leaderboards/${flag.slug}/`, target: "_blank", rel: "noopener", textContent: flag.title }) : flag.title),
             el("td", { textContent: flag.stat === "*" ? "Whole entry" : flag.stat }),
             el("td", { textContent: flag.status === "flagged" ? "Flagged (hidden)" : "Removed" }),
             el("td", { textContent: flag.reason }),
-            el("td", { textContent: flag.value === null ? "" : show(flag.value) }),
+            el("td", { textContent: flag.value === null ? "" : show(flag.value, format(flag)) }),
             el("td", { textContent: ago(flag.at) + (flag.by ? ` by ${flag.by}` : "") }),
             el("td", {}, actions(
                 button(flag.status === "flagged" ? "Approve" : "Restore", { action: "restore", board: flag.board, name: flag.name, stat: flag.stat }),
@@ -131,7 +139,7 @@ function entriesSection(data) {
                 if (sure) act({ action: "reset", board: entries.board, name: player.name, stat: statPick.value }, reset);
             });
             return el("tr", {},
-                el("td", { textContent: player.name }),
+                el("td", {}, exact(player.name)),
                 ...stats.map(stat => el("td", { textContent: valueText(player, stat) })),
                 el("td", { textContent: ago(player.updatedAt) }),
                 el("td", { textContent: flags.map(([stat, flag]) => `${stat === "*" ? "removed" : stat}: ${flag.reason}`).join("; ") }),

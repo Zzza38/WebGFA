@@ -61,10 +61,9 @@
 
     function applyCustomization() {
         const defaults = configuredDefaults();
-        const main = normalize(read("cus-mainColor"));
-        const bg = normalize(read("cus-bgColor"));
+        const saved = Object.keys(cssVars).map(key => normalize(read(`cus-${key}Color`)));
         // An old glitch saved every color as the same value; treat that as "not customized".
-        const glitched = main && main === bg;
+        const glitched = saved[0] && saved.every(color => color === saved[0]);
 
         for (const [key, prop] of Object.entries(cssVars)) {
             const value = normalize(read(`cus-${key}Color`));
@@ -90,7 +89,8 @@
         { pattern: /\bgames?\b/gi, mixed: "Gаmе", lower: "gаmе" },
     ];
     const filteredAttributes = ["aria-label", "alt", "placeholder", "title"];
-    const skipDisplayText = "script, style, noscript, template, code, pre, [contenteditable='true']";
+    const filteredSelector = filteredAttributes.map(name => `[${name}]`).join();
+    const skipDisplayText = "script, style, noscript, template, code, pre, [contenteditable='true'], [data-exact]";
 
     function filterSafe(value) {
         if (typeof value !== "string" || !value) return value;
@@ -98,7 +98,7 @@
         for (const term of displayTerms) {
             text = text.replace(term.pattern, match => {
                 if (match === match.toLowerCase()) return term.lower + (match.endsWith("s") ? "s" : "");
-                if (match === match.toUpperCase()) return (term.mixed + (match.endsWith("s") ? "s" : "")).toUpperCase();
+                if (match === match.toUpperCase()) return (term.mixed + (match.endsWith("S") ? "s" : "")).toUpperCase();
                 return term.mixed + (match.endsWith("s") ? "s" : "");
             });
         }
@@ -114,11 +114,13 @@
 
     function filterElement(element) {
         if (!(element instanceof Element) || element.closest(skipDisplayText)) return;
-        for (const attribute of filteredAttributes) {
-            if (!element.hasAttribute(attribute)) continue;
-            const value = element.getAttribute(attribute);
-            const safe = filterSafe(value);
-            if (safe !== value) element.setAttribute(attribute, safe);
+        for (const target of [element, ...element.querySelectorAll(filteredSelector)]) {
+            for (const attribute of filteredAttributes) {
+                if (!target.hasAttribute(attribute)) continue;
+                const value = target.getAttribute(attribute);
+                const safe = filterSafe(value);
+                if (safe !== value && !target.closest(skipDisplayText)) target.setAttribute(attribute, safe);
+            }
         }
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) filterTextNode(walker.currentNode);
@@ -136,11 +138,7 @@
             return;
         }
         if (root.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
-            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-            while (walker.nextNode()) {
-                if (walker.currentNode.nodeType === Node.TEXT_NODE) filterTextNode(walker.currentNode);
-                else filterElement(walker.currentNode);
-            }
+            for (const child of root.childNodes) filterDisplayText(child);
         }
     }
 

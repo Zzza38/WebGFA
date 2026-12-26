@@ -49,16 +49,24 @@
     box-sizing: border-box;
 }
 
-/* The background lives on <html> so it covers the whole window, even when the body is shorter. */
+/* The background covers the whole window, even when the body is shorter. The pattern has its own fixed layer, because
+   background-attachment: fixed makes the browser draw it again on every scroll step. */
 html {
     min-height: 100%;
     background-color: var(--bg);
+}
+
+html::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
     background-image:
         radial-gradient(120% 60% at 85% -10%, color-mix(in oklab, var(--accent), transparent 90%), transparent 60%),
         linear-gradient(color-mix(in oklab, var(--ink), transparent 96.5%) 1px, transparent 1px),
         linear-gradient(90deg, color-mix(in oklab, var(--ink), transparent 97.5%) 1px, transparent 1px);
     background-size: auto, 100% 32px, 32px 100%;
-    background-attachment: fixed;
 }
 
 body {

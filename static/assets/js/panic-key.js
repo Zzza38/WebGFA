@@ -45,6 +45,31 @@
             return "";
         }
     }
+    // A copy of a logged object with only as much as a log line shows. Turning a whole typed array, mesh or
+    // game state into JSON would stall the game.
+    function shorten(value, budget = { left: 300 }) {
+        if (typeof value === "string") return value.slice(0, 300);
+        if (value === null || typeof value !== "object") return value;
+        if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+            return `${value.constructor?.name}(${value.length ?? value.byteLength})`;
+        }
+        if (Array.isArray(value)) {
+            const items = [];
+            for (let i = 0; i < value.length && budget.left-- > 0; i++) items.push(shorten(value[i], budget));
+            return items;
+        }
+        const copy = {};
+        let empty = true;
+        for (const key in value) {
+            if (!Object.hasOwn(value, key)) continue;
+            empty = false;
+            if (budget.left-- <= 0) break;
+            const item = value[key];
+            if (typeof item !== "function") copy[key] = shorten(item, budget); // JSON leaves functions out.
+        }
+        // Dates, URLs and other browser objects keep nothing of their own and describe themselves.
+        return empty && typeof value.toJSON === "function" ? value.toJSON() : copy;
+    }
     function printable(value) {
         try {
             if (value instanceof Error || (value && typeof value.message === "string" && typeof value.name === "string")) {
@@ -53,7 +78,7 @@
             if (typeof value === "string") return value;
             if (value === undefined || value === null || typeof value !== "object") return String(value);
             if (value instanceof Event) return `${value.type} event` + (value.target?.localName ? ` on <${value.target.localName}>` : "");
-            return JSON.stringify(value)?.slice(0, 300) ?? String(value);
+            return JSON.stringify(shorten(value))?.slice(0, 300) ?? String(value);
         } catch {
             return "[unprintable " + typeof value + "]";
         }
@@ -152,7 +177,9 @@
     }
 
     function isTyping(target) {
-        return Boolean(target?.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']"));
+        // Sliders, checkboxes and buttons are inputs too, but nobody types in them.
+        return Boolean(target?.closest?.("input:not([type=button], [type=checkbox], [type=color], [type=file], [type=image], " +
+            "[type=radio], [type=range], [type=reset], [type=submit]), textarea, select, [contenteditable=''], [contenteditable='true']"));
     }
 
     function leave(url) {
@@ -479,9 +506,11 @@
     // Games often run inside their own same-origin iframe, which keeps key events to itself.
     const watched = new WeakSet();
     function watch(doc) {
-        if (!doc || watched.has(doc)) return;
-        watched.add(doc);
+        if (!doc) return;
+        // Before the check: document.open() keeps the document but drops its listeners. Adding it twice does nothing.
         doc.addEventListener("keydown", onKeyDown, true);
+        if (watched.has(doc)) return;
+        watched.add(doc);
         frames.watch(doc, frame => {
             try {
                 if (frame.contentWindow?.WebGFA?.panic) return; // That page runs its own copy.
@@ -501,6 +530,14 @@
 
     WebGFA.panic = { capturing: false, read, describe, normalizeUrl, defaultUrl, modifierCodes };
     watch(document);
+    // The toolbar fills the cloak tab or the launcher, and that tab's own document has the keyboard until someone
+    // clicks in the page.
+    if (location.pathname === "/toolbar.html") {
+        for (let win = window; win !== win.parent;) {
+            win = win.parent;
+            try { win.document.addEventListener("keydown", onKeyDown, true); } catch { break; } // Cross-origin parent.
+        }
+    }
     // On game pages the ad shield watches the document for ad frames, but its observer can't see into a shadow
     // root. It is handed each one. The shield is looked up each time: the server puts it after this script on
     // a page with a <head>, and no root exists before it has run.

@@ -15,6 +15,14 @@ const START_MS = 2400;
 const FINISH_MS = 2850;
 const IDLE_MS = 1800;
 const HIDDEN_MS = 60_000;
+const MAX_SENDERS = 4;
+// What one tab can send before FINISH_MS, with half a second taken off for the lookup and the connection.
+const SENDER_BYTES = UPLOAD_RATE * (FINISH_MS - 550) / 1000;
+// Some networks block connections between browsers. Give up on those before START_MS, and don't try again right away.
+const SETUP_MS = 2000;
+// The other side has more time to answer an offer.
+const ANSWER_MS = 5000;
+const QUARANTINE_MS = 300_000;
 // The server closes a socket that keeps sending more than 24 messages a second (src/p2p.ts). Offers, ICE candidates and
 // the list of saved files count too, so lookups get half of that.
 const FIND_RATE = 12;
@@ -51,6 +59,16 @@ function validFile(sha256, size) {
   return typeof sha256 === "string" && HASH.test(sha256) && Number.isSafeInteger(size) && size > 0 && size <= MAX_FILE;
 }
 
+// Keeps a player's id on a list for five minutes.
+function block(list, id) {
+  if (list.size >= 64) list.delete(list.keys().next().value);
+  list.set(id, performance.now() + QUARANTINE_MS);
+}
+
+function isBlocked(list, id) {
+  return performance.now() < (list.get(id) ?? 0);
+}
+
 // Opening a missing index must leave its creation and schema to the service worker.
 function readIndex(query) {
   return new Promise(resolve => {
@@ -78,7 +96,8 @@ function parse(text) {
 }
 
 class Peer {
-  constructor(swarm, id) {
+  // `attempt` is the download that calls this player, or null when the player calls this page.
+  constructor(swarm, id, attempt) {
     this.swarm = swarm;
     this.id = id;
     this.pc = new RTCPeerConnection(RTC);
@@ -92,12 +111,11 @@ class Peer {
     this.lastUsed = performance.now();
     this.signals = Promise.resolve();
     this.candidates = [];
-    this.setupTimeout = setTimeout(() => {
-      this.swarm.debugError("Peer setup timed out");
-      this.close();
-    }, 5000);
+    this.waitForSetup(attempt);
     this.channel.onopen = () => {
       clearTimeout(this.setupTimeout);
+      this.swarm.unanswered.delete(id);
+      this.swarm.reachable();
       this.open.resolve(true);
     };
     this.channel.onclose = () => this.close();
@@ -114,6 +132,28 @@ class Peer {
       if (this.sentDescription) this.signal({ type: "ice", candidate: candidate.toJSON() });
       else this.candidates.push(candidate.toJSON());
     };
+  }
+
+  // Counts in short steps, because the player's answers can't arrive while a loading game freezes the page.
+  waitForSetup(attempt) {
+    const started = performance.now();
+    let left = attempt ? SETUP_MS : ANSWER_MS;
+    const wait = () => {
+      // Hidden tabs run timers once a second.
+      const step = Math.min(left, document.hidden ? 1000 : 250);
+      const due = performance.now() + step;
+      this.setupTimeout = setTimeout(() => {
+        const frozen = performance.now() - due > (document.hidden ? 1250 : 250);
+        // The answers that waited still have to run, and the connection has to open after them.
+        left = Math.max(left - step, frozen ? 500 : 0);
+        if (left) return wait();
+        this.swarm.debugError("Peer setup timed out");
+        this.close();
+        // After a longer freeze the other side had already given up, which says nothing about the network.
+        if (attempt && performance.now() - started < ANSWER_MS) this.swarm.unreachable(this.id, attempt);
+      }, step);
+    };
+    wait();
   }
 
   signal(signal) {
@@ -229,10 +269,16 @@ class Swarm {
     this.hashes = new Set();
     this.advertised = new Set();
     this.lookups = new Map();
+    // Players who sent damaged files. Nothing connects to them, in either direction.
     this.quarantined = new Map();
+    // Players who didn't answer. This page doesn't call them, but they can still call it.
+    this.unanswered = new Map();
+    this.reachable();
     this.request = 0;
     this.downloads = 0;
     this.downloadBytes = 0;
+    // For each file on the way, how many bytes each player is expected to send.
+    this.expected = new Set();
     this.receivedBytes = 0;
     this.sentBytes = 0;
     this.errors = [];
@@ -260,7 +306,9 @@ class Swarm {
       for (const peer of this.peers.values()) {
         if (!peer.reads.size && !peer.writes.size && now - peer.lastUsed > 60_000) peer.close();
       }
-      for (const [id, expires] of this.quarantined) if (now >= expires) this.quarantined.delete(id);
+      for (const list of [this.quarantined, this.unanswered]) {
+        for (const [id, expires] of list) if (now >= expires) list.delete(id);
+      }
     }, 30_000);
     signal.addEventListener("abort", () => {
       clearInterval(sweep);
@@ -364,21 +412,37 @@ class Swarm {
     if (!message) return;
     if (message.t === "hello") {
       this.id = message.id;
+      this.reachable();
       this.advertise();
       this.ready.resolve(true);
     } else if (message.t === "found" && Array.isArray(message.peers)) {
       this.lookups.get(message.request)?.resolve(message.peers);
     } else if (message.t === "signal" && message.signal) {
       const peer = this.peers.get(message.from)
-        ?? (message.signal.type === "offer" ? this.getPeer(message.from, false) : null);
+        ?? (message.signal.type === "offer" ? this.getPeer(message.from, null) : null);
       peer?.receiveSignal(message.signal);
     }
   }
 
-  getPeer(id, outgoing) {
-    if (performance.now() < (this.quarantined.get(id) ?? 0)) return null;
+  // Two downloads in a row that reach nobody, with no one else connected, point to this network. Files then go straight
+  // to the CDN for a while. One download calls several players at once, so it counts once.
+  unreachable(id, attempt) {
+    block(this.unanswered, id);
+    if (attempt.failed || [...this.peers.values()].some(peer => peer.channel.readyState === "open")) return;
+    attempt.failed = true;
+    if (++this.setupFailures >= 2) this.pausedUntil = performance.now() + QUARANTINE_MS;
+  }
+
+  reachable() {
+    this.setupFailures = 0;
+    this.pausedUntil = 0;
+  }
+
+  getPeer(id, attempt) {
+    if (isBlocked(this.quarantined, id)) return null;
     const active = this.peers.get(id);
     if (active) return active;
+    if (attempt && isBlocked(this.unanswered, id)) return null;
     if (this.peers.size >= MAX_PC) {
       const idle = [...this.peers.values()]
         .filter(peer => peer.channel.readyState === "open" && !peer.reads.size && !peer.writes.size)
@@ -386,9 +450,9 @@ class Swarm {
       if (!idle) return null;
       idle.close();
     }
-    const peer = new Peer(this, id);
+    const peer = new Peer(this, id, attempt);
     this.peers.set(id, peer);
-    if (outgoing) void peer.offer();
+    if (attempt) void peer.offer();
     return peer;
   }
 
@@ -416,8 +480,17 @@ class Swarm {
     }
   }
 
+  /** What a player can still send in time, next to the files already on the way. */
+  room(id) {
+    let bytes = SENDER_BYTES;
+    for (const shares of this.expected) bytes -= shares.get(id) ?? 0;
+    return Math.max(0, bytes);
+  }
+
   async download(hash, size, onStart) {
     if (this.disabled) return { ok: false, reason: "disabled" };
+    if (performance.now() < this.pausedUntil) return { ok: false, reason: "no-peers" };
+    if (size > MAX_SENDERS * SENDER_BYTES) return { ok: false, reason: "too-slow" };
     if (this.signal.aborted || this.downloads >= 4 || this.downloadBytes + size > MAX_DOWNLOAD_BYTES) {
       return { ok: false, reason: "busy" };
     }
@@ -432,13 +505,22 @@ class Swarm {
     let pending = deferred();
     let buffer;
     let received = 0;
+    const attempt = { failed: false };
+    const shares = new Map();
     const wake = () => {
       pending.resolve();
       pending = deferred();
     };
     try {
-      const candidates = await this.find(hash, signal);
+      const candidates = (await this.find(hash, signal))
+        .filter(id => !isBlocked(this.quarantined, id) && !isBlocked(this.unanswered, id)).slice(0, MAX_SENDERS);
       if (!candidates.length) return { ok: false, reason: "no-peers" };
+      // A file that can't arrive in time would only delay the CDN.
+      const rooms = candidates.map(id => this.room(id));
+      const total = rooms.reduce((sum, room) => sum + room, 0);
+      if (size > total) return { ok: false, reason: "too-slow" };
+      candidates.forEach((id, index) => shares.set(id, size * rooms[index] / total));
+      this.expected.add(shares);
       const ranges = [];
       const chunks = Math.ceil(size / CHUNK);
       for (let start = 0; start < chunks; start += RANGE_CHUNKS) {
@@ -448,7 +530,7 @@ class Swarm {
         // Give the closest peer a head start. Longer files can use multiple open channels.
         await delay(priority * 185, signal);
         if (chunks <= RANGE_CHUNKS && received && !ranges.length) return;
-        const peer = this.getPeer(id, true);
+        const peer = this.getPeer(id, attempt);
         if (!peer || !await until(peer.open.promise, signal)) return;
         while (!signal.aborted && received < size) {
           const range = ranges.shift();
@@ -478,7 +560,7 @@ class Swarm {
       };
       await until(Promise.race([
         complete.promise,
-        Promise.allSettled(candidates.slice(0, 4).map(pull)),
+        Promise.allSettled(candidates.map(pull)),
       ]), signal);
       if (received !== size) return { ok: false, reason: "unavailable" };
       const digest = new Uint8Array(await until(crypto.subtle.digest("SHA-256", buffer), signal));
@@ -487,8 +569,7 @@ class Swarm {
         this.debugError("Received file failed its integrity check");
         // A whole-file digest cannot identify the bad range. Drop every connection that supplied bytes.
         for (const peer of contributors) {
-          if (this.quarantined.size >= 64) this.quarantined.delete(this.quarantined.keys().next().value);
-          this.quarantined.set(peer.id, performance.now() + 300_000);
+          block(this.quarantined, peer.id);
           peer.close();
         }
         return { ok: false, reason: "hash-mismatch" };
@@ -502,6 +583,7 @@ class Swarm {
       clearTimeout(timer);
       this.downloads--;
       this.downloadBytes -= size;
+      this.expected.delete(shares);
     }
   }
 
@@ -618,7 +700,8 @@ class Swarm {
         header.setUint32(4, index);
         frame.set(chunk, 8);
         const now = performance.now();
-        const sendAt = Math.max(now, this.nextUploadAt);
+        // A hidden tab's timers only run once a second. Let it catch up on the second it missed, at the same average rate.
+        const sendAt = Math.max(document.hidden ? now - 1000 : now, this.nextUploadAt);
         this.nextUploadAt = sendAt + frame.length * 1000 / UPLOAD_RATE;
         await delay(sendAt - now, signal);
         if (signal.aborted || !this.uploadsAllowed() || !peer.send(frame.buffer)) throw new Error("Upload stopped");

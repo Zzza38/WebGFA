@@ -137,11 +137,13 @@ test('editing a user reports a rejected password or permission and can be saved 
   assert.equal(await page.locator('#edit-password').getAttribute('maxlength'), '100');
   await page.fill('#edit-new-username', 'alexis');
   await page.fill('#edit-password', 'secret');
+  await page.selectOption('#edit-permissions', 'admin');
   await page.click('#edit-user-form [type=submit]');
   assert.equal(await message(page), 'Refused: /api/admin-reset-password');
   await page.click('#admin-dialog-ok');
   assert.equal(await page.locator('#edit-user-modal.active').count(), 1, 'the form stays open');
   refuse = '/api/admin-update-permissions';
+  await page.check('#edit-test');
   await page.click('#edit-user-form [type=submit]');
   assert.equal(await message(page), 'Refused: /api/admin-update-permissions');
   await page.click('#admin-dialog-ok');
@@ -512,6 +514,83 @@ test('the Save Data Manager says why a game was not deleted from the account', a
   }
 });
 
+test('the Save Data Manager names the games the account had no room for', async t => {
+  const results = { Slope: { status: 'full' }, Cartridge: { status: 'full' }, Tetris: { status: 'saved' } };
+  const { page, sent } = await open(t, '/tools/fileSave/', { api: (url, body) => {
+    if (url.pathname === '/api/getGames') return { base: {} };
+    if (url.pathname === '/api/get-user') return { user: 'member' };
+    if (url.pathname === '/api/saves/upload') return { results: Object.fromEntries(body.games.map(({ game }) => [game, results[game]])), full: true, usage: { used: 10, limit: 40 * 1024 * 1024 } };
+    if (url.pathname === '/api/saves') return {
+      user: 'member', states: [], owners: {}, usage: { used: 10, limit: 40 * 1024 * 1024 },
+      games: [{ game: 'Slope', hash: 'x', size: 10, updatedAt: Date.now() + 1e6, uploadedAt: 1, source: { site: '', device: '' } }],
+    };
+  } });
+  await page.evaluate(async () => {
+    const engine = await import('/assets/js/save-engine.js');
+    for (const game of ['Slope', 'Cartridge', 'Tetris']) await engine.applyGame(game, { localStorage: { ['key' + game]: '1' }, cookies: {}, databases: [] }, { from: 'file', source: null, label: 'x' }, null);
+  });
+  await page.reload();
+  const status = page.locator('#status');
+  const upload = async games => {
+    for (const box of await page.locator('.sm-card__check').all()) await box.setChecked(games.includes(await box.getAttribute('value')));
+    await page.locator('#bulk-actions').getByRole('button', { name: 'Upload to account' }).click();
+    if (games.includes('Slope')) await page.locator('#confirm-action').click();
+    await status.getByText('no room').waitFor();
+    return status.textContent();
+  };
+  await page.locator('.sm-card__check[value="Tetris"]').waitFor();
+  // site.js swaps letters in the word "game".
+  const what = / Delete some save states or another \S+ account save first\.$/;
+  let text = await upload(['Slope', 'Cartridge', 'Tetris']);
+  assert.match(text, /^Uploaded 1 \S+\. Your account has no room to keep the old copy of Slope, so nothing was replaced there\. Your account has no room for Cartridge\. Delete/);
+  assert.match(text, what);
+  assert.deepEqual(sent('/api/saves/upload')[0].games.map(({ game, force }) => [game, Boolean(force)]).sort(), [['Cartridge', false], ['Slope', true], ['Tetris', false]]);
+  await page.reload();
+  await page.locator('.sm-card__check[value="Slope"]').waitFor();
+  text = await upload(['Slope']);
+  assert.match(text, /^Your account has no room to keep the old copy of Slope, so nothing was replaced there\. Delete/);
+  assert.match(text, what);
+});
+
+test('the Save Data Manager names account copies it could not load or export', async t => {
+  const data = { localStorage: { best: '1' }, cookies: {}, databases: [] };
+  const copies = { Slope: { data, updatedAt: 1, source: null } };
+  const { page, sent } = await open(t, '/tools/fileSave/', { api: url => {
+    if (url.pathname === '/api/getGames') return { base: {} };
+    if (url.pathname === '/api/get-user') return { user: 'member' };
+    if (url.pathname === '/api/saves/download') return { games: copies };
+    if (url.pathname === '/api/saves') return {
+      user: 'member', states: [], owners: {}, usage: { used: 10, limit: 40 * 1024 * 1024 },
+      games: ['Slope', 'Cartridge'].map(game => ({ game, hash: 'x' + game, size: 10, updatedAt: 1, uploadedAt: 1, source: { site: '', device: '' } })),
+    };
+  } });
+  const downloads = [];
+  page.on('download', download => downloads.push(download.suggestedFilename()));
+  const status = page.locator('#status');
+  const press = async name => page.locator('#bulk-actions').getByRole('button', { name }).click();
+  await page.locator('.sm-card__check').nth(1).waitFor();
+  await page.locator('#select-all').check();
+  await press('Export as a file');
+  await status.getByText("The account copy of Cartridge was gone or had no progress in it, so it isn't in the file.").waitFor();
+  await pause(300);
+  assert.equal(downloads.length, 1);
+  assert.match(downloads[0], /^slope-save-/);
+  await press('Download to this device');
+  await status.getByText("The account copy of Cartridge was gone or had no progress in it, so it wasn't loaded.").waitFor();
+  assert.match(await status.textContent(), /^Loaded 1 /);
+  assert.equal(await page.evaluate(() => localStorage.getItem('best')), '1');
+  // Nothing to write: no file.
+  delete copies.Slope;
+  await page.locator('#select-all').uncheck();
+  await page.locator('.sm-card__check[value="Cartridge"]').check();
+  await press('Export as a file');
+  await status.getByText("so it isn't in the file.").waitFor();
+  assert.doesNotMatch(await status.textContent(), /Exported/);
+  await pause(300);
+  assert.equal(downloads.length, 1);
+  assert.ok(sent('/api/saves/download').every(body => body.user === 'member'));
+});
+
 test('the Save Data Manager leaves an open dialog and the focused checkbox alone', async t => {
   const { page } = await open(t, '/tools/fileSave/', { api: url => url.pathname === '/api/getGames' ? { base: {} } : url.pathname === '/api/get-user' ? { user: 'guest' } : undefined });
   await page.evaluate(() => localStorage.setItem('someGameKey', '123'));
@@ -553,4 +632,133 @@ test('the Save Data Manager leaves an open dialog and the focused checkbox alone
   assert.equal(await box.isChecked(), true);
   await page.keyboard.press('Space');
   assert.equal(await box.isChecked(), false);
+});
+
+const saveManager = (t, { user = 'guest', api = () => undefined, catalog = {} } = {}) => open(t, '/tools/fileSave/', { api: async (url, body) =>
+  url.pathname === '/api/getGames' ? { base: catalog } : url.pathname === '/api/get-user' ? { user } : api(url, body) });
+const localStates = page => page.evaluate(() => new Promise(done => {
+  const request = indexedDB.open('webgfa-save-states');
+  request.onsuccess = () => {
+    const all = request.result.transaction('states').objectStore('states').getAll();
+    all.onsuccess = () => { request.result.close(); done(all.result.map(({ name, data }) => [name, data.localStorage])); };
+  };
+}));
+
+test('Enter in the rename box of the Save Data Manager renames, and Enter on a delete question cancels', async t => {
+  const { page } = await saveManager(t);
+  await page.evaluate(() => localStorage.setItem('someGameKey', '123'));
+  await page.reload();
+  await page.locator('.sm-card__open').first().click();
+  await page.locator('.sm-state-form input').fill('first');
+  await page.getByRole('button', { name: 'Save a state' }).click();
+  await page.locator('.sm-states b').getByText('first').waitFor();
+  const states = page.locator('.sm-states');
+  await states.getByRole('button', { name: 'Rename' }).click();
+  await page.locator('#confirm-input').fill('second');
+  await page.keyboard.press('Enter');
+  await page.locator('.sm-states b').getByText('second').waitFor();
+  for (const leave of [() => page.keyboard.press('Enter'), () => page.keyboard.press('Escape'), () => page.locator('#confirm').getByRole('button', { name: 'Cancel' }).click()]) {
+    await states.getByRole('button', { name: 'Delete' }).click();
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Cancel');
+    await leave();
+    await page.locator('#confirm').waitFor({ state: 'hidden' });
+    await pause(200);
+    assert.equal((await localStates(page)).length, 1);
+  }
+});
+
+test('the open game in the Save Data Manager shows errors, and pieces can move to a name with a space at the end', async t => {
+  const { page } = await saveManager(t, { catalog: { 'Run 3 ': '/games/run-3/', Slope: '/games/slope/' } });
+  await page.evaluate(() => localStorage.setItem('someGameKey', '123'));
+  await page.reload();
+  await page.locator('.sm-card__open').first().click();
+  const status = page.locator('#details .sm-status'), name = page.locator('.sm-unit input').first(), move = page.locator('.sm-unit button').first();
+  for (const typed of ['slope', '']) {
+    await page.evaluate(() => { document.querySelector('#details .sm-status').textContent = ''; });
+    await name.fill(typed);
+    await move.click();
+    assert.match(await status.textContent(), /^Pick a \S+ from the list\.$/); // site.js swaps letters in "game" and the site's name
+    assert.match(await status.getAttribute('class'), /sm-error/);
+  }
+  await page.locator('#import-file').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('nope') });
+  await status.getByText(/^That file isn't a \S+ save file\.$/).waitFor();
+  await name.fill('Run 3 ');
+  await move.click();
+  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => localStorage[key].includes('"owners"')))).owners)
+    .some(owner => owner.game === 'Run 3 ' && owner.how === 'manual'));
+});
+
+test('the Save Data Manager rests while its tab is hidden and catches up once when it is shown', async t => {
+  const { page, requests } = await saveManager(t);
+  await page.locator('#empty').waitFor();
+  await pause(1500);
+  const show = visible => page.evaluate(visible => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => !visible });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, visible);
+  const checks = () => requests.filter(url => url.endsWith('/api/get-user')).length;
+  // One that was already planned doesn't run either.
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await show(false);
+  const before = checks();
+  for (let i = 0; i < 3; i++) { await page.evaluate(() => dispatchEvent(new StorageEvent('storage', { key: 'x' }))); await pause(700); }
+  assert.equal(checks(), before);
+  await page.evaluate(() => localStorage.setItem('someGameKey', '123'));
+  await show(true);
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await page.locator('.sm-card').waitFor();
+  assert.equal(checks(), before + 1);
+});
+
+test('without the account, the Save Data Manager restores and deletes the states on this device and does not guess what the account has', async t => {
+  const { page, requests } = await saveManager(t, { user: 'member', api: url => url.pathname === '/api/saves' ? { status: 500, json: { error: 'down' } } : undefined });
+  await page.evaluate(() => localStorage.setItem('someGameKey', '123'));
+  await page.reload();
+  const card = page.locator('.sm-card').first();
+  await card.getByText("In your account: couldn't check").waitFor();
+  assert.equal(await card.locator('.sm-badge').textContent(), 'On this device');
+  await page.evaluate(async () => {
+    const engine = await import('/assets/js/save-engine.js');
+    const game = document.querySelector('.sm-card__check').value;
+    await engine.createState({ user: null, game, name: 'Before boss', data: { localStorage: { someGameKey: '1' }, cookies: {}, databases: [] } });
+  });
+  await page.reload();
+  await page.locator('.sm-card__open').first().click();
+  const state = page.locator('.sm-states li', { has: page.getByText('Before boss', { exact: true }) });
+  await state.getByRole('button', { name: 'Restore' }).click();
+  await page.locator('#confirm-action').click();
+  await page.locator('#status').getByText('Restored "Before boss"').waitFor({ state: 'attached' });
+  assert.equal(await page.evaluate(() => localStorage.getItem('someGameKey')), '1');
+  assert.deepEqual((await localStates(page)).map(([, data]) => data.someGameKey).sort(), ['1', '123'], 'what it replaced is kept here');
+  await state.getByRole('button', { name: 'Delete' }).click();
+  await page.locator('#confirm-action').click();
+  await state.waitFor({ state: 'detached' });
+  assert.equal(requests.filter(url => /\/api\/saves\/state/.test(url)).length, 0);
+});
+
+test('the sign-in notes stay away while the page they send people to loads', async t => {
+  for (const [tool, note, refused] of [['instagram', 'oauth-note', 'https://www.facebook.com/oidc/'], ['netflix', 'password-note', 'https://www.netflix.com/login']]) {
+    const { page } = await open(t, `/tools/${tool}/`, { html: text => text.replace('<script src="/assets/js/scramjet-app.js"></script>', '<script>window.scramjetApp = () => {}</script>') });
+    const load = (name, body) => page.evaluate(([tool, name, body]) => new Promise(done => {
+      let frame = document.getElementById(tool + '-frame');
+      if (!frame) { frame = document.createElement('iframe'); frame.id = tool + '-frame'; document.body.append(frame); }
+      frame.onload = () => { frame.contentWindow.history.replaceState(null, '', '/scramjet/go/' + name); frame.contentDocument.body.textContent = body; done(); };
+      frame.src = '/404.html?' + Math.random();
+    }), [tool, name, body]);
+    const shown = page.locator('#' + note);
+    await load(refused, 'Something went wrong');
+    await shown.waitFor({ state: 'attached' });
+    await page.waitForFunction(note => !document.getElementById(note).hidden, note);
+    // scramjet-app.js hides the note and starts loading the sign-in page, which takes a while.
+    await page.evaluate(note => { document.getElementById(note + '-back').click(); document.getElementById(note).hidden = true; }, note);
+    await pause(3200);
+    assert.equal(await page.evaluate(note => document.getElementById(note).hidden, note), true, tool);
+    await load(refused, 'Something went wrong');
+    await page.waitForFunction(note => !document.getElementById(note).hidden, note);
+  }
+});
+
+test('the Soundboard app opens the Soundboard', () => {
+  const { start_url: start } = JSON.parse(readFileSync(join(root, 'tools/soundboard/manifest.json')));
+  assert.equal(new URL(start, base + '/tools/soundboard/manifest.json').pathname, '/tools/soundboard/');
 });

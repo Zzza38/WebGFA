@@ -430,6 +430,39 @@ test('Quasar toolbar popup', async t => {
     assert.equal(await form.locator('[name=notes]').inputValue(), 'My draft');
   });
 
+  await t.test('an edit refused because of a change on another device can be saved again', async sub => {
+    const { page, trigger, dialog } = await visit(sub, 'direct');
+    await trigger.press('Enter');
+    await dialog.getByText('Graph equations', { exact: true }).waitFor();
+    await dialog.locator('.edit').click();
+    const form = dialog.locator('#quasar-form');
+    await form.locator('[name=title]').fill('Graph six equations');
+    // Another device adds a time and changes the notes and the title.
+    Object.assign(state.data.tasks[0], { title: 'Graph five equations', notes: 'Page 83', dueTime: '09:30', version: 2 });
+    await form.locator('.save').click();
+    await dialog.getByText('Quasar returned HTTP 409.').waitFor();
+    await page.waitForFunction(() => document.querySelector('#quasar-form [name=notes]').value === 'Page 83');
+    assert.equal(await form.locator('[name=title]').inputValue(), 'Graph six equations');
+    assert.equal(await dialog.getByText('Quasar returned HTTP 409.').isVisible(), true);
+    await form.locator('.save').click();
+    await form.waitFor({ state: 'hidden' });
+    const { title, notes, dueTime, classId, version } = state.data.tasks[0];
+    assert.deepEqual({ title, notes, dueTime, classId, version },
+      { title: 'Graph six equations', notes: 'Page 83', dueTime: '09:30', classId: 'math', version: 3 });
+    assert.deepEqual(state.writes.map(write => write.version), [1, 2]);
+
+    // An assignment that is gone keeps being refused, with the text still there.
+    await dialog.locator('.edit').click();
+    await form.locator('[name=notes]').fill('Mine');
+    state.data.tasks = [];
+    for (let i = 0; i < 2; i++) {
+      await form.locator('.save').click();
+      await dialog.getByText('Quasar returned HTTP 409.').waitFor();
+      await form.locator('.save:enabled').waitFor();
+    }
+    assert.equal(await form.locator('[name=notes]').inputValue(), 'Mine');
+  });
+
   await t.test('signout clears the schedule, homework and unsaved private text', async sub => {
     const { page, trigger, dialog } = await visit(sub, 'direct');
     await trigger.press('Enter');

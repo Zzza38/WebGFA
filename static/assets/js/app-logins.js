@@ -451,14 +451,21 @@
         let base = { updatedAt: 0, data: EMPTY };
         const section = (data, name) => (data && typeof data[name] === "object" && data[name]) || {};
 
-        // After Scramjet's worker is running and before the app's first page loads. Throws only when this device may
-        // hold another account's sign-in that couldn't be cleared, and then the app must not open.
+        // After Scramjet's worker is running and before the app's first page loads. Throws when this device may hold
+        // another account's sign-in that couldn't be cleared, or can't remember whose sign-in it is about to hold.
+        // Then the app must not open.
         async function restore(registration) {
             await (idReady ?? loadAccountId());
             if (holder() === "unknown") await loadAccountId();
             const held = holder();
             if (held === "unknown") {
                 throw new Error(`WebGFA couldn't check whose ${name} sign-in is on this device. Reload to try again.`);
+            }
+            if (held === "nobody") {
+                // The next account here would find an unmarked sign-in and keep it.
+                try { markMine(); } catch (error) {
+                    throw new Error(`WebGFA couldn't save whose ${name} sign-in this device holds, because the browser's storage is full or blocked. Free up some space, then reload to try again.`, { cause: error });
+                }
             }
             cleared = localStorage.getItem(clearedKey(app));
             // Only another account's sign-in is ever cleared, with or without a key: "Not now" and a failed fetch leave

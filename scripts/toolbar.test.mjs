@@ -67,6 +67,88 @@ test('the toolbar keeps its normal leave prompt but the panic key exits the enti
     assert.deepEqual(dialogs, ['beforeunload']);
 });
 
+// The tab that about-blank.js opens: an about:blank page whose only content is the toolbar's frame.
+async function openCloak(t) {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    t.after(() => context.close());
+    context.setDefaultTimeout(10000);
+    await context.addInitScript(url => {
+        try {
+            localStorage.setItem('webgfa-toolbar-tour-v1', '1');
+            localStorage.setItem('panicKey', JSON.stringify({ code: 'Backquote' }));
+            localStorage.setItem('panicUrl', url);
+        } catch { /* The page the opener leaves for. */ }
+    }, base + '/left');
+    await context.route('**/*', async route => {
+        const { pathname, origin } = new URL(route.request().url());
+        const html = body => route.fulfill({ body: '<!doctype html>' + body, contentType: 'text/html' });
+        if (origin !== base) return route.abort();
+        if (pathname === '/cloak') return html('<script type="module" src="/assets/js/about-blank.js"></script>');
+        if (pathname === '/toolbar.html') return route.fulfill({ body: toolbar, contentType: 'text/html' });
+        if (/\.(?:js|css)$/.test(pathname)) return route.fulfill({ contentType: pathname.endsWith('.js') ? 'text/javascript' : 'text/css', body: await asset(pathname) });
+        if (pathname.startsWith('/api/')) return route.fulfill({ json: {} });
+        return html(pathname === '/left' ? 'Left' : panic + '<button>Play</button>');
+    });
+    const opener = await context.newPage();
+    const popup = opener.waitForEvent('popup');
+    await opener.goto(base + '/cloak', { waitUntil: 'commit' });
+    const tab = await popup;
+    await tab.frameLocator('#site-frame').locator('html[data-toolbar-ready=true] nav.toolbar').waitFor();
+    assert.equal(tab.url(), 'about:blank');
+    assert.equal(await tab.evaluate(() => document.activeElement === document.body), true, 'nobody has clicked in the page yet');
+    return tab;
+}
+
+test('the panic key works in a new cloak tab before anyone clicks in it', async t => {
+    const tab = await openCloak(t);
+    const dialogs = [];
+    tab.on('dialog', async dialog => { dialogs.push(dialog.type()); await dialog.accept(); });
+    await tab.keyboard.press('Backquote');
+    await tab.waitForURL(base + '/left');
+    assert.deepEqual(dialogs, []);
+});
+
+test('the debug shortcut opens and closes the menu in a new cloak tab, also after the toolbar reloads', async t => {
+    const tab = await openCloak(t);
+    const menu = tab.locator('#webgfa-debug-overlay');
+    for (const reload of [false, true]) {
+        if (reload) {
+            const toolbar = tab.frames().find(frame => frame.url().includes('/toolbar.html'));
+            await toolbar.evaluate(() => { window.onbeforeunload = null; document.documentElement.dataset.toolbarReady = 'old'; location.reload(); });
+            await tab.frameLocator('#site-frame').locator('html[data-toolbar-ready=true] nav.toolbar').waitFor();
+            await tab.evaluate(() => document.activeElement.blur());
+        }
+        await tab.keyboard.press('Control+Alt+Shift+D');
+        await menu.waitFor();
+        await tab.keyboard.press('Control+Alt+Shift+D');
+        await menu.waitFor({ state: 'detached' });
+    }
+    await tab.keyboard.press('Backquote');
+    await tab.waitForURL(base + '/left');
+});
+
+test('the panic key works in a launcher page around the toolbar before anyone clicks', async t => {
+    const page = await open(t, { nested: true });
+    await page.frameLocator('#site-frame').locator('html[data-toolbar-ready=true] nav.toolbar').waitFor();
+    await page.keyboard.press('Backquote');
+    await page.waitForURL(base + '/left');
+});
+
+test('a bare panic key leaves from the report form, but not while typing its note', async t => {
+    const page = await open(t);
+    await page.locator('html[data-toolbar-ready=true] nav.toolbar').waitFor();
+    await page.frameLocator('#webgfa-page').getByText('Play').waitFor();
+    await page.locator('#page-report').click();
+    await page.locator('#report-note').click();
+    await page.keyboard.press('Backquote');
+    assert.equal(await page.locator('#report-note').inputValue(), '`');
+    await page.locator('#report-panel .report-close').click();
+    await page.locator('#page-report').click();
+    assert.equal(await page.evaluate(() => document.activeElement.type), 'radio');
+    await page.keyboard.press('Backquote');
+    await page.waitForURL(base + '/left');
+});
+
 for (const [fail, reason] of [
     [navigation, 'about-blank-navigation.js'],
     ['/assets/css/about-blank.css', 'about-blank.css'],

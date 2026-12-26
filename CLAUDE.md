@@ -83,13 +83,8 @@ Two-tier configuration with auto-generation:
 - Guest sessions: `GUEST-ACCOUNT-{UUID}` cookies for anonymous users
 - User sessions: UUID cookies set on login, stored in `db.users[username].sessionID`
 
-### AI Homework Helper (OpenAI Integration)
-When `config.features.openai.enabled` is true, the server provides an AI-powered homework assistant:
-- **Coins System**: Users have a `coins` balance and `coinHistory` array tracking transactions
-- **Usage Modes**: `answer` (direct answers), `explain` (step-by-step), `study` (interactive learning), `chat` (casual texting style)
-- **Personalities**: Configurable AI personalities (sarcastic, caring, nonchalant, etc.) with a Gen-Z slang dictionary
-- **File Uploads**: Supports image and PDF uploads for homework questions (via `@fastify/multipart` and `pdf-parse`)
-- **Token Pricing**: Coins are deducted based on input/output tokens with configurable rates and profit margin
+### AI helper settings
+The AI homework helper was removed. `config.features.openai` stays because the server still reads two parts of it: the coins a new account starts with and the upload size limits. Users keep their `coins` balance and `coin_history`.
 
 ### Environment Variables
 - `PORT`: Overrides the configured port (takes precedence over config.json)

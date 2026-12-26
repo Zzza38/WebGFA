@@ -19,16 +19,21 @@ scramjetApp({
 // "Something went wrong. Please try again in a few minutes." (the same message the unproxied browser gets when
 // reCAPTCHA is blocked). Signing in with only the email, which leads to a sign-in code, skips that check. The frame
 // is on this site's origin, so look for that message on the sign-in page and explain.
+const appFrame = () => document.getElementById("netflix-frame-host")?.shadowRoot.getElementById("netflix-frame") ?? document.getElementById("netflix-frame"); // In a shadow root.
+let leaving = null; // The page someone pressed Back on. It stays in the frame until the next one arrives.
 setInterval(() => {
-    const frame = document.getElementById("netflix-frame-host")?.shadowRoot.getElementById("netflix-frame") ?? document.getElementById("netflix-frame"); // In a shadow root.
+    const frame = appFrame();
     const note = document.getElementById("password-note");
     if (!frame || !note.hidden || note.dataset.dismissed) return;
+    if (leaving && frame.contentDocument === leaving) return;
+    leaving = null;
     try {
         const path = decodeURIComponent(frame.contentWindow.location.pathname);
         if (!path.startsWith("/scramjet/go/https://www.netflix.com/") || !/\/login/.test(path)) return;
         if (/Something went wrong/i.test(frame.contentDocument.body?.innerText || "")) note.hidden = false;
     } catch { /* between pages */ }
 }, 1500);
+document.getElementById("password-note-back").addEventListener("click", () => { leaving = appFrame()?.contentDocument; });
 document.getElementById("password-note-dismiss").addEventListener("click", () => {
     document.getElementById("password-note").dataset.dismissed = "1";
 });

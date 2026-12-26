@@ -14,6 +14,15 @@ document.querySelectorAll('.popup').forEach(popup => {
     });
 });
 
+// A code copied with spaces around it or in it would lose its last digits to maxlength, so only its digits go in.
+for (const id of ['emailCode', 'resetCode']) {
+    document.getElementById(id).addEventListener('paste', event => {
+        const digits = event.clipboardData.getData('text').replace(/\D/g, '');
+        event.preventDefault();
+        if (digits) document.execCommand('insertText', false, digits);
+    });
+}
+
 document.getElementById("createAccount").addEventListener("click", async (event) => {
     event.preventDefault();
 

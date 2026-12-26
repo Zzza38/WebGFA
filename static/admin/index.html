@@ -149,9 +149,9 @@
                 </div>
                 <div class="site-controls">
                     <button type="button" id="reload-all" class="primary-btn">Reload every open WebGFA page</button>
-                    <label class="site-toggle"><input type="checkbox" id="selfplay-global"> Self-play system on</label>
-                    <label class="site-toggle"><input type="checkbox" id="selfplay-default"> Every account self-plays unless I turn it off (unchecked: only accounts I turn on in Users)</label>
-                    <label class="site-toggle"><input type="checkbox" id="p2p-global"> Players share game files with each other (P2P)</label>
+                    <label class="site-toggle"><input type="checkbox" id="selfplay-global" disabled> Self-play system on</label>
+                    <label class="site-toggle"><input type="checkbox" id="selfplay-default" disabled> Every account self-plays unless I turn it off (unchecked: only accounts I turn on in Users)</label>
+                    <label class="site-toggle"><input type="checkbox" id="p2p-global" disabled> Players share game files with each other (P2P)</label>
                     <p id="site-controls-status" class="announce-status" role="status"></p>
                 </div>
                 <form id="announce-form" class="announce-form">
@@ -315,7 +315,7 @@
 
     <div id="edit-user-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-user-title">
         <div class="modal-content">
-            <h2 id="edit-user-title">Edit user: <span id="edit-username-display"></span></h2>
+            <h2 id="edit-user-title">Edit user: <span id="edit-username-display" data-exact></span></h2>
             <form id="edit-user-form" autocomplete="off">
                 <input type="hidden" id="edit-username">
 
@@ -348,7 +348,7 @@
 
     <div id="manage-coins-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="coins-title">
         <div class="modal-content">
-            <h2 id="coins-title">Manage coins: <span id="coins-username-display"></span></h2>
+            <h2 id="coins-title">Manage coins: <span id="coins-username-display" data-exact></span></h2>
             <form id="manage-coins-form">
                 <input type="hidden" id="coins-username">
 

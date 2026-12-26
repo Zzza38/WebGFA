@@ -61,7 +61,7 @@ export function recordBatch(runner: string, account: string, result: { accepted?
 interface Sums { games: number; rejected: number; positions: number; batches: number }
 const rawWindow = db.prepare(`SELECT coalesce(sum(games),0) games, coalesce(sum(rejected),0) rejected,
   coalesce(sum(positions),0) positions, count(*) batches, count(DISTINCT runner) runners,
-  count(DISTINCT account) accounts FROM counted_selfplay_batches WHERE at >= ?`);
+  count(DISTINCT nullif(account, 'guest')) accounts FROM counted_selfplay_batches WHERE at >= ?`);
 const hourWindow = db.prepare(`SELECT coalesce(sum(games),0) games, coalesce(sum(rejected),0) rejected,
   coalesce(sum(positions),0) positions, coalesce(sum(batches),0) batches FROM counted_selfplay_hours WHERE bucket >= ?`);
 const hourSeries = db.prepare(`SELECT bucket, sum(games) games, sum(positions) positions FROM counted_selfplay_hours

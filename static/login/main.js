@@ -1,6 +1,12 @@
 const form = document.getElementById('loginForm');
 const alertText = document.getElementById('alertText');
 
+// The server comes back here when the form was sent without this script and the login failed.
+if (location.hash === '#failed') {
+    alertText.textContent = "That login didn't work. Check your username and password.";
+    history.replaceState(null, '', location.pathname + location.search);
+}
+
 form.addEventListener('submit', function (event) {
     event.preventDefault();
     const submit = form.querySelector('button[type="submit"]');
@@ -24,11 +30,12 @@ form.addEventListener('submit', function (event) {
     })
         .then(async response => {
             if (response.ok) {
-                // Login ignores capitalization and spaces around the name, so the key has to use the account's real spelling.
+                // The key ignores capitalization. It has to be made again only when the account has another name: one typed
+                // with spaces around it, or an old one.
                 const account = response.headers.get('X-WebGFA-Username') || username.trim();
                 const problem = await window.WebGFA.confirmSignIn(account);
                 if (problem) return problem;
-                const keyFor = account === username ? appKey : import('/assets/js/app-logins.js')
+                const keyFor = account.toLowerCase() === username.toLowerCase() ? appKey : import('/assets/js/app-logins.js')
                     .then(() => self.WebGFAAppLogins.deriveKey(account, password))
                     .catch(() => null);
                 const key = await Promise.race([keyFor, new Promise(resolve => setTimeout(resolve, 8000, null))]);

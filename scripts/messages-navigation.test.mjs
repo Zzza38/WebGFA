@@ -84,7 +84,14 @@ test('Messages opens the inbox directly and keeps the toolbar badge in sync acro
     username = 'other';
     await toolbar.locator('#page-reload').click();
     await button.waitFor();
-    assert.equal(userChecks, checksBeforeHome);
+    // The save engine asks once per account change. The page names its user, so an ordinary load asks nothing.
+    for (let i = 0; i < 100 && userChecks < checksBeforeHome + 2; i++) await page.waitForTimeout(20);
+    const loaded = page.evaluate(() => new Promise(resolve => {
+        document.getElementById('webgfa-page').addEventListener('load', () => setTimeout(resolve, 200), { once: true });
+    }));
+    await toolbar.locator('#page-reload').click();
+    await loaded;
+    assert.equal(userChecks, checksBeforeHome + 2);
     inbox.rows.push({
         state: 'open', peer: { id: 'sender', displayName: 'Sender' }, unread: 1,
         lastMessage: { createdAt: new Date().toISOString(), preview: 'New message' },
@@ -103,4 +110,195 @@ test('Messages opens the inbox directly and keeps the toolbar badge in sync acro
     await page.evaluate(() => window.WebGFA.messageToasts.check());
     await toolbar.locator('.wgf-trigger').waitFor({ state: 'hidden' });
     assert.deepEqual([...api].sort(), ['/api/trpc/chat.inbox', '/api/trpc/session']);
+});
+
+// A site page signed in as student, whose chat list holds only Global chat.
+const serveInbox = (page, globalChat) => page.route('**/*', async route => {
+    const { pathname, origin } = new URL(route.request().url());
+    if (origin !== base) return route.abort();
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<meta name="webgfa-user" content="student"><nav class="wg-nav"></nav>' + messages });
+    if (pathname === '/api/trpc/session') return route.fulfill({ json: { result: { data: { user: { id: 'student' } } } } });
+    if (pathname === '/api/trpc/chat.inbox') {
+        return route.fulfill({ json: { result: { data: { unreadChats: 1, unreadAt: '2026-01-01T00:00:00Z', rows: [], groups: [], global: globalChat() } } } });
+    }
+    if (/\.(css|js)$/.test(pathname)) return route.fulfill({ contentType: pathname.endsWith('.css') ? 'text/css' : 'text/javascript', body: await asset(pathname) });
+    return route.fulfill({ json: {} });
+});
+
+test('Site toasts show the Global message that mentions you, and typing never refetches the list', async t => {
+    const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ serviceWorkers: 'block' });
+    page.setDefaultTimeout(10000);
+    await page.clock.install();
+    await page.addInitScript(() => {
+        window.EventSource = class extends EventTarget {
+            constructor() { super(); window.chatStream = this; setTimeout(() => this.onopen?.(), 0); }
+            close() {}
+        };
+    });
+    let lists = 0;
+    let global = { unread: 0, muted: false, mentioned: false, mention: null, lastMessage: null };
+    await serveInbox(page, () => {
+        lists++;
+        return global;
+    });
+    const event = data => page.evaluate(detail => {
+        window.chatStream.dispatchEvent(new MessageEvent('chat', { data: JSON.stringify(detail) }));
+    }, data);
+    // Global changes are checked at most every 15 seconds.
+    const post = async (body, mentions) => {
+        const now = new Date(await page.evaluate(() => Date.now())).toISOString();
+        const message = { senderName: body.split(':')[0], preview: body.split(': ')[1], createdAt: now };
+        global = { ...global, unread: global.unread + 1, lastMessage: { ...message, fromMe: false, deletedBy: null } };
+        if (mentions) global = { ...global, mentioned: true, mention: message };
+        const listed = page.waitForResponse('**/api/trpc/chat.inbox*');
+        await event({ kind: 'global', key: 'global' });
+        await page.clock.runFor(16_000);
+        await (await listed).finished();
+    };
+    const toast = page.locator('.wgf-toast--message');
+    const first = page.waitForResponse('**/api/trpc/chat.inbox*');
+    await page.goto(base);
+    await page.clock.runFor(2000);
+    await first;
+
+    await post('Sky: morning');
+    assert.equal(await toast.count(), 0);
+    await post('Sky: hey @student', true);
+    await toast.getByText('Sky: hey @student').waitFor();
+    await toast.getByRole('button', { name: 'Dismiss' }).click();
+    await page.clock.runFor(1000);
+    await toast.waitFor({ state: 'detached' });
+    await post('River: i like pizza');
+    assert.equal(await toast.count(), 0);
+    const later = global;
+    await post('Sky: @student again', true);
+    await toast.getByText('Sky: @student again').waitFor();
+    await toast.getByRole('button', { name: 'Dismiss' }).click();
+    await page.clock.runFor(1000);
+    // A server from before this field existed sends none.
+    global = { ...later, mention: undefined };
+    await post('River: old server');
+    assert.equal(await toast.count(), 0);
+
+    const before = lists;
+    await event({ kind: 'peer', key: 'sky', typing: true });
+    await event({ kind: 'group', key: 'club', typing: true });
+    await page.clock.runFor(3000);
+    assert.equal(lists, before);
+    const listed = page.waitForResponse('**/api/trpc/chat.inbox*');
+    await event({ kind: 'peer', key: 'sky' });
+    await page.clock.runFor(1000);
+    await listed;
+    assert.equal(lists, before + 1);
+});
+
+// A stand-in event stream: 'silent' never answers, 'open' opens, and 'hung' opens and then loses its connection.
+const streamOf = kind => {
+    window.EventSource = class extends EventTarget {
+        static CONNECTING = 0;
+        static OPEN = 1;
+        static CLOSED = 2;
+        OPEN = 1;
+        readyState = 0;
+        constructor() {
+            super();
+            window.chatStream = this;
+            if (kind !== 'silent') setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0);
+        }
+        close() { this.readyState = 2; }
+    };
+};
+
+for (const [kind, polls] of [['silent', true], ['open', false], ['hung', true]]) {
+    test(`The chat list is ${polls ? 'checked once a minute' : 'not polled'} with a stream that is ${kind}`, async t => {
+        const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+        t.after(() => browser.close());
+        const page = await browser.newPage({ serviceWorkers: 'block' });
+        page.setDefaultTimeout(10000);
+        await page.clock.install();
+        await page.addInitScript(streamOf, kind);
+        let lists = 0;
+        await serveInbox(page, () => { lists++; return null; });
+        await page.goto(base);
+        await page.waitForFunction(() => window.chatStream);
+        const minutes = async count => {
+            for (let i = 0; i < count * 4; i++) {
+                await page.clock.runFor(15_000);
+                await page.evaluate(() => fetch('/settle')); // Lets a list that was just asked for arrive.
+            }
+        };
+        await page.clock.runFor(3000);
+        await page.evaluate(() => fetch('/settle'));
+        if (kind === 'hung') await page.evaluate(() => { window.chatStream.readyState = 0; window.chatStream.onerror(); });
+        const before = lists;
+        assert.ok(before >= 1);
+        // The browser reports each failed reconnection, which must not keep putting the next check off.
+        for (let i = 0; i < 5; i++) {
+            await minutes(1);
+            if (kind === 'hung') await page.evaluate(() => window.chatStream.onerror());
+        }
+        const more = lists - before;
+        assert.ok(polls ? more >= 4 && more <= 6 : more === 0, `${more} more checks in five minutes`);
+        // Once it opens, the polling ends.
+        await page.evaluate(() => { window.chatStream.readyState = 1; window.chatStream.onopen(); });
+        await minutes(1);
+        const settled = lists;
+        await minutes(2);
+        assert.equal(lists, settled);
+    });
+}
+
+test('A message that arrives in full screen toasts once full screen ends', async t => {
+    const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ serviceWorkers: 'block' });
+    page.setDefaultTimeout(10000);
+    await page.addInitScript(streamOf, 'open');
+    const sent = preview => ({ senderName: 'Sky', preview, createdAt: new Date().toISOString() });
+    const room = message => ({ unread: 1, muted: false, mentioned: true, mention: message, lastMessage: { ...message, fromMe: false, deletedBy: null } });
+    let global = null;
+    await serveInbox(page, () => global);
+    const listed = page.waitForResponse('**/api/trpc/chat.inbox*');
+    await page.goto(base);
+    await listed;
+    await page.evaluate(() => { document.body.append(Object.assign(document.createElement('main'), { textContent: 'Page' })); });
+    await page.evaluate(() => document.querySelector('main').requestFullscreen());
+    await page.waitForFunction(() => document.fullscreenElement);
+    global = room(sent('hey @student'));
+    await page.evaluate(() => window.chatStream.dispatchEvent(new MessageEvent('chat', { data: JSON.stringify({ kind: 'peer', key: 'sky' }) })));
+    await page.waitForTimeout(1000);
+    const toast = page.locator('.wgf-toast--message');
+    assert.equal(await toast.count(), 0);
+    await page.evaluate(() => document.exitFullscreen());
+    await toast.getByText('Sky: hey @student').waitFor();
+});
+
+test('A first Global mention still toasts on a page opened minutes after it was sent', async t => {
+    const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ serviceWorkers: 'block' });
+    page.setDefaultTimeout(10000);
+    await page.addInitScript(() => { window.EventSource = undefined; });
+    const sent = (senderName, preview, secondsAgo) => ({ senderName, preview, createdAt: new Date(Date.now() - secondsAgo * 1000).toISOString() });
+    const room = (lastMessage, mention) => ({ unread: 1, muted: false, mentioned: !!mention, mention, lastMessage: { ...lastMessage, fromMe: false, deletedBy: null } });
+    let global = room(sent('River', 'morning', 600), null);
+    await serveInbox(page, () => global);
+    const toast = page.locator('.wgf-toast--message');
+    const visit = async () => {
+        const listed = page.waitForResponse('**/api/trpc/chat.inbox*');
+        await page.goto(base);
+        await (await listed).finished();
+        await page.evaluate(() => window.WebGFA.messageToasts.check());
+    };
+    await visit();
+    assert.equal(await toast.count(), 0);
+    const mention = sent('Sky', 'hey @student', 300);
+    global = room(sent('River', 'i like pizza', 200), mention);
+    await visit();
+    await toast.getByText('Sky: hey @student').waitFor();
+    // It was shown once, so the next page stays quiet.
+    await visit();
+    assert.equal(await toast.count(), 0);
 });

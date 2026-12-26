@@ -1,5 +1,5 @@
 diff --git a/src/server/chat.ts b/src/server/chat.ts
-index 83421d5..fd333e0 100644
+index 83421d5..0c3a4fd 100644
 --- a/src/server/chat.ts
 +++ b/src/server/chat.ts
 @@ -1,3 +1,4 @@
@@ -7,6 +7,21 @@ index 83421d5..fd333e0 100644
  import type { StaffRank } from '@/domain/staff';
  import { chatImageSchema } from '@/domain/chat';
  import { notifyChat } from './chat-events';
+@@ -6,12 +7,12 @@ import type { MessageExtras, Reaction, SearchHit } from '@/domain/chat';
+ import { randomUUID } from 'node:crypto';
+ import { TRPCError } from '@trpc/server';
+ import { z } from 'zod';
+-import { CHAT, REPORT_CATEGORIES, bodyError, censorBody, messageText, rawBodySchema, reportCategorySchema, searchQuerySchema, TOO_MANY_NEW_CHATS_MESSAGE, type ReportCategory } from '@/domain/chat';
++import { CHAT, REPORT_CATEGORIES, bodyError, censorBody, messageText, normalizeBody, rawBodySchema, reportCategorySchema, searchQuerySchema, TOO_LONG_MESSAGE, TOO_MANY_NEW_CHATS_MESSAGE, type ReportCategory } from '@/domain/chat';
+ import { censorSlurs } from '@/domain/chat-filter';
+ import { Reveal, actorRank, type RemovedText, type RevealedText } from './moderation';
+ import { plainText } from '@/domain/markdown';
+ import { CommunityService } from './community';
+-import { countSentSince, countUnreadGlobal, countUnreadSchool } from './global-chat';
++import { checkSendLimits, countUnreadGlobal, countUnreadSchool } from './global-chat';
+ import { countUnreadGroups } from './group-chat';
+ import type { Db } from './db';
+ import { AVATAR_COLUMNS, avatarUrl, type AvatarRow } from './avatars';
 @@ -20,7 +21,7 @@ import type { Service, User } from './service';
  /**
   * Phase-4 chat (docs/CHAT.md §2, §3, §5).
@@ -28,7 +43,26 @@ index 83421d5..fd333e0 100644
  export type EvidenceItem = { seq: number; senderName: string; fromReported: boolean; body: string; image?: string; createdAt: string;
    deletedBy: 'sender' | 'support' | null; anchor: boolean };
  /**
-@@ -136,16 +136,7 @@ export function activePause(db: Db, userId: string, nowIso: string): ChatPause |
+@@ -107,12 +107,18 @@ export function evidenceBody(row: { body: string; edited_at?: string | null; edi
+   return row.edited_at && row.edited_from ? `${row.body}\n\n(Before the sender edited it: ${censorBody(row.edited_from)})` : row.body;
+ }
+
++/** Refuses text that is too long before the slur filter, which gets slow on long text, reads it. */
++export function checkBodyLength(raw: string): void {
++  if (normalizeBody(raw).length > CHAT.maxLength) fail('BAD_REQUEST', TOO_LONG_MESSAGE);
++}
++
+ /**
+  * Server side, the only place a message is censored: normalizeBody, then slurs censored to asterisks outside https
+  * links (messageText, §11), then bodyError, throwing BAD_REQUEST with a fixed string. Never echoes input. `original`
+  * is the uncensored text, stored for the owner only.
+  */
+ export function parseBody(raw: string, hasImage = false): { body: string; original: string | null } {
++  checkBodyLength(raw);
+   const text = messageText(raw);
+   const problem = bodyError(text.body, hasImage);
+   if (problem) fail('BAD_REQUEST', problem);
+@@ -136,16 +142,7 @@ export function activePause(db: Db, userId: string, nowIso: string): ChatPause |
    return { until: row.until, reason: row.reason, appealed };
  }
 
@@ -46,7 +80,7 @@ index 83421d5..fd333e0 100644
 
  /**
   * Number of accessible, unmuted threads with at least one unread, undeleted incoming message, plus one
-@@ -155,7 +146,7 @@ export function countUnreadChats(db: Db, userId: string): number {
+@@ -155,7 +152,7 @@ export function countUnreadChats(db: Db, userId: string): number {
    const me = db.prepare('SELECT display_name, full_name FROM users WHERE id=?').get(userId) as { display_name: string; full_name: string } | undefined;
    if (!me || !me.display_name || !me.full_name) return 0;
    const row = db.prepare(`SELECT count(*) n FROM chat_members m JOIN chat_threads t ON t.id=m.thread_id
@@ -55,7 +89,7 @@ index 83421d5..fd333e0 100644
      AND EXISTS (SELECT 1 FROM chat_messages c WHERE c.thread_id=t.id AND c.seq>m.last_read_seq AND c.sender_id<>? AND c.deleted_at IS NULL)`).get(userId, userId) as { n: number };
    return row.n + countUnreadGroups(db, userId) + (countUnreadGlobal(db, userId) > 0 ? 1 : 0) + (countUnreadSchool(db, userId) > 0 ? 1 : 0);
  }
-@@ -171,13 +162,7 @@ export class ChatService {
+@@ -171,13 +168,7 @@ export class ChatService {
    /** The viewer may chat with `otherId`. Throws NOT_FOUND "This chat is closed." for every cause. */
    access(viewerId: string, otherId: string): User {
      const viewer = this.service.ready(viewerId);
@@ -70,7 +104,7 @@ index 83421d5..fd333e0 100644
      return viewer;
    }
    /** The pair's thread. The viewer is a member by construction, because a thread is keyed by the pair. */
-@@ -257,54 +242,44 @@ export class ChatService {
+@@ -257,54 +248,44 @@ export class ChatService {
    private inboxPage(viewerId: string) {
      const viewer = this.service.ready(viewerId);
      return this.db.transaction(() => {
@@ -147,7 +181,27 @@ index 83421d5..fd333e0 100644
        ];
        return { rows, delivered, ...this.unreadChats(viewerId), pause: this.pause(viewerId) };
      })();
-@@ -504,7 +479,7 @@ export class ChatService {
+@@ -367,7 +348,7 @@ export class ChatService {
+       this.db.prepare('UPDATE chat_members SET typing_until=? WHERE thread_id=? AND user_id=?').run(typing ? this.iso(CHAT.typingMs) : null, thread.id, viewerId);
+       return { typing };
+     }).immediate();
+-    notifyChat([otherId], { kind: 'peer', key: viewerId });
++    notifyChat([otherId], { kind: 'peer', key: viewerId, typing: true });
+     return result;
+   }
+
+@@ -383,9 +364,7 @@ export class ChatService {
+         return { message: this.message(viewerId, existing) };
+       }
+       this.notPaused(viewerId);
+-      const sent = (since: number) => countSentSince(this.db, viewerId, this.iso(-since));
+-      if (sent(60_000) >= CHAT.perMinute) fail('TOO_MANY_REQUESTS', 'You’re sending messages too fast. Wait a minute and try again.');
+-      if (sent(DAY) >= CHAT.perDay) fail('TOO_MANY_REQUESTS', 'You reached today’s message limit. Try again tomorrow.');
++      checkSendLimits(this.db, viewerId, this.now());
+       const current = this.findThread(viewerId, otherId);
+       const mine = current ? this.db.prepare('SELECT first_sent_at FROM chat_members WHERE thread_id=? AND user_id=?').get(current.id, viewerId) as { first_sent_at: string | null } | undefined : undefined;
+       if (!mine?.first_sent_at) {
+@@ -504,7 +483,7 @@ export class ChatService {
      }).immediate();
    }
 
@@ -156,7 +210,7 @@ index 83421d5..fd333e0 100644
    report(viewerId: string, otherId: string, raw: { category: ReportCategory; note?: string; seq?: number; block: boolean }): { blocked: boolean } {
      if (otherId === viewerId) fail('BAD_REQUEST', SELF);
      const input = chatReportSchema.omit({ userId: true }).parse(raw);
-@@ -538,20 +513,14 @@ export class ChatService {
+@@ -538,20 +517,14 @@ export class ChatService {
      }).immediate();
    }
 
@@ -267,7 +321,7 @@ index c405c9a..6c9c2ea 100644
    }
 
 diff --git a/src/server/group-chat.ts b/src/server/group-chat.ts
-index 6178f51..e734fa6 100644
+index 6178f51..df8f0fe 100644
 --- a/src/server/group-chat.ts
 +++ b/src/server/group-chat.ts
 @@ -1,3 +1,4 @@
@@ -275,7 +329,22 @@ index 6178f51..e734fa6 100644
  import type { StaffRank } from '@/domain/staff';
  import { chatImageSchema, mentionIdsSchema, searchQuerySchema, type SearchHit } from '@/domain/chat';
  import { notifyChat } from './chat-events';
-@@ -18,8 +19,8 @@ import { AVATAR_COLUMNS, avatarUrl, type AvatarRow } from './avatars';
+@@ -6,20 +7,20 @@ import type { MessageExtras, Reaction } from '@/domain/chat';
+ import { randomUUID } from 'node:crypto';
+ import { TRPCError } from '@trpc/server';
+ import { z } from 'zod';
+-import { CHAT, REPORT_CATEGORIES, bodyError, messageText, rawBodySchema, reportCategorySchema, type ReportCategory } from '@/domain/chat';
++import { CHAT, REPORT_CATEGORIES, rawBodySchema, reportCategorySchema, type ReportCategory } from '@/domain/chat';
+ import { censorSlurs } from '@/domain/chat-filter';
+ import { Reveal, actorRank, type RemovedText, type RevealedText } from './moderation';
+ // Cycles with ./chat and ./community, safe because no module uses another's exports while it loads.
+-import { activePause, countUnreadChats, evidenceBody, listPreview, type ChatPause, type Receipt, type StoredItem } from './chat';
++import { activePause, countUnreadChats, evidenceBody, listPreview, parseBody, type ChatPause, type Receipt, type StoredItem } from './chat';
+ import { CommunityService } from './community';
+-import { countSentSince, NOT_BLOCKED_SENDER_SQL } from './global-chat';
++import { checkSendLimits, NOT_BLOCKED_SENDER_SQL } from './global-chat';
+ import type { Db } from './db';
+ import { AVATAR_COLUMNS, avatarUrl, type AvatarRow } from './avatars';
  import type { Service } from './service';
 
  /**
@@ -304,6 +373,24 @@ index 6178f51..e734fa6 100644
  export const groupRenameSchema = groupIdSchema.extend({ name: groupNameSchema });
  export const groupMemberSchema = groupIdSchema.extend({ userId: z.uuid() });
  export const groupThreadSchema = groupIdSchema.extend({
+@@ -118,7 +119,7 @@ export function leaveAllGroups(db: Db, userId: string, nowIso: string): void {
+ }
+
+ /** Marks a member as left, promotes the longest-standing remaining member if the admin left, and deletes an empty group. */
+-function leaveGroup(db: Db, groupId: string, userId: string, nowIso: string): void {
++export function leaveGroup(db: Db, groupId: string, userId: string, nowIso: string): void {
+   const member = db.prepare('SELECT role FROM chat_group_members WHERE group_id=? AND user_id=? AND left_at IS NULL').get(groupId, userId) as { role: GroupRole } | undefined;
+   if (!member) return;
+   db.prepare("UPDATE chat_group_members SET left_at=?, role='member', typing_until=NULL WHERE group_id=? AND user_id=?").run(nowIso, groupId, userId);
+@@ -138,7 +139,7 @@ export class GroupChatService {
+   /* ---------- Permission checks ---------- */
+
+   /** The viewer's live membership. Throws NOT_FOUND "You are not in this group." for a stranger, someone who left or a missing group. */
+-  private member(viewerId: string, groupId: string): { group: GroupRow; member: MemberRow } {
++  member(viewerId: string, groupId: string): { group: GroupRow; member: MemberRow } {
+     this.service.ready(viewerId);
+     const group = this.db.prepare('SELECT * FROM chat_groups WHERE id=?').get(groupId) as GroupRow | undefined;
+     const member = group && this.db.prepare('SELECT * FROM chat_group_members WHERE group_id=? AND user_id=? AND left_at IS NULL').get(groupId, viewerId) as MemberRow | undefined;
 @@ -154,12 +155,9 @@ export class GroupChatService {
      if (activePause(this.db, viewerId, this.iso())) fail('FORBIDDEN', PAUSED);
    }
@@ -353,8 +440,50 @@ index 6178f51..e734fa6 100644
        const joinedAt = this.iso();
        const maxSeq = (this.db.prepare('SELECT coalesce(max(seq), 0) seq FROM chat_group_messages WHERE group_id=?').get(group.id) as { seq: number }).seq;
        const upsert = this.db.prepare(`INSERT INTO chat_group_members(group_id,user_id,role,joined_at,last_read_seq,delivered_seq,notified_seq) VALUES(?,?,'member',?,?,?,?)
+@@ -350,9 +348,7 @@ export class GroupChatService {
+   /* ---------- Writing ---------- */
+
+   send(viewerId: string, groupId: string, clientId: string, raw: string, replyTo?: number, image?: string, mentionIds?: string[]): { message: GroupMessage } {
+-    const { body, original } = messageText(raw);
+-    const problem = bodyError(body, !!image);
+-    if (problem) fail('BAD_REQUEST', problem);
++    const { body, original } = parseBody(raw, !!image);
+     let recipients: string[] = [];
+     const result = this.db.transaction(() => {
+       const { group } = this.member(viewerId, groupId);
+@@ -363,9 +359,7 @@ export class GroupChatService {
+         return { message: this.message(viewerId, existing) };
+       }
+       this.notPaused(viewerId);
+-      const sent = (since: number) => countSentSince(this.db, viewerId, this.iso(-since));
+-      if (sent(60_000) >= CHAT.perMinute) fail('TOO_MANY_REQUESTS', 'You’re sending messages too fast. Wait a minute and try again.');
+-      if (sent(DAY) >= CHAT.perDay) fail('TOO_MANY_REQUESTS', 'You reached today’s message limit. Try again tomorrow.');
++      checkSendLimits(this.db, viewerId, this.now());
+       validateReply(this.db, 'group', viewerId, replyTo, group.id);
+       const revision = this.bumpRevision(group.id);
+       const createdAt = this.iso();
+@@ -424,9 +418,7 @@ export class GroupChatService {
+       this.notPaused(viewerId);
+       const row = this.find(group.id, messageId);
+       assertOwnEdit(row, viewerId, this.now(), MISSING);
+-      const { body, original } = messageText(raw);
+-      const problem = bodyError(body, !!row!.image);
+-      if (problem) fail('BAD_REQUEST', problem);
++      const { body, original } = parseBody(raw, !!row!.image);
+       if (body !== row!.body) {
+         this.db.prepare('UPDATE chat_group_messages SET body=?, original=?, edited_at=?, edited_from=coalesce(edited_from, ?), mentions=?, revision=? WHERE seq=?')
+           .run(body, original, this.iso(), row!.original ?? row!.body, keptMentions(row!.mentions, body), this.bumpRevision(group.id), row!.seq);
+@@ -480,7 +472,7 @@ export class GroupChatService {
+       this.db.prepare('UPDATE chat_group_members SET typing_until=? WHERE group_id=? AND user_id=?').run(typing ? this.iso(CHAT.typingMs) : null, group.id, viewerId);
+       return { typing };
+     }).immediate();
+-    notifyChat(recipients, { kind: 'group', key: groupId });
++    notifyChat(recipients, { kind: 'group', key: groupId, typing: true });
+     return result;
+   }
+
 diff --git a/src/server/notifications.ts b/src/server/notifications.ts
-index 1eddadc..5b4f08a 100644
+index 1eddadc..555d1a7 100644
 --- a/src/server/notifications.ts
 +++ b/src/server/notifications.ts
 @@ -1,3 +1,4 @@
@@ -394,7 +523,36 @@ index 1eddadc..5b4f08a 100644
   * names and chat_push on, and an undeleted message from someone else (not blocked, sent since they joined) is past
   * both their read and notified markers, at least 60 s old and at most 24 h old.
   */
-@@ -373,7 +371,7 @@ export class NotificationService {
+@@ -334,8 +332,9 @@ export class NotificationService {
+    * 24 h, none between 22:00 and 07:00 in the recipient's school time zone, and none for muted chats or with
+    * Message notifications off. Nothing older than 24 h is pushed, and the same messages are never pushed twice.
+    * The global room (§11) and the recipient's school room (§16) are more candidates under the same rules, each with its own mute and markers.
++   * People no longer in the community get none, and `signedIn` leaves out browsers whose account has signed out.
+    */
+-  async deliverChat(now = new Date()): Promise<{ sent: number; failed: number }> {
++  async deliverChat(now = new Date(), signedIn: (subscriptionId: string) => boolean = () => true): Promise<{ sent: number; failed: number }> {
+     const result = { sent: 0, failed: 0 };
+     if (!this.vapid) return result;
+     const nowIso = now.toISOString();
+@@ -349,7 +348,7 @@ export class NotificationService {
+       return [...this.db.prepare(CHAT_CANDIDATES_SQL).all(params), ...this.db.prepare(GROUP_CANDIDATES_SQL).all(params), ...this.db.prepare(GLOBAL_CANDIDATE_SQL).all(params), ...schoolRows] as { threadId: string; seq: number }[];
+     };
+     const recipients = this.db.prepare(`SELECT u.id, s.schedule FROM users u LEFT JOIN schools s ON s.id=u.school_id
+-      WHERE u.chat_push=1 AND EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.owner_id=u.id) ORDER BY u.id`).all() as { id: string; schedule: string | null }[];
++      WHERE u.chat_push=1 AND u.school_id IS NOT NULL AND EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.owner_id=u.id) ORDER BY u.id`).all() as { id: string; schedule: string | null }[];
+     for (const recipient of recipients) {
+       // 1. Quiet hours: the messages wait until 07:00.
+       if (chatQuietHours(now, chatTimeZone(recipient.schedule))) continue;
+@@ -359,7 +358,7 @@ export class NotificationService {
+       if ((history.last && history.last > at(CHAT.pushWindowMs)) || history.windows >= CHAT.pushPerDay) continue;
+       // 3. Candidates.
+       if (!candidates(recipient.id).length) continue;
+-      const subscriptions = this.db.prepare('SELECT id AS subscription_id,endpoint,p256dh,auth FROM push_subscriptions WHERE owner_id=? ORDER BY created_at,id').all(recipient.id) as SubscriptionRow[];
++      const subscriptions = (this.db.prepare('SELECT id AS subscription_id,endpoint,p256dh,auth FROM push_subscriptions WHERE owner_id=? ORDER BY created_at,id').all(recipient.id) as SubscriptionRow[]).filter(row => signedIn(row.subscription_id));
+       const notified = new Map<string, number>();
+       try {
+         for (const row of subscriptions) {
+@@ -373,7 +372,7 @@ export class NotificationService {
            try { claimed = this.db.prepare(CLAIM_SQL).run(...identity, nowIso, leaseCutoff).changes; } catch { continue; }
            if (!claimed) continue;
            try {
@@ -404,10 +562,27 @@ index 1eddadc..5b4f08a 100644
              if (!current.length || !this.db.prepare('SELECT id FROM push_subscriptions WHERE id=? AND owner_id=?').get(row.subscription_id, recipient.id)) {
                // An empty window must never count toward the 10-minute or daily caps.
 diff --git a/src/server/router.ts b/src/server/router.ts
-index ea4c394..08d7ac0 100644
+index ea4c394..19c0b40 100644
 --- a/src/server/router.ts
 +++ b/src/server/router.ts
-@@ -175,11 +175,8 @@ export const appRouter = t.router({
+@@ -1,5 +1,6 @@
+ import { AnnouncementService, announcementPageSchema, publishAnnouncementSchema } from './announcements';
+-import { prepareChatImage } from './chat-images';
++import { prepareChatImage, prepareSentImage } from './chat-images';
++import { recordPushSession } from './webgfa-push-sessions';
+ import { initTRPC, StandardSchemaV1Error, TRPCError } from '@trpc/server';
+ import { z, ZodError } from 'zod';
+ import { NotificationService, pushSubscriptionSchema, pushEndpointSchema } from './notifications';
+@@ -33,7 +34,7 @@ import { grantStaffRole, listStaff, revokeStaffRole, searchStaffCandidates, setS
+  * `authAt` is when the session's Google sign-in happened (src/server/auth.ts); owner tools need a recent one.
+  * The tRPC route always sets it; a caller that leaves it out (tests, server code) is treated as signed in long ago.
+  */
+-export type Context = { userId: string | null; service: Service; authAt?: number | null };
++export type Context = { userId: string | null; service: Service; authAt?: number | null; session?: string | null };
+ /** A signed-in account calling a support tool it may not use is recorded once a minute at most, so probing shows up in the audit log. */
+ function recordDenied(service: Service, userId: string, path: string): void {
+   const since = new Date(Date.now() - 60_000).toISOString();
+@@ -175,11 +176,8 @@ export const appRouter = t.router({
      verification: authenticated.query(({ ctx }) => new CommunityService(ctx.service).verification(ctx.userId)),
      requestVerification: accountScoped.input(proofSchema).mutation(({ ctx, input }) => new CommunityService(ctx.service).requestVerification(ctx.userId, input)),
      members: authenticated.input(z.object({ query: z.string().max(80).default('') })).query(({ ctx, input }) => new CommunityService(ctx.service).members(ctx.userId, input.query)),
@@ -420,7 +595,16 @@ index ea4c394..08d7ac0 100644
      block: accountScoped.input(memberIdSchema.extend({ blocked: z.boolean() })).mutation(({ ctx, input }) => new CommunityService(ctx.service).block(ctx.userId, input.userId, input.blocked)),
      report: accountScoped.input(reportSchema).mutation(({ ctx, input }) => new CommunityService(ctx.service).report(ctx.userId, input)),
    }),
-@@ -200,7 +197,7 @@ export const appRouter = t.router({
+@@ -188,7 +186,7 @@ export const appRouter = t.router({
+     // The list carries the global room's row and the member's school room's row too (§11, §16), so the Messages view polls one endpoint.
+     inbox: accountScoped.query(({ ctx }) => ({ ...chat(ctx.service).inbox(ctx.userId), groups: groups(ctx.service).list(ctx.userId), global: room(ctx.service).summary(ctx.userId), school: schoolRoom(ctx.service).summary(ctx.userId) })),
+     thread: accountScoped.input(chatThreadSchema).query(({ ctx, input }) => chat(ctx.service).thread(ctx.userId, input.userId, { after: input.after, before: input.before })),
+-    send: accountScoped.input(chatSendSchema).mutation(async ({ ctx, input }) => chat(ctx.service).send(ctx.userId, input.userId, input.clientId, input.body, input.replyTo, await prepareChatImage(input.image))),
++    send: accountScoped.input(chatSendSchema).mutation(async ({ ctx, input }) => chat(ctx.service).send(ctx.userId, input.userId, input.clientId, input.body, input.replyTo, await prepareSentImage(ctx.service, ctx.userId, input, () => chat(ctx.service).access(ctx.userId, input.userId)))),
+     react: accountScoped.input(chatReactSchema).mutation(({ ctx, input }) => chat(ctx.service).react(ctx.userId, input.userId, input.seq, input.emoji)),
+     delete: accountScoped.input(chatDeleteSchema).mutation(({ ctx, input }) => chat(ctx.service).delete(ctx.userId, input.userId, input.messageId)),
+     editOwn: accountScoped.input(chatEditSchema).mutation(({ ctx, input }) => chat(ctx.service).editOwn(ctx.userId, input.userId, input.messageId, input.body)),
+@@ -200,7 +198,7 @@ export const appRouter = t.router({
      report: accountScoped.input(chatReportSchema).mutation(({ ctx, input }) => chat(ctx.service).report(ctx.userId, input.userId, input)),
      setPush: accountScoped.input(z.object({ enabled: z.boolean() })).mutation(({ ctx, input }) => chat(ctx.service).setPush(ctx.userId, input.enabled)),
    }),
@@ -429,3 +613,287 @@ index ea4c394..08d7ac0 100644
    group: t.router({
      create: accountScoped.input(groupCreateSchema).mutation(({ ctx, input }) => groups(ctx.service).create(ctx.userId, input)),
      rename: accountScoped.input(groupRenameSchema).mutation(({ ctx, input }) => groups(ctx.service).rename(ctx.userId, input.groupId, input.name)),
+@@ -208,7 +206,7 @@ export const appRouter = t.router({
+     removeMember: accountScoped.input(groupMemberSchema).mutation(({ ctx, input }) => groups(ctx.service).removeMember(ctx.userId, input.groupId, input.userId)),
+     leave: accountScoped.input(groupIdSchema).mutation(({ ctx, input }) => groups(ctx.service).leave(ctx.userId, input.groupId)),
+     thread: accountScoped.input(groupThreadSchema).query(({ ctx, input }) => groups(ctx.service).thread(ctx.userId, input.groupId, { after: input.after, before: input.before })),
+-    send: accountScoped.input(groupSendSchema).mutation(async ({ ctx, input }) => groups(ctx.service).send(ctx.userId, input.groupId, input.clientId, input.body, input.replyTo, await prepareChatImage(input.image), input.mentions)),
++    send: accountScoped.input(groupSendSchema).mutation(async ({ ctx, input }) => groups(ctx.service).send(ctx.userId, input.groupId, input.clientId, input.body, input.replyTo, await prepareSentImage(ctx.service, ctx.userId, input, () => groups(ctx.service).member(ctx.userId, input.groupId)), input.mentions)),
+     react: accountScoped.input(groupReactSchema).mutation(({ ctx, input }) => groups(ctx.service).react(ctx.userId, input.groupId, input.seq, input.emoji)),
+     delete: accountScoped.input(groupDeleteSchema).mutation(({ ctx, input }) => groups(ctx.service).delete(ctx.userId, input.groupId, input.messageId)),
+     editOwn: accountScoped.input(groupEditSchema).mutation(({ ctx, input }) => groups(ctx.service).editOwn(ctx.userId, input.groupId, input.messageId, input.body)),
+@@ -221,7 +219,7 @@ export const appRouter = t.router({
+   // The global chat room (docs/CHAT.md §11). Public to every member with names, so the owner moderates it directly.
+   global: t.router({
+     thread: accountScoped.input(globalThreadSchema).query(({ ctx, input }) => room(ctx.service).thread(ctx.userId, { after: input.after, before: input.before })),
+-    send: accountScoped.input(globalSendSchema).mutation(async ({ ctx, input }) => room(ctx.service).send(ctx.userId, input.clientId, input.body, input.replyTo, await prepareChatImage(input.image), input.mentions)),
++    send: accountScoped.input(globalSendSchema).mutation(async ({ ctx, input }) => room(ctx.service).send(ctx.userId, input.clientId, input.body, input.replyTo, await prepareSentImage(ctx.service, ctx.userId, input, () => ctx.service.ready(ctx.userId)), input.mentions)),
+     react: accountScoped.input(globalReactSchema).mutation(({ ctx, input }) => room(ctx.service).react(ctx.userId, input.seq, input.emoji)),
+     delete: accountScoped.input(globalDeleteSchema).mutation(({ ctx, input }) => room(ctx.service).delete(ctx.userId, input.messageId, input.reason)),
+     edit: moderatorScoped.input(globalEditSchema).mutation(({ ctx, input }) => room(ctx.service).edit(ctx.userId, input.messageId, input.body, input.reason)),
+@@ -303,11 +301,14 @@ export const appRouter = t.router({
+     config: authenticated.query(({ctx}) => new NotificationService(ctx.service.db).config()),
+     status: authenticated.input(z.object({accountId: z.string().uuid(), endpoint: pushEndpointSchema})).mutation(({ctx,input}) => {
+       if (input.accountId !== ctx.userId) throw new TRPCError({code: 'UNAUTHORIZED', message: 'The signed-in account changed. Reopen Quasar to manage reminders.'});
++      recordPushSession(ctx.service.db, ctx.userId, input.endpoint, ctx.session);
+       return new NotificationService(ctx.service.db).status(ctx.userId, input.endpoint);
+     }),
+     subscribe: authenticated.input(pushSubscriptionSchema.extend({accountId: z.string().uuid()})).mutation(({ctx,input}) => {
+       if (input.accountId !== ctx.userId) throw new TRPCError({code: 'UNAUTHORIZED', message: 'The signed-in account changed. Reopen Quasar to manage reminders.'});
+-      return new NotificationService(ctx.service.db).subscribe(ctx.userId, {endpoint: input.endpoint, keys: input.keys});
++      const result = new NotificationService(ctx.service.db).subscribe(ctx.userId, {endpoint: input.endpoint, keys: input.keys});
++      recordPushSession(ctx.service.db, ctx.userId, input.endpoint, ctx.session);
++      return result;
+     }),
+     unsubscribe: authenticated.input(z.object({accountId: z.string().uuid(), endpoint: pushEndpointSchema})).mutation(({ctx,input}) => {
+       if (input.accountId !== ctx.userId) throw new TRPCError({code: 'UNAUTHORIZED', message: 'The signed-in account changed. Reopen Quasar to manage reminders.'});
+diff --git a/src/server/global-chat.ts b/src/server/global-chat.ts
+index 45b7d6f..bf9e6f4 100644
+--- a/src/server/global-chat.ts
++++ b/src/server/global-chat.ts
+@@ -4,10 +4,10 @@ import { messageExtras, validateReply, targetExists, changeReaction, reactionSch
+ import type { MessageExtras, Reaction } from '@/domain/chat';
+ import { TRPCError } from '@trpc/server';
+ import { z } from 'zod';
+-import { CHAT, bodyError, messageText, rawBodySchema } from '@/domain/chat';
++import { CHAT, rawBodySchema } from '@/domain/chat';
+ import { Reveal, actorRank, editorRank, type RemovedText, type RevealedText } from './moderation';
+ // A cycle with ./chat, safe because neither module uses the other's exports while it loads.
+-import { activePause, countUnreadChats, listPreview, type ChatPause, type Receipt } from './chat';
++import { activePause, countUnreadChats, listPreview, parseBody, type ChatPause, type Receipt } from './chat';
+ import type { Db } from './db';
+ import { avatarUrl } from './avatars';
+ import type { Service } from './service';
+@@ -54,6 +54,8 @@ export type GlobalSummary = {
+   unread: number; muted: boolean;
+   /** An unread message here mentions the viewer. */
+   mentioned: boolean;
++  /** The newest of those messages, which is what a toast shows. */
++  mention: { senderName: string; preview: string; createdAt: string } | null;
+ };
+ /** A school room's list row: the global row's fields plus which school it belongs to. */
+ export type SchoolSummary = GlobalSummary & { schoolId: string; schoolName: string };
+@@ -101,10 +103,7 @@ function moderatedBy(row: Pick<MessageRow, 'deleted_at' | 'deleted_by' | 'delete
+
+ /** parseBody for the rooms: the censored body every member is sent, and the uncensored text stored for the owner. */
+ export function parseGlobalBody(raw: string, hasImage = false): { body: string; original: string | null } {
+-  const text = messageText(raw);
+-  const problem = bodyError(text.body, hasImage);
+-  if (problem) fail('BAD_REQUEST', problem);
+-  return text;
++  return parseBody(raw, hasImage);
+ }
+
+ /* ---------- Rooms ---------- */
+@@ -126,7 +125,7 @@ const ROOMS = {
+     revision: 'SELECT revision FROM global_chat WHERE id=1',
+     bump: 'UPDATE global_chat SET revision=revision+1 WHERE id=1 RETURNING revision',
+     touch: 'UPDATE global_chat SET last_message_at=@at WHERE id=1',
+-    population: "SELECT count(*) n FROM users WHERE display_name<>'' AND full_name<>''",
++    population: "SELECT count(*) n FROM users WHERE school_id IS NOT NULL AND suspended_at IS NULL AND display_name<>'' AND full_name<>''",
+   },
+   school: {
+     messages: 'school_messages', members: 'school_members',
+@@ -163,11 +162,12 @@ export const roomReadSeqSql = (kind: RoomKind, user: string) => {
+ export const GLOBAL_READ_SEQ_SQL = (user: string) => roomReadSeqSql('global', user);
+ const mutedSql = (kind: RoomKind, user: string) => `coalesce((SELECT m.muted FROM ${ROOMS[kind].members} m WHERE ${ROOMS[kind].member('m', user)}), 0)`;
+
+-/** Whether an unread, undeleted message from someone else (not blocked) mentions the member. Muting does not hide it. */
+-function mentionedInRoom(db: Db, room: Room, userId: string): boolean {
+-  return !!db.prepare(`SELECT 1 FROM ${ROOMS[room.kind].messages} c
++/** The newest unread, undeleted message from someone else (not blocked) that mentions the member. Muting does not hide it. */
++function mentionInRoom(db: Db, room: Room, userId: string): GlobalSummary['mention'] {
++  const row = db.prepare(`${messageSql(room.kind)}
+     WHERE ${ROOMS[room.kind].inRoom('c')} AND c.sender_id<>@user AND c.deleted_at IS NULL AND ${NOT_BLOCKED_SENDER_SQL('@user')}
+-    AND c.seq > ${roomReadSeqSql(room.kind, '@user')} AND ${mentionsUserSql('@user')} LIMIT 1`).get({ user: userId, scope: room.scope });
++    AND c.seq > ${roomReadSeqSql(room.kind, '@user')} AND ${mentionsUserSql('@user')} ORDER BY c.seq DESC LIMIT 1`).get({ user: userId, scope: room.scope }) as MessageRow | undefined;
++  return row ? { senderName: row.display_name, preview: listPreview(row.body) || (row.image ? 'Photo' : ''), createdAt: row.created_at } : null;
+ }
+
+ /** Unread, undeleted messages from others (not ones the member blocked) past the member's read marker; 0 when muted. */
+@@ -207,6 +207,13 @@ export function countSentSince(db: Db, userId: string, since: string): number {
+   return row.n;
+ }
+
++/** Refuses another message from someone who has reached the per-minute or per-day limit. */
++export function checkSendLimits(db: Db, userId: string, now: Date): void {
++  const sent = (since: number) => countSentSince(db, userId, new Date(now.getTime() - since).toISOString());
++  if (sent(60_000) >= CHAT.perMinute) fail('TOO_MANY_REQUESTS', 'You’re sending messages too fast. Wait a minute and try again.');
++  if (sent(DAY) >= CHAT.perDay) fail('TOO_MANY_REQUESTS', 'You reached today’s message limit. Try again tomorrow.');
++}
++
+ /** Creates a member's row seeded with their current read marker, so it never resets to 0 (the whole backlog). */
+ export function ensureRoomMember(db: Db, room: Room, userId: string): void {
+   if (room.kind === 'school') db.prepare('INSERT OR IGNORE INTO school_chats(id) VALUES(?)').run(room.scope);
+@@ -319,11 +326,13 @@ class RoomChatService {
+     const member = this.member(room, viewerId);
+     const last = this.db.prepare(this.visible(room, 'ORDER BY c.seq DESC LIMIT 1')).get(this.params(room, { viewer: viewerId })) as MessageRow | undefined;
+     const deleted = !!last?.deleted_at;
++    const mention = mentionInRoom(this.db, room, viewerId);
+     return {
+       lastMessage: last ? { staff: this.service.staffRank(last.sender_id) ?? undefined, senderName: last.display_name, fromMe: last.sender_id === viewerId, preview: deleted ? null : listPreview(last.body) || (last.image ? 'Photo' : ''), createdAt: last.created_at, deletedBy: deleted ? last.deleted_by : null, moderatedBy: deleted ? moderatedBy(last) : null } : null,
+       unread: countUnreadRoom(this.db, room, viewerId),
+       muted: !!member.muted,
+-      mentioned: mentionedInRoom(this.db, room, viewerId),
++      mentioned: !!mention,
++      mention,
+     };
+   }
+
+@@ -364,9 +373,7 @@ class RoomChatService {
+       // IDs are unique across the room's table (owner Remove and Edit address messages by ID), so another member's ID is refused.
+       if (this.db.prepare(`SELECT 1 FROM ${messages} WHERE id=?`).get(clientId)) fail('BAD_REQUEST', 'A retry ID cannot be reused for a different message.');
+       this.notPaused(viewerId);
+-      const sent = (since: number) => countSentSince(this.db, viewerId, this.iso(-since));
+-      if (sent(60_000) >= CHAT.perMinute) fail('TOO_MANY_REQUESTS', 'You’re sending messages too fast. Wait a minute and try again.');
+-      if (sent(DAY) >= CHAT.perDay) fail('TOO_MANY_REQUESTS', 'You reached today’s message limit. Try again tomorrow.');
++      checkSendLimits(this.db, viewerId, this.now());
+       validateReply(this.db, room.kind, viewerId, replyTo, room.kind === 'school' ? room.scope : undefined);
+       const revision = this.bumpRevision(room);
+       const createdAt = this.iso();
+diff --git a/src/server/chat-events.ts b/src/server/chat-events.ts
+index 17c61be..c1d53bc 100644
+--- a/src/server/chat-events.ts
++++ b/src/server/chat-events.ts
+@@ -1,4 +1,5 @@
+-export type ChatEvent = { kind: 'peer' | 'group' | 'global' | 'school'; key: string };
++/** `typing` marks a typing signal: only the open conversation shows those, so the chat list ignores them. */
++export type ChatEvent = { kind: 'peer' | 'group' | 'global' | 'school'; key: string; typing?: true };
+ type Subscriber = { receive: (event: ChatEvent) => void; close: (reason: 'capacity') => void };
+ const globals = globalThis as typeof globalThis & { quasarChatSubscribers?: Map<string, Set<Subscriber>> };
+ const subscribers = globals.quasarChatSubscribers ??= new Map<string, Set<Subscriber>>();
+@@ -31,7 +32,7 @@ export function notifyChat(userIds: string[], event: ChatEvent): void {
+   safely(() => {
+     const targets = event.kind === 'global' ? [...subscribers.keys()] : [...new Set(userIds)];
+     // Explicit fields keep accidental message data out of the transport.
+-    const payload: ChatEvent = { kind: event.kind, key: event.key };
++    const payload: ChatEvent = { kind: event.kind, key: event.key, typing: event.typing };
+     for (const id of targets) {
+       for (const subscriber of [...(subscribers.get(id) ?? [])]) safely(() => subscriber.receive(payload));
+     }
+@@ -39,5 +40,5 @@ export function notifyChat(userIds: string[], event: ChatEvent): void {
+ }
+
+ export function formatChatEvent(event: ChatEvent): string {
+-  return `event: chat\ndata: ${JSON.stringify({ kind: event.kind, key: event.key })}\n\n`;
++  return `event: chat\ndata: ${JSON.stringify({ kind: event.kind, key: event.key, typing: event.typing })}\n\n`;
+ }
+diff --git a/src/server/chat-images.ts b/src/server/chat-images.ts
+index 6b502b1..d469276 100644
+--- a/src/server/chat-images.ts
++++ b/src/server/chat-images.ts
+@@ -2,7 +2,8 @@ import sharp from 'sharp';
+ import { TRPCError } from '@trpc/server';
+ import { CHAT, chatImageSchema } from '@/domain/chat';
+ import type { Service } from './service';
+-import { ChatService } from './chat';
++import { ChatService, checkBodyLength } from './chat';
++import { checkSendLimits } from './global-chat';
+ import { targetExists } from './chat-extras';
+ import { Reveal } from './moderation';
+
+@@ -39,6 +40,50 @@ export async function prepareChatImage(raw: string | undefined): Promise<string
+   }
+ }
+
++/** At most this many conversions run at once, and one per account. The rest wait their turn. */
++const CONVERSIONS = 2;
++let running = 0;
++const waiting: { account: string; start: () => void }[] = [];
++const converting = new Set<string>();
++function startNext(): void {
++  while (running < CONVERSIONS) {
++    const next = waiting.findIndex(job => !converting.has(job.account));
++    if (next < 0) return;
++    waiting.splice(next, 1)[0]!.start();
++  }
++}
++export function queueConversion<T>(account: string, run: () => Promise<T>): Promise<T> {
++  return new Promise<T>((resolve, reject) => {
++    waiting.push({ account, start: () => {
++      running += 1;
++      converting.add(account);
++      Promise.resolve().then(run).finally(() => { running -= 1; converting.delete(account); startNext(); }).then(resolve, reject);
++    } });
++    startNext();
++  });
++}
++
++/**
++ * prepareChatImage for a message being sent, after the refusals that need no image. `admit` throws when the sender may
++ * not post there. send() checks all of it again in its transaction. A retry of a stored message skips the pause and
++ * the limits, as it does there.
++ */
++export async function prepareSentImage(service: Service, viewer: string, input: { clientId: string; body: string; image?: string }, admit: () => unknown): Promise<string | undefined> {
++  if (input.image === undefined) return undefined;
++  const check = () => {
++    checkBodyLength(input.body);
++    admit();
++    const stored = service.db.prepare(`SELECT 1 FROM chat_messages WHERE sender_id=@viewer AND id=@id UNION ALL SELECT 1 FROM chat_group_messages WHERE sender_id=@viewer AND id=@id
++      UNION ALL SELECT 1 FROM global_messages WHERE sender_id=@viewer AND id=@id`).get({ viewer, id: input.clientId });
++    if (stored) return;
++    new ChatService(service).notPaused(viewer);
++    checkSendLimits(service.db, viewer, new Date());
++  };
++  check();
++  // Again when its turn comes: messages sent meanwhile count toward the limits.
++  return queueConversion(viewer, async () => { check(); return prepareChatImage(input.image); });
++}
++
+ /**
+  * Recheck access on each fetch, including blocks, group membership and join time. A removed message's photo is only
+  * served to a viewer whose tier may read the removal (src/server/moderation.ts), until retention clears it.
+diff --git a/src/server/db.ts b/src/server/db.ts
+index 07a4c67..d49e714 100644
+--- a/src/server/db.ts
++++ b/src/server/db.ts
+@@ -605,23 +605,24 @@ function migrate(db: Db): void {
+     );
+     INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(23, datetime('now'));
+   `);
++  // The first version of these triggers also marked every message of the blocked person as changed, which sent them all
++  // to everyone else again. The reset rows already refresh the blocker, the only person whose view changes.
++  for (const name of ['blocks_chat_insert', 'blocks_chat_delete']) {
++    const trigger = db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?").get(name) as { sql: string } | undefined;
++    if (trigger?.sql.includes('UPDATE global_messages')) db.exec(`DROP TRIGGER ${name}`);
++  }
+   for (const [operation, row] of [['INSERT', 'NEW'], ['DELETE', 'OLD']] as const) {
+     db.exec(`CREATE TRIGGER IF NOT EXISTS blocks_chat_${operation.toLowerCase()} AFTER ${operation} ON blocks BEGIN
+       UPDATE global_chat SET revision=revision+1 WHERE id=1;
+       INSERT INTO chat_visibility_resets(user_id,kind,scope,revision)
+         VALUES(${row}.blocker_id,'global','global',(SELECT revision FROM global_chat WHERE id=1))
+         ON CONFLICT(user_id,kind,scope) DO UPDATE SET revision=excluded.revision;
+-      UPDATE global_messages SET revision=(SELECT revision FROM global_chat WHERE id=1)
+-        WHERE sender_id=${row}.blocked_id OR reply_to_seq IN (SELECT seq FROM global_messages WHERE sender_id=${row}.blocked_id);
+       UPDATE chat_groups SET revision=revision+1 WHERE id IN
+         (SELECT group_id FROM chat_group_members WHERE user_id=${row}.blocker_id AND left_at IS NULL);
+       INSERT INTO chat_visibility_resets(user_id,kind,scope,revision)
+         SELECT ${row}.blocker_id,'group',g.id,g.revision FROM chat_groups g
+           JOIN chat_group_members m ON m.group_id=g.id WHERE m.user_id=${row}.blocker_id AND m.left_at IS NULL
+         ON CONFLICT(user_id,kind,scope) DO UPDATE SET revision=excluded.revision;
+-      UPDATE chat_group_messages SET revision=(SELECT revision FROM chat_groups WHERE id=group_id)
+-        WHERE group_id IN (SELECT group_id FROM chat_group_members WHERE user_id=${row}.blocker_id AND left_at IS NULL)
+-          AND (sender_id=${row}.blocked_id OR reply_to_seq IN (SELECT seq FROM chat_group_messages WHERE sender_id=${row}.blocked_id));
+     END`);
+   }
+
+diff --git a/src/domain/markdown.ts b/src/domain/markdown.ts
+index 60b73c6..e838ee1 100644
+--- a/src/domain/markdown.ts
++++ b/src/domain/markdown.ts
+@@ -62,13 +62,13 @@ function exactRun(atoms: Atom[], at: number, marker: string): boolean {
+
+ /**
+  * Where the delimiter run at `at` closes, or -1. An opener must be followed by something that is not a space and,
+- * for `_`, not preceded by a letter (so snake_case_names stay plain); a closer must follow something that is not a
++ * for `_`, not preceded by a letter or `@` (so snake_case_names and @_names_ stay plain); a closer must follow something that is not a
+  * space and, for `_`, not run straight into a letter. Both must be exact runs (see exactRun).
+  */
+ function closerOf(atoms: Atom[], at: number, end: number, marker: string): number {
+   const size = marker.length;
+   if (!exactRun(atoms, at, marker) || at + size >= end || isSpace(atoms[at + size])) return -1;
+-  if (marker === '_' && isWordChar(atoms[at - 1])) return -1;
++  if (marker === '_' && (isWordChar(atoms[at - 1]) || atoms[at - 1] === '@')) return -1;
+   for (let close = at + size + 1; close + size <= end; close += 1) {
+     if (!exactRun(atoms, close, marker) || isSpace(atoms[close - 1])) continue;
+     if (marker === '_' && isWordChar(atoms[close + size])) continue;

@@ -215,4 +215,108 @@ test('profiler keeps recording with the menu closed, shows a marker, and stops i
   assert.match(await menu.locator('[data-profile-status]').innerText(), /^Stopped by itself at the 3-second limit\. Stopped\./);
   assert.equal(await menu.locator('[data-profile-toggle]').innerText(), 'Start profiling');
   assert.match(await menu.locator('[data-profile-summary]').innerText(), /CPU profile \(js-self-profiling, 3(\.0)? s\)/);
+  // The graphs are drawn at the size they show at, though the menu fills them in before this tab opens.
+  for (const canvas of ['[data-cpu]', '[data-flame-canvas]']) {
+    if (canvas === '[data-flame-canvas]' && !await menu.locator('[data-flame]').isVisible()) continue;
+    const [drawn, shown] = await menu.locator(canvas).evaluate(element => [element.width, Math.round(element.clientWidth * devicePixelRatio)]);
+    assert.ok(shown > 100 && drawn === shown, `${canvas} is drawn ${drawn} px wide and shows at ${shown}`);
+  }
+});
+
+// One page that runs the profiler by itself.
+async function openPage(t) {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*', async route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname.startsWith('/assets/js/')) return route.fulfill({ contentType: 'text/javascript', body: await asset(pathname) });
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><script src="/assets/js/panic-key.js"></script><button>Play</button>' });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('https://profiler.test/');
+  return page;
+}
+
+test('a freeze of several seconds is busy in every second it covers', async t => {
+  const page = await openPage(t);
+  const summary = await page.evaluate(async () => {
+    const debug = await import('/assets/js/frame-debug.js');
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    debug.startProfiler();
+    await wait(1500);
+    const end = performance.now() + 3200;
+    while (performance.now() < end);
+    await wait(1500);
+    return (await debug.stopProfiler()).summary;
+  });
+  const busy = summary.mainThreadBusyPerSecond;
+  assert.ok(busy[2] >= 95 && busy[3] >= 95, busy.join());
+  assert.ok(busy[1] >= 30 && busy[1] <= 75, `the freeze began half way through the second second: ${busy.join()}`);
+  assert.ok(busy[5] <= 40, `idle again afterwards: ${busy.join()}`);
+  assert.ok(summary.eventLoopLag.max >= 3000);
+});
+
+test('a tab in the background is not reported as busy', async t => {
+  const page = await openPage(t);
+  const summary = await page.evaluate(async () => {
+    const debug = await import('/assets/js/frame-debug.js');
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    // What a browser does to a hidden tab: timers run about once a second and no frames are drawn.
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    const every = window.setInterval;
+    window.setInterval = (run, ms) => {
+      let last = performance.now();
+      return every(() => {
+        if (hidden && performance.now() - last < 1000) return;
+        last = performance.now();
+        run();
+      }, ms);
+    };
+    const frame = window.requestAnimationFrame;
+    window.requestAnimationFrame = run => frame(function draw(now) { if (hidden) frame(draw); else run(now); });
+    const set = value => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); };
+    debug.startProfiler();
+    await wait(1100);
+    set(true);
+    await wait(3500);
+    set(false);
+    await wait(1500);
+    return (await debug.stopProfiler()).summary;
+  });
+  assert.ok(summary.mainThreadBusyPerSecond.every(value => value <= 40), summary.mainThreadBusyPerSecond.join());
+  assert.ok(summary.eventLoopLag.max < 500, `lag ${summary.eventLoopLag.max}`);
+  assert.ok(summary.frameTimes.max < 1000, `longest frame ${summary.frameTimes.max}`);
+});
+
+for (const [tab, kept] of [['profile', true], ['info', false]]) {
+  test(`the sample after a game report ${kept ? 'becomes a recording when the profiler is opened' : 'still ends by itself when only the menu is opened'}`, async t => {
+    const page = await openPage(t);
+    // What sendWithGameReport does after a report.
+    await page.evaluate(async () => {
+      const debug = await import('/assets/js/frame-debug.js');
+      debug.startProfiler({ quiet: true });
+    });
+    await page.keyboard.press('Control+Alt+Shift+D');
+    const menu = page.locator('#webgfa-debug-overlay');
+    await menu.locator(`[data-tab=${tab}]`).click();
+    if (kept) assert.equal(await menu.locator('[data-profile-toggle]').innerText(), 'Stop profiling');
+    await menu.locator('[data-debug-close]').click();
+    await menu.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('#webgfa-debug-recording').count(), kept ? 1 : 0);
+    // sendWithGameReport stops the recording only when it is still the quiet one, which shows as no marker.
+    assert.equal(await page.evaluate(async () => (await import('/assets/js/frame-debug.js')).isProfiling()), true);
+  });
+}
+
+test('pressing Start while the sample after a game report runs keeps the recording', async t => {
+  const page = await openPage(t);
+  await page.keyboard.press('Control+Alt+Shift+D');
+  const menu = page.locator('#webgfa-debug-overlay');
+  await menu.locator('[data-tab=profile]').click();
+  await page.evaluate(async () => { (await import('/assets/js/frame-debug.js')).startProfiler({ quiet: true }); });
+  await menu.getByRole('button', { name: 'Start profiling' }).click();
+  await menu.locator('[data-debug-close]').click();
+  await page.locator('#webgfa-debug-recording').waitFor();
 });

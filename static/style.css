@@ -204,7 +204,8 @@
 .game-scroll {
     max-height: max(38rem, 36vh);
     margin: -6px;
-    padding: 6px;
+    /* The space below clears the fade, so the last row is fully visible at the end. */
+    padding: 6px 6px 28px;
     overflow-y: auto;
     overscroll-behavior-y: auto;
     scrollbar-gutter: stable;
@@ -214,6 +215,7 @@
 }
 
 .game-scroll:has(.empty-state:not([hidden])) {
+    padding-bottom: 6px;
     -webkit-mask-image: none;
     mask-image: none;
 }
@@ -479,7 +481,7 @@ li:nth-child(-n + 3) .rank-no {
 /* ---------- Hover stats ---------- */
 
 .mouseMenu {
-    position: absolute;
+    position: fixed;
     top: 0;
     left: 0;
     z-index: 50;
@@ -635,8 +637,8 @@ li:nth-child(-n + 3) .rank-no {
     #refresh-feed { width: 32px; padding: 0; }
     #refresh-feed .refresh-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
-#feed-status { margin-bottom: 1em; color: var(--ink-2); }
-#feed-status:empty { display: none; }
+#feed-status, #logout-status { margin-bottom: 1em; color: var(--ink-2); }
+#feed-status:empty, #logout-status:empty { display: none; }
 #feed-panel h2 { font-size: clamp(20px, 2.5vw, 27px); margin-bottom: 13px; }
 #feed-panel .home-section + .home-section { margin-top: 26px; }
 .feed-shelf { display: grid; grid-auto-flow: column; overflow-x: auto; overscroll-behavior-x: contain; gap: 12px; padding: 6px 6px 8px; margin-inline: -6px; scroll-snap-type: x proximity; }

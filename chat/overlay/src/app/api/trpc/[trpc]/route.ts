@@ -30,7 +30,7 @@ async function readCappedBody(req: Request): Promise<Uint8Array<ArrayBuffer> | n
 function requestInfo(req: Request): RequestInfo {
   return { ip: req.headers.get('cf-connecting-ip')?.slice(0, 64) || null, userAgent: req.headers.get('user-agent')?.slice(0, 300) || null };
 }
-const chatProcedure = /^(?:session|(?:global|group|chat|notifications|avatar)\.[A-Za-z]+|community\.(?:members|blocked|profile|block|report)|support\.appeal)$/;
+const chatProcedure = /^(?:session|(?:global|group|chat|notifications)\.[A-Za-z]+|community\.(?:members|blocked|profile|block|report)|support\.appeal)$/;
 
 async function handler(req: Request) {
   if (!bridgeAuthorized(req.headers)) return new Response(null, { status: 403 });
@@ -58,7 +58,7 @@ async function handler(req: Request) {
       // authAt lets member procedures that staff can also use (the class directory, the lunch menu) apply the
       // support tools' recent sign-in rule (Service.canEditSchool).
       service.request = { ...requestInfo(req), authAt };
-      return { userId, authAt, service };
+      return { userId, authAt, service, session: req.headers.get('x-webgfa-session') };
     },
     // Procedure name and error code only: inputs may hold private schedule data.
     onError: logTrpcError,

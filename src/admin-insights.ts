@@ -68,10 +68,11 @@ function slotsFor(ranges: Range[], from: number) {
 }
 
 // Groups counted_hours rows into the given local days in SQL. `i` is the index into ranges.
+// CROSS JOIN makes SQLite go day by day through the index, instead of checking every day for every row.
 function byDay<T>(ranges: Range[], columns: string, where = "", params: Record<string, unknown> = {}, groupExtra = "") {
   return db.prepare(`WITH d(i, s, e) AS (
       SELECT CAST(key AS INTEGER), json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(@days))
-    SELECT d.i AS i, ${columns} FROM d JOIN counted_hours a ON a.bucket >= d.s AND a.bucket < d.e
+    SELECT d.i AS i, ${columns} FROM d CROSS JOIN counted_hours a ON a.bucket >= d.s AND a.bucket < d.e
     ${where ? "AND " + where : ""} GROUP BY d.i${groupExtra}`).all({ ...params, days: JSON.stringify(ranges) }) as (T & { i: number })[];
 }
 
@@ -191,7 +192,7 @@ function withUrl<T extends { name: string }>(row: T) {
 
 // ---------- Players table ----------
 
-const playerSorts: Record<string, string> = { toolMs: "toolMs", opens: "opens", plays: "plays", ms: "ms", games: "games", last: "last", name: "player" };
+const playerSorts: Record<string, string> = { toolMs: "toolMs", opens: "opens", plays: "plays", ms: "ms", games: "games", last: "last", name: "player COLLATE NOCASE" };
 
 export function players(q: Query) {
   const days = readDays(q, true);
@@ -202,11 +203,11 @@ export function players(q: Query) {
   const kind = q.kind === "guest" ? "guest:%" : q.kind === "account" ? "account:%" : "%";
   const search = String(q.q ?? "").slice(0, 80).trim().toLowerCase();
   const like = "%" + search.replace(/[\\%_]/g, c => "\\" + c) + "%";
-  // Search the name the table shows (playerLabel), with the whole id for guests.
-  const filters = `WHERE p LIKE @kind AND lower(CASE WHEN p LIKE 'guest:%' THEN 'guest ' || substr(p, 7) ELSE substr(p, 9) END)
+  // Search account names and whole guest ids. The word "guest" only counts when the search starts with it, or "st" would find every guest.
+  const filters = `WHERE p LIKE @kind AND lower(CASE WHEN p LIKE 'guest:%' THEN @guestWord || substr(p, 7) ELSE substr(p, 9) END)
     LIKE @like ESCAPE '\\'`;
   let source: string, tools: string;
-  const params: Record<string, unknown> = { kind, like, limit: pageSize, offset: page * pageSize };
+  const params: Record<string, unknown> = { kind, like, guestWord: search.startsWith("guest") ? "guest " : "", limit: pageSize, offset: page * pageSize };
   if (days === "all") {
     source = `SELECT player_key AS p, sum(plays) AS plays, sum(playtime_ms) AS ms, count(*) AS games, max(last_counted_at) AS last
       FROM counted_game_activity GROUP BY player_key`;
@@ -220,13 +221,19 @@ export function players(q: Query) {
     tools = `SELECT player AS p, sum(opens) AS opens, max(bucket) AS last FROM counted_tool_hours
       WHERE bucket >= @start AND bucket < @end GROUP BY player`;
   }
+  // The hourly tables only know the hour someone was last active. The player panel has the exact time, so show that here too.
+  // Looking it up takes a moment per player, so all of them only get one when it decides the order.
+  const exact = days === "all" ? "last" : `max(last, coalesce((SELECT max(last_at) FROM counted_taste_sessions WHERE player = found.player), 0),
+    coalesce((SELECT max(last_at) FROM rec_tools WHERE player = found.player), 0))`;
   const rows = db.prepare(`WITH gameTotals AS (${source}), toolTotals AS (${tools}),
     toolTime AS (SELECT player AS p, sum(ms) AS toolMs FROM counted_tool_hours
-      ${days === "all" ? "" : "WHERE bucket >= @start AND bucket < @end"} GROUP BY player)
-    SELECT p AS player, coalesce(plays,0) AS plays, coalesce(ms,0) AS ms, coalesce(games,0) AS games,
+      ${days === "all" ? "" : "WHERE bucket >= @start AND bucket < @end"} GROUP BY player),
+    found AS (SELECT p AS player, coalesce(plays,0) AS plays, coalesce(ms,0) AS ms, coalesce(games,0) AS games,
       coalesce(opens,0) AS opens, coalesce(toolMs,0) AS toolMs,
       max(coalesce(gameTotals.last,0),coalesce(toolTotals.last,0)) AS last, count(*) OVER () AS total
-    FROM gameTotals FULL JOIN toolTotals USING(p) LEFT JOIN toolTime USING(p) ${filters} ORDER BY ${sort} ${dir}, player LIMIT @limit OFFSET @offset`).all(params) as
+    FROM gameTotals FULL JOIN toolTotals USING(p) LEFT JOIN toolTime USING(p) ${filters})
+    SELECT player, plays, ms, games, opens, toolMs, ${exact} AS last, total
+    FROM found ORDER BY ${sort === "last" ? exact : sort} ${dir}, player LIMIT @limit OFFSET @offset`).all(params) as
     { player: string; plays: number; ms: number; games: number; opens: number; toolMs: number; last: number; total: number }[];
   return { days, page, pageSize, total: rows[0]?.total ?? 0, rows: describePlayers(rows.map(({ total, ...r }) => r)) };
 }
@@ -240,14 +247,14 @@ export function games(q: Query) {
   const [start, end] = [ranges[0][0], ranges.at(-1)![1]];
   const from = since();
   const map = new Map<string, {
-    name: string; url: string | null; allTime: number; weekly: number; monthly: number; players: number; plays: number; ms: number;
-    sessions: number; avgMs: Num; last: Num; windowPlays: number; windowMs: number; windowPlayers: number; trendPlays: number[]; trendMs: number[];
+    name: string; url: string | null; inCatalog: boolean; allTime: number; weekly: number; monthly: number; players: number; plays: number; ms: number;
+    sessions: number; avgMs: Num; last: Num; windowPlays: number; windowMs: number; windowPlayers: number; trendMs: number[];
   }>();
   const entry = (name: string) => {
     let e = map.get(name);
     if (!e) {
-      e = { name, url: catalog.games[name] ?? null, allTime: 0, weekly: 0, monthly: 0, players: 0, plays: 0, ms: 0, sessions: 0, avgMs: null,
-        last: null, windowPlays: 0, windowMs: 0, windowPlayers: 0, trendPlays: new Array(days).fill(0), trendMs: new Array(days).fill(0) };
+      e = { name, url: catalog.games[name] ?? null, inCatalog: Object.hasOwn(catalog.games, name), allTime: 0, weekly: 0, monthly: 0, players: 0, plays: 0, ms: 0, sessions: 0, avgMs: null,
+        last: null, windowPlays: 0, windowMs: 0, windowPlayers: 0, trendMs: new Array(days).fill(0) };
       map.set(name, e);
     }
     return e;
@@ -274,10 +281,8 @@ export function games(q: Query) {
     { game: string; plays: number; ms: number; players: number }[]) {
     Object.assign(entry(r.game), { windowPlays: r.plays, windowMs: r.ms, windowPlayers: r.players });
   }
-  for (const r of byDay<{ game: string; plays: number; ms: number }>(ranges, "a.game AS game, sum(a.plays) AS plays, sum(a.ms) AS ms", "", {}, ", a.game")) {
-    const e = entry(r.game);
-    e.trendPlays[r.i] = r.plays;
-    e.trendMs[r.i] = r.ms;
+  for (const r of byDay<{ game: string; ms: number }>(ranges, "a.game AS game, sum(a.ms) AS ms", "", {}, ", a.game")) {
+    entry(r.game).trendMs[r.i] = r.ms;
   }
   const tools = db.prepare(`WITH history AS (
       SELECT name, sum(opens) AS opens, max(last_at) AS last FROM rec_tools

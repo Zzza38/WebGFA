@@ -13,18 +13,19 @@ const HEIGHTS = [144, 240, 360, 480, 720, 1080];
 const MAX_DURATION_S = 3 * 60 * 60;
 const MAX_ACTIVE_DOWNLOADS = 2;
 const MAX_JOBS_PER_USER = 3;
+const MAX_LOOKUPS = 4;
 const FILE_TTL_MS = 2 * 60 * 60 * 1000;
 const INFO_TTL_MS = 60 * 60 * 1000;
 const DISK_LIMIT_BYTES = 4 * 1024 ** 3;
 const UPDATE_EVERY_MS = 24 * 60 * 60 * 1000;
 
 interface Format {
-  format_id: string; ext?: string; vcodec?: string; acodec?: string; protocol?: string;
+  format_id: string; vcodec?: string; acodec?: string; protocol?: string;
   width?: number | null; height?: number | null; tbr?: number | null; abr?: number | null;
-  filesize?: number | null; filesize_approx?: number | null; language_preference?: number | null; format_note?: string;
+  filesize?: number | null; filesize_approx?: number | null; language_preference?: number | null;
 }
 interface Info {
-  id: string; title: string; channel?: string; uploader?: string; channel_id?: string; duration?: number | null;
+  id: string; title: string; channel?: string; uploader?: string; duration?: number | null;
   view_count?: number | null; upload_date?: string; description?: string; live_status?: string; formats?: Format[];
 }
 interface Pick { formats: Format[]; size: number; mime: string; height: number }
@@ -41,6 +42,7 @@ let binaryReady: Promise<string> | null = null;
 const infoCache = new Map<string, CachedInfo>();
 const infoInFlight = new Map<string, Promise<CachedInfo>>();
 const searchCache = new Map<string, { at: number; results: SearchResult[] }>();
+const searchInFlight = new Map<string, Promise<SearchResult[]>>();
 const jobs = new Map<string, Job>();
 const queue: Job[] = [];
 let active = 0;
@@ -114,6 +116,31 @@ export async function runYtDlp(args: string[], timeoutMs: number, onLine?: (line
   return run(bin, ["--ignore-config", "--no-warnings", "--js-runtimes", `node:${process.execPath}`, ...args], timeoutMs, onLine);
 }
 
+// Every search and video lookup starts its own yt-dlp, and one video lookup can take over 400 MB. So a few run at once
+// and the rest wait. People take turns, so someone with many waiting doesn't hold up everyone else.
+let lookups = 0;
+const waitingLookups = new Map<string, Array<() => void>>();
+export async function lookup(owner: string, args: string[], timeoutMs: number) {
+  if (lookups < MAX_LOOKUPS) lookups++;
+  else await new Promise<void>(resolve => {
+    const line = waitingLookups.get(owner);
+    if (line) line.push(resolve);
+    else waitingLookups.set(owner, [resolve]);
+  });
+  try {
+    return await runYtDlp(args, timeoutMs);
+  } finally {
+    // The next one in line takes over this place.
+    const next = waitingLookups.entries().next().value;
+    if (next) {
+      const [user, line] = next;
+      line.shift()!();
+      waitingLookups.delete(user);
+      if (line.length) waitingLookups.set(user, line);
+    } else lookups--;
+  }
+}
+
 // yt-dlp's errors are long; the page only needs to know why a video won't play.
 export function explain(stderr: string): UserError {
   // YouTube writes "you’re" with a curly apostrophe.
@@ -121,21 +148,30 @@ export function explain(stderr: string): UserError {
   if (text.includes("confirm your age") || text.includes("age-restricted")) return new UserError("This video is age-restricted, so it can't be played here.", 403);
   if (text.includes("private video")) return new UserError("This video is private.", 403);
   if (text.includes("members-only") || text.includes("join this channel")) return new UserError("This video is for channel members only.", 403);
-  if (text.includes("not available in your country")) return new UserError("This video is blocked in the server's country.", 403);
-  if (text.includes("video unavailable") || text.includes("has been removed")) return new UserError("This video is unavailable.", 404);
+  if (text.includes("available in your country")) return new UserError("This video is blocked in the server's country.", 403);
+  // Before the unavailable check, because YouTube also starts this one with "Video unavailable".
+  if (text.includes("confirm you're not a bot") || text.includes("http error 429") || text.includes("rate-limited")) return new UserError("YouTube is rate-limiting the server. Try again in a few minutes.", 503);
+  if (/video (is )?unavailable|has been removed/.test(text)) return new UserError("This video is unavailable.", 404);
   if (text.includes("premieres in") || text.includes("live event will begin")) return new UserError("This video hasn't premiered yet.", 409);
-  if (text.includes("confirm you're not a bot") || text.includes("http error 429")) return new UserError("YouTube is rate-limiting the server. Try again in a few minutes.", 503);
   console.warn("[youtube] yt-dlp failed:", stderr.trim().split("\n").slice(-3).join(" | "));
   return new UserError("YouTube wouldn't give the server this video. Try again in a bit.", 502);
 }
 
 // ---------- Search and video info ----------
 
-async function search(query: string): Promise<SearchResult[]> {
+async function search(query: string, owner: string): Promise<SearchResult[]> {
   const key = query.toLowerCase();
   const cached = searchCache.get(key);
   if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.results;
-  const { code, stdout, stderr } = await runYtDlp(["--flat-playlist", "-J", `ytsearch30:${query}`], 45_000);
+  const pending = searchInFlight.get(key);
+  if (pending) return pending;
+  const work = findVideos(query, key, owner).finally(() => searchInFlight.delete(key));
+  searchInFlight.set(key, work);
+  return work;
+}
+
+async function findVideos(query: string, key: string, owner: string): Promise<SearchResult[]> {
+  const { code, stdout, stderr } = await lookup(owner, ["--flat-playlist", "-J", `ytsearch30:${query}`], 45_000);
   if (code !== 0) throw explain(stderr);
   const entries = (JSON.parse(stdout).entries ?? []) as Array<Record<string, unknown>>;
   const results = entries
@@ -153,15 +189,15 @@ async function search(query: string): Promise<SearchResult[]> {
   return results;
 }
 
-async function videoInfo(id: string, maxAgeMs = INFO_TTL_MS): Promise<CachedInfo> {
+async function videoInfo(id: string, owner: string): Promise<CachedInfo> {
   const cached = infoCache.get(id);
-  if (cached && Date.now() - cached.at < maxAgeMs) return cached;
+  if (cached && Date.now() - cached.at < INFO_TTL_MS) return cached;
   const pending = infoInFlight.get(id);
   if (pending) return pending;
   const work = (async () => {
-    const { code, stdout, stderr } = await runYtDlp(["-J", "--no-playlist", `https://www.youtube.com/watch?v=${id}`], 60_000);
+    const { code, stdout, stderr } = await lookup(owner, ["-J", "--no-playlist", `https://www.youtube.com/watch?v=${id}`], 60_000);
     if (code !== 0) throw explain(stderr);
-    const info = JSON.parse(stdout) as Info;
+    const info = trimInfo(JSON.parse(stdout) as Info);
     const file = path.join(workDir, `${id}.info.json`);
     await fsp.writeFile(file, stdout);
     const entry = { info, file, at: Date.now() };
@@ -170,6 +206,16 @@ async function videoInfo(id: string, maxAgeMs = INFO_TTL_MS): Promise<CachedInfo
   })().finally(() => infoInFlight.delete(id));
   infoInFlight.set(id, work);
   return work;
+}
+
+// Most of what yt-dlp says about a video is caption lists nothing here reads, so only the fields in Info and Format stay
+// in memory. The download step reads the rest from the saved file.
+function trimInfo({ id, title, channel, uploader, duration, view_count, upload_date, description, live_status, formats }: Info): Info {
+  return {
+    id, title, channel, uploader, duration, view_count, upload_date, description: description?.slice(0, 5000), live_status,
+    formats: formats?.map(({ format_id, vcodec, acodec, protocol, width, height, tbr, abr, filesize, filesize_approx, language_preference }) =>
+      ({ format_id, vcodec, acodec, protocol, width, height, tbr, abr, filesize, filesize_approx, language_preference })),
+  };
 }
 
 const isVideo = (f: Format) => Boolean(f.vcodec && f.vcodec !== "none");
@@ -236,7 +282,7 @@ function pump() {
 async function download(job: Job) {
   job.state = "fetching";
   // Stream URLs inside the saved info expire after a few hours, so the info must be fresh.
-  const { file: infoFile } = await videoInfo(job.id, INFO_TTL_MS);
+  const { file: infoFile } = await videoInfo(job.id, job.owner);
   const parts = path.join(workDir, `${job.key}.part`);
   await fsp.rm(parts, { recursive: true, force: true });
   await fsp.mkdir(parts, { recursive: true });
@@ -290,7 +336,7 @@ async function prepare(id: string, height: number, owner: string) {
   const key = `${id}-${height}`;
   let existing = currentJob(key, owner);
   if (existing) return jobView(existing);
-  const { info } = await videoInfo(id);
+  const { info } = await videoInfo(id, owner);
   // Look again: other requests ran during that wait. Nothing below waits, so only one of them starts the download.
   existing = currentJob(key, owner);
   if (existing) return jobView(existing);
@@ -337,6 +383,8 @@ export function signedInUser(req: FastifyRequest): string | undefined {
 }
 
 function fail(reply: FastifyReply, error: unknown) {
+  // The route may have set a max-age already. A browser that kept the error would show it again without asking.
+  reply.header("Cache-Control", "private, no-store");
   if (error instanceof UserError) return reply.code(error.status).send({ error: error.message });
   console.warn("[youtube]", error);
   return reply.code(500).send({ error: "Something broke on the server." });
@@ -396,7 +444,8 @@ export function registerYouTube(app: FastifyInstance, projectRoot: string) {
   setInterval(() => void cleanup().catch(error => console.warn("[youtube] cleanup failed:", error)), 10 * 60_000).unref();
 
   app.addHook("onRequest", async (req, reply) => {
-    if (!req.url.startsWith("/api/youtube/")) return;
+    // The matched route, not req.url: the router also accepts /api/youtub%65/.
+    if (!req.routeOptions.url?.startsWith("/api/youtube/")) return;
     if (!signedInUser(req)) return reply.code(401).header("Cache-Control", "private, no-store").send({ error: "Log in to use YouTube." });
   });
 
@@ -405,7 +454,7 @@ export function registerYouTube(app: FastifyInstance, projectRoot: string) {
   app.get("/api/youtube/search", async (req, reply) => {
     const query = String((req.query as Record<string, unknown>).q ?? "").trim().slice(0, 200);
     if (!query) return reply.code(400).send({ error: "Type something to search for." });
-    try { return reply.header("Cache-Control", "private, max-age=600").send({ results: await search(query) }); }
+    try { return reply.header("Cache-Control", "private, max-age=600").send({ results: await search(query, signedInUser(req)!) }); }
     catch (error) { return fail(reply, error); }
   });
 
@@ -413,10 +462,10 @@ export function registerYouTube(app: FastifyInstance, projectRoot: string) {
     const { id } = req.params as { id: string };
     if (!ID.test(id)) return reply.code(400).send({ error: "That isn't a YouTube video ID." });
     try {
-      const { info } = await videoInfo(id);
+      const { info } = await videoInfo(id, signedInUser(req)!);
       return reply.header("Cache-Control", "private, max-age=600").send({
         id, title: info.title, channel: info.channel ?? info.uploader ?? "", duration: info.duration ?? null,
-        views: info.view_count ?? null, uploaded: info.upload_date ?? null, description: (info.description ?? "").slice(0, 5000),
+        views: info.view_count ?? null, uploaded: info.upload_date ?? null, description: info.description ?? "",
         live: info.live_status === "is_live" || info.live_status === "is_upcoming", qualities: qualities(info),
         sizes: Object.fromEntries(qualities(info).map(h => [h, pickFormats(info, h).size])),
       });

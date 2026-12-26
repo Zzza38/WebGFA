@@ -1,6 +1,7 @@
 // Per-game account saves, save states, and which-key-belongs-to-which-game.
 // Replaces the single users.save_data blob. The old /api/save-data and /api/get-save
 // endpoints keep working through legacyAccountBackup() and importLegacyBackup().
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { db, metadata, users } from "./database.js";
 import games from "./catalog.js";
@@ -110,6 +111,7 @@ const sql = {
     ON CONFLICT(username, unit_id) DO UPDATE SET game = excluded.game, how = excluded.how, updated_at = excluded.updated_at
   `),
   deleteOwner: db.prepare("DELETE FROM save_owners WHERE username = ? AND unit_id = ?"),
+  addAccountId: db.prepare("INSERT OR IGNORE INTO metadata (key, value) VALUES (?, ?)"),
   unmigrated: db.prepare("SELECT username FROM users WHERE save_data IS NOT NULL AND length(save_data) > 2"),
 };
 
@@ -250,12 +252,13 @@ export function migrateAllUsers() {
 
 // Emulator downloads used to be stored as part of a save. Browsers leave them out now (emulatorDownloads in
 // save-units.js), so a stored copy that still has one would never match a browser's copy of the same save. Runs once.
-// A copy with nothing else in it stays as it is.
+// A copy with nothing else in it stays as it is. The name changed when EM_PRELOAD_CACHE joined the list, so it runs again.
 export function dropEmulatorDownloads() {
-  const flag = "saves_without_emulator_downloads";
+  const flag = "saves_without_game_downloads";
   if (metadata.get(flag)) return;
   const holders = db.prepare(`SELECT username, game FROM game_saves
-    WHERE data LIKE '%"name":"ejs-%' OR data LIKE '%"name":"EmulatorJS-%'`).all() as { username: string; game: string }[];
+    WHERE data LIKE '%"name":"ejs-%' OR data LIKE '%"name":"EmulatorJS-%'
+      OR data LIKE '%"name":"EM_PRELOAD_CACHE"%'`).all() as { username: string; game: string }[];
   const store = db.prepare("UPDATE game_saves SET data = ?, hash = ?, size = ? WHERE username = ? AND game = ?");
   db.transaction(() => {
     for (const { username, game } of holders) {
@@ -352,6 +355,13 @@ function requireUser(request: FastifyRequest, reply: FastifyReply): string | nul
       .send({ error: "Log in to keep saves in your account.", guest: true });
     return null;
   }
+  // A page left open from before someone else signed in must not touch their saves. Older pages don't send a name.
+  const expected = body(request).user;
+  if (typeof expected === "string" && expected !== username) {
+    reply.code(409).header("Cache-Control", "private, no-store")
+      .send({ error: "A different account is signed in now. Reload the page and try again.", otherAccount: true });
+    return null;
+  }
   migrateUser(username);
   return username;
 }
@@ -367,9 +377,18 @@ function readOwners(username: string) {
   return owners;
 }
 
+// The random id src/app-logins.ts keeps for each account. Its triggers move it when the account is renamed and drop it when
+// the account is deleted, so a browser can tell a new name from another player.
+export function accountId(username: string) {
+  const key = "app_owner:" + username;
+  if (!metadata.get(key)) sql.addAccountId.run(key, randomUUID());
+  return metadata.get(key);
+}
+
 function overview(username: string) {
   return {
     user: username,
+    id: accountId(username),
     now: Date.now(),
     games: (sql.listSaves.all(username) as GameSaveRow[]).map(summary),
     states: (sql.listStates.all(username) as StateRow[]).map(stateSummary),
@@ -482,7 +501,9 @@ export function registerSaves(fastify: FastifyInstance) {
           };
           sql.putSave.run(row);
           // Reserve the new save first. The previous copy and its replacement commit together.
-          if (existing && backupReason) snapshotAccountCopy(username, existing, backupReason);
+          if (existing && backupReason && snapshotAccountCopy(username, existing, backupReason) === undefined &&
+            // The player agreed to replace this copy because it would be kept.
+            force && existing.hash !== baseHash) throw new StorageFull();
           return { status: "saved", ...summary(row) };
         }).immediate();
         results[game] = outcome;

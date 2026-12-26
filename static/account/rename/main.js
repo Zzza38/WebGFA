@@ -42,6 +42,12 @@ form.addEventListener('submit', async event => {
 });
 
 document.getElementById('logout').addEventListener('click', async () => {
-    try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin', redirect: 'manual' }); } catch { /* still leave */ }
-    location.href = '/login/';
+    alertText.textContent = '';
+    try {
+        const response = await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+        if (response.ok) location.href = '/login/';
+        else alertText.textContent = response.status >= 500 ? 'The site is unavailable. Try again in a moment.' : 'Couldn\'t log you out. Try again.';
+    } catch {
+        alertText.textContent = "Couldn't reach the site. Check your connection and try again.";
+    }
 });

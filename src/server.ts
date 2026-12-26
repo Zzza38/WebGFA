@@ -34,7 +34,7 @@ import { handleApiRequest, handleLogin, toolsPayload } from "./api.js";
 import { getArtworkBundle } from "./artwork.js";
 import { registerWebhook, releaseInfo } from "./release.js";
 import { registerChat } from "./chat.js";
-import { registerSaves } from "./saves.js";
+import { accountId, registerSaves } from "./saves.js";
 import { startLoadFailures } from "./load-failures.js";
 import { registerAppLogins } from "./app-logins.js";
 import { registerWebSsh, SSH_PREFIX } from "./webssh.js";
@@ -426,7 +426,15 @@ registerOffline(fastify, staticRoot, (name, request, reply, game) => serveHtmlFi
 const release = releaseInfo();
 registerWebhook(fastify, webgfaConfig.features.githubAutoPull.pull, handleGitHubWebhook);
 fastify.get("/api/version", async (_request, reply) => reply.header("Cache-Control", "no-store").send(release));
-fastify.post("/login", handleLogin);
+// The login page's script sends the form and reads the answer. Sent without the script, the form has the hidden "page"
+// field and the browser would show the bare answer, so go on to the site or back to the form.
+fastify.post("/login", {
+  onSend: async (request, reply, payload) => {
+    if ((request.body as { page?: unknown } | undefined)?.page !== "1" || reply.statusCode >= 500) return payload;
+    reply.header("Location", reply.statusCode === 200 ? "/" : "/login/#failed").code(303);
+    return "";
+  },
+}, handleLogin);
 
 // API
 fastify.post("/api/game-activity", handleGameActivity);
@@ -490,7 +498,12 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
     return reply.code(404).send();
   }
   if (/^\/games\/vendor-gn\/\d+\/index\.html$/.test(reqPath) && !lookupGame(request.url)) {
-    return reply.code(404).sendFile("404.html");
+    return reply.code(404).header("Cache-Control", "no-store").sendFile("404.html");
+  }
+
+  // OvO links to its folder "1.4.4", which looks like a file. Its page has an address that works.
+  if (/^\/games\/.*\.\d+$/.test(reqPath) && gameAsset(reqPath + "/index.html")) {
+    return reply.code(301).redirect(reqPath + "/index.html");
   }
 
   if (isHtmlRequest(reqPath)) {
@@ -532,7 +545,7 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
       const title = new URL(request.url, "http://localhost").searchParams.get("title") ?? "";
       const visible = gamesFor(admin);
       if (!Object.hasOwn(visible, title) || !visible[title].startsWith("/games/")) {
-        return reply.code(404).sendFile("404.html");
+        return reply.code(404).header("Cache-Control", "private, no-store").sendFile("404.html");
       }
       return reply.header("Cache-Control", "private, no-store").redirect(visible[title]);
     }
@@ -652,12 +665,21 @@ function handleGitHubWebhook() {
   );
 }
 
+function isLoginPage(url: string) {
+  try {
+    return /^\/+login(?:\/|$)/i.test(decodeURIComponent(url.split("?")[0]));
+  } catch {
+    return false;
+  }
+}
+
 async function handleStatistics(
   request: FastifyRequest,
   user: string,
   sessionID: string,
 ) {
-  const fullURL = normalizeLaunchUrl(request.url);
+  // An old copy of the login page, sent before its script loads, puts the password in the address.
+  const fullURL = isLoginPage(request.url) ? "/login/index.html" : normalizeLaunchUrl(request.url);
   // Add to CSV file
   const humanReadableDate = new Date().toLocaleString();
   let body = {
@@ -773,6 +795,11 @@ function panicTag(defer = false) {
 // Save sync and shared ES modules import each other by plain URL. Browsers apply an
 // import map to those imports, so each one loads under its own stamp.
 const saveModules = ["save-sync.js", "save-engine.js", "save-units.js", "game-idb.js", "taste-visit.js", "frame-debug.js", "app-logins.js"].map(name => "/assets/js/" + name);
+// Modules a page's own scripts import. Without a stamp here, an update could run next to an old cached copy.
+const pageModules: Record<string, string[]> = {
+  "/index.html": ["/home-feed.js"],
+  "/admin/index.html": ["/admin/chart-tip.js", "/admin/tables.js", "/admin/covers.js"],
+};
 function saveImportMap(extraModules: string[] = []) {
   const imports = Object.fromEntries([...saveModules, ...extraModules].map(url => [url, stampedAsset(url)]));
   return `<script type="importmap" data-webgfa-saves>${JSON.stringify({ imports })}</script>`;
@@ -903,6 +930,9 @@ async function serveHtmlFile(
           `<meta name="webgfa-catalog" data-games="/api/getGames?v=${gamesVersion}" data-tools="/api/getTools?v=${toolsVersion}" data-artwork="/api/artwork?v=${artVersion}">`,
         );
       }
+    } else if (normalizedPath === "/toolbar.html" && !offline) {
+      // Named like on the home page, so the browser downloads each list once for both.
+      headExtras.push(`<meta name="webgfa-catalog" data-games="/api/getGames?v=${gamesPayload(admin).version}" data-tools="/api/getTools?v=${toolsPayload(admin).version}">`);
     } else if (normalizedPath === "/changeLog/index.html") {
       headExtras.push(`<meta name="webgfa-releases" content="${stampedAsset("/changeLog/releases.json")}">`);
     }
@@ -947,7 +977,9 @@ async function serveHtmlFile(
       const artVersion = getArtworkBundle(staticDir).version;
       headExtras.push(`<meta name="webgfa-artwork" content="/api/artwork?v=${artVersion}">`);
     }
-    if (!offline) headExtras.push(`<meta name="webgfa-user" content="${escapeAttr(user ?? "guest")}">`);
+    // The id tells an account from a later one with the same name (static/assets/js/save-engine.js).
+    const id = signedIn && user ? ` data-id="${accountId(user)}"` : "";
+    if (!offline) headExtras.push(`<meta name="webgfa-user" content="${escapeAttr(user ?? "guest")}"${id}>`);
 
     // Start capturing diagnostics before the page's own scripts. Some games ship without a head tag.
     const head = findTag(html, /<head\b[^>]*>/);
@@ -972,7 +1004,7 @@ async function serveHtmlFile(
     const game = !offline && normalizedPath.startsWith("/games/") && lookupGame(request.url);
     // The save modules import each other; this map gives those imports stamped URLs too.
     // It goes first so it is in place before any module script starts loading.
-    if (!imported || game || offline?.game) filteredTags.unshift(saveImportMap(normalizedPath === "/index.html" ? ["/home-feed.js"] : []));
+    if (!imported || game || offline?.game) filteredTags.unshift(saveImportMap(pageModules[normalizedPath]));
     if (offline?.game) {
       filteredTags.push(`<script type="module" src="${stampedAsset("/assets/js/save-sync.js")}" data-save-game="${encodeURIComponent(offline.game)}"></script>`);
     }

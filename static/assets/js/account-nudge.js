@@ -106,7 +106,7 @@ function buildDialog(emailReady) {
                 <div class="wg-field">
                     <label for="signup-code">Code</label>
                     <input id="signup-code" class="signup-modal__code" name="code" inputmode="numeric" autocomplete="one-time-code"
-                        maxlength="6" pattern="[0-9]{6}" required data-autofocus>
+                        pattern="[0-9]{6}" required data-autofocus>
                 </div>
                 <p class="signup-modal__error" role="alert"></p>
                 <button class="wg-btn wg-btn--block" type="submit">Verify and finish</button>
@@ -126,9 +126,17 @@ function buildDialog(emailReady) {
     const close = () => dialog.close();
     dialog.querySelector(".signup-modal__close").addEventListener("click", close);
     dialog.querySelector(".signup-modal__later").addEventListener("click", close);
-    // Clicking the dimmed backdrop closes it too.
+    // Clicking the dimmed backdrop closes it too. The popup's own edge counts as the dialog as well, and so does
+    // selecting text and letting go outside, so the press has to start on the backdrop.
+    let pressedBackdrop = false;
+    dialog.addEventListener("pointerdown", event => {
+        const box = dialog.getBoundingClientRect();
+        pressedBackdrop = event.target === dialog && (event.clientX < box.left || event.clientX > box.right ||
+            event.clientY < box.top || event.clientY > box.bottom);
+    });
     dialog.addEventListener("click", event => {
-        if (event.target === dialog) close();
+        if (event.target === dialog && pressedBackdrop) close();
+        pressedBackdrop = false;
     });
     if (!emailReady) return dialog;
 

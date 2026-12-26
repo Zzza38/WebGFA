@@ -72,10 +72,18 @@
             window.sdk = lenient({ showBanner: gameStart, play: gameStart });
         },
         poki: function () {
+            // The game mutes in the callback and unmutes once the break is over, so the callback has to run first.
+            function adBreak(before, result) {
+                var start = before && typeof before.onStart === "function" ? function () { before.onStart(); } : before;
+                if (typeof start !== "function") return Promise.resolve(result);
+                return new Promise(function (resolve) {
+                    later(function () { try { start(); } finally { resolve(result); } });
+                });
+            }
             var poki = lenient({
                 init: done, initWithVideoHB: done,
-                commercialBreak: function (before) { if (typeof before === "function") later(before); return Promise.resolve(); },
-                rewardedBreak: function (before) { if (typeof before === "function") later(before); return Promise.resolve(true); },
+                commercialBreak: function (before) { return adBreak(before); },
+                rewardedBreak: function (before) { return adBreak(before, true); },
                 isAdBlocked: function () { return false; },
                 shareableURL: function () { return Promise.resolve(location.href); },
                 getURLParam: function (name) { return new URLSearchParams(location.search).get(name) || ""; },
@@ -126,15 +134,21 @@
         },
         adsense: function () {
             var slots = window.adsbygoogle = window.adsbygoogle || [];
-            slots.loaded = true;
-            slots.push = function () { return 0; };
-            if (typeof window.adBreak !== "function") window.adBreak = window.adConfig = function (options) {
+            var queued = Array.isArray(slots) ? slots.slice() : [];
+            // An H5 ad request (adBreak) or settings (adConfig). A display ad's push({}) has nothing to answer.
+            function answer(options) {
                 if (!options) return;
+                if (typeof options.onReady === "function") later(options.onReady);
                 if (typeof options.beforeReward === "function") later(function () {
                     options.beforeReward(function () { if (typeof options.adViewed === "function") options.adViewed(); });
                 });
                 if (typeof options.adBreakDone === "function") later(function () { options.adBreakDone({ breakStatus: "noAdPreloaded" }); }, 50);
-            };
+            }
+            slots.loaded = true;
+            // Google's own snippet defines adBreak and adConfig in the page and hands each request to push.
+            slots.push = function (request) { answer(request); return 0; };
+            if (typeof window.adBreak !== "function") window.adBreak = window.adConfig = answer;
+            queued.forEach(answer);
         }
     };
 
@@ -201,19 +215,25 @@
 
     // Anything that still slips past (markup parsed from a string, say) is caught as it's added.
     var watching = { childList: true, subtree: true };
+    function inspect(node) {
+        if (node.tagName !== "SCRIPT" && node.tagName !== "IFRAME") return;
+        var rule = ruleFor(node.getAttribute("src"));
+        if (!rule) return;
+        if (node.tagName === "SCRIPT") {
+            node.type = "javascript/blocked";
+            install(rule.kind);
+            node.remove();
+        } else {
+            setAttribute.call(node, "src", "about:blank");
+        }
+    }
     var observer = new MutationObserver(function (records) {
         records.forEach(function (record) {
             record.addedNodes.forEach(function (node) {
-                if (node.nodeType !== 1 || (node.tagName !== "SCRIPT" && node.tagName !== "IFRAME")) return;
-                var rule = ruleFor(node.getAttribute("src"));
-                if (!rule) return;
-                if (node.tagName === "SCRIPT") {
-                    node.type = "javascript/blocked";
-                    install(rule.kind);
-                    node.remove();
-                } else {
-                    setAttribute.call(node, "src", "about:blank");
-                }
+                if (node.nodeType !== 1) return;
+                inspect(node);
+                // Markup added in one go names only its outermost element here.
+                if (node.firstElementChild) node.querySelectorAll("script,iframe").forEach(inspect);
             });
         });
     });

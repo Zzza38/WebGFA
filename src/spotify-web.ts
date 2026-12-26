@@ -194,6 +194,9 @@ const PRIME_HOSTS = [
   "atv-guava-us.amazon.com",
   // The sign-in page's script that encrypts the password before it's sent (Amazon's "Siege")
   "static.siege-amazon.com",
+  // The backup video CDNs (Fastly and an older Akamai one). Both were refused while someone was watching, after
+  // CloudFront slowed down. The rest of fastly-edge.com and akamaihd.net belongs to other companies.
+  "vod-dash-pv.amazon.fastly-edge.com", "avoddashs3ww-a.akamaihd.net",
 ];
 // Instagram (www.instagram.com, /tools/instagram/), seen in real traffic logged out: the home and login page, the
 // sign-up page, a profile and a reel playing (December 2026). The signed-in hosts come from the web app's code.
@@ -282,6 +285,8 @@ const VIDEO_DOMAINS = [
   "pv-cdn.net",
   // Prime Video's Akamai backup (see HOST_PATTERNS). Spotify's audio is on akamaized.net too and stays out.
   ...HOST_PATTERNS,
+  // Its other backups (see PRIME_HOSTS)
+  "vod-dash-pv.amazon.fastly-edge.com", "avoddashs3ww-a.akamaihd.net",
 ];
 const MAX_DENIED_LOGGED = 500;
 
@@ -365,6 +370,9 @@ function configureWisp() {
     stream_limit_per_host: MAX_STREAMS_PER_HOST,
     dns_method: resolveAllowed,
     dns_ttl: 60,
+    // The site's client only speaks version 1. The version 2 handshake reads a text message as a length, so one such as
+    // "500000000" would allocate that many bytes.
+    wisp_version: 1,
     // The site sits behind a reverse proxy, so don't trust forwarded-for headers for anything here.
     parse_real_ip: false,
   });
@@ -401,7 +409,7 @@ interface Connection { user: string; session: string; socket: Duplex }
 const connections = new Set<Connection>();
 
 function refuse(socket: Duplex, status: string) {
-  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => socket.destroy());
 }
 
 function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
@@ -419,7 +427,10 @@ function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   socket.once("close", () => connections.delete(connection));
   socket.on("error", () => {});
   trackRelaySocket(socket);
-  wisp.routeRequest(req, socket, head, videoRelayOptions(user));
+  // wisp-js picks its mode from the address. "/wisp/?x" would open its plain tunnel, which skips the limits in
+  // video-relay.ts and ends the process on an invalid frame.
+  req.url = WISP_PATH;
+  wisp.routeRequest(req, socket, head, videoRelayOptions(user, socket));
 }
 
 // Signing out ends the relay too, not just new connections.

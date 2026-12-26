@@ -18,8 +18,9 @@ const siteKeys = new Set([
 const proxiedStorageKey = /^([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?@/i;
 const proxiedDatabase = /^https?:\/\/[^/@]+@/i;
 // EmulatorJS keeps downloaded cartridges, cores and BIOS files here, up to hundreds of MB. Its "states" database and
-// the /data/saves folder are the real saves.
-const emulatorDownloads = /^(?:ejs-(?:roms|system|bios)|EmulatorJS-(?:roms|core|bios))$/i;
+// the /data/saves folder are the real saves. EM_PRELOAD_CACHE is where Emscripten keeps downloaded game files (400 MB
+// for Doom 3).
+const emulatorDownloads = /^(?:ejs-(?:roms|system|bios)|EmulatorJS-(?:roms|core|bios)|EM_PRELOAD_CACHE)$/i;
 
 export function isGameStorageKey(key) {
     // Ad scripts and storage feature tests write these on every page; they aren't progress.

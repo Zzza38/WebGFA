@@ -24,16 +24,21 @@ function el(tag, props = {}, ...children) {
     return node;
 }
 
+let activeList;
 async function load() {
+    activeList?.abort();
+    const controller = activeList = new AbortController();
     try {
-        const response = await fetch("/api/game-reports" + (showResolved.checked ? "?resolved=1" : ""), { cache: "no-store" });
+        const response = await fetch("/api/game-reports" + (showResolved.checked ? "?resolved=1" : ""), { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error();
         const { reports } = await response.json();
+        if (controller.signal.aborted) return;
         const open = reports.filter(report => !report.resolved_at).length;
         count.hidden = !open;
         count.textContent = open;
         render(reports);
     } catch {
+        if (controller.signal.aborted) return;
         body.replaceChildren(el("p", { className: "in-empty", textContent: "Couldn't load reports. Use Refresh to try again." }));
     }
 }
@@ -63,7 +68,12 @@ function render(reports) {
                 method: "POST", headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ id: report.id, resolved: !fixed }),
             }).catch(() => null);
-            if (response?.ok) load(); else button.disabled = false;
+            if (!response?.ok) {
+                const message = (await response?.json().catch(() => null))?.error ?? "The server didn't answer. Try again.";
+                window.adminDialog({ title: "That didn't work", message, cancel: false });
+                button.disabled = false;
+            }
+            if (response?.ok || response?.status === 404) load();
         });
         list.append(el("li", { className: "report-item" + (fixed ? " is-fixed" : "") },
             el("h3", {}, ownPage ? el("a", { href: report.page_url, target: "_blank", rel: "noopener", textContent: report.page_title }) : report.page_title),

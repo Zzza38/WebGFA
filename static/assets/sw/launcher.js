@@ -23,7 +23,10 @@
       return fetch(new Request(request, { mode: "cors", credentials: "omit" }));
     });
   } catch {
-    self.addEventListener("install", () => self.skipWaiting());
+    // An update without the offline module must not replace a worker that has it. When this install fails, the working
+    // one stays and the browser tries again on a later visit.
+    self.addEventListener("install", event => self.registration?.active
+      ? event.waitUntil(Promise.reject(new Error("The offline module did not load"))) : self.skipWaiting());
     self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
   }
 

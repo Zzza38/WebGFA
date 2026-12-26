@@ -143,13 +143,49 @@ test.after(() => {
 
 test('a missing page shows the 404 page and is not cached', async () => {
   const expected = readFileSync(join(root, 'static/404.html'), 'utf8');
-  for (const path of ['/nope/', '/nope.html', '/games/nope/']) {
+  for (const path of ['/nope/', '/nope.html', '/games/nope/', '/games/vendor-gn/999999/', '/games/catalog/open/?title=nope']) {
     const response = await get(path);
     assert.equal(response.status, 404, path);
     assert.match(response.headers['content-type'], /text\/html/, path);
-    assert.equal(response.headers['cache-control'], 'no-store', path);
+    assert.match(response.headers['cache-control'], /^(?:private, )?no-store$/, path);
     assert.equal(response.body, expected, path);
   }
+});
+
+test('the toolbar names the same game and tool lists as the home page, for players and for admins', async () => {
+  const lists = async (path, cookie) => {
+    const { body, headers } = await get(path, cookie);
+    const tag = body.match(/<meta name="webgfa-catalog"[^>]*>/)?.[0] ?? '';
+    assert.doesNotMatch(tag, /data-public/);
+    assert.match(headers['cache-control'], /^private, /);
+    return [tag.match(/data-games="([^"]+)"/)?.[1], tag.match(/data-tools="([^"]+)"/)?.[1]];
+  };
+  const seen = [];
+  for (const cookie of [undefined, 'uid=boss-session']) {
+    const addresses = await lists('/toolbar.html', cookie);
+    assert.deepEqual(addresses, await lists('/', cookie));
+    for (const address of addresses) {
+      assert.equal((await get(address, cookie)).headers['cache-control'], 'private, max-age=3600', address);
+    }
+    seen.push(...addresses);
+  }
+  assert.equal(new Set(seen).size, 4, 'an admin list has an address of its own');
+  // Its address gives nobody else the admin list, and that answer is not kept.
+  const other = await get(seen[2]);
+  assert.equal(other.headers['cache-control'], 'private, no-cache');
+  assert.equal(JSON.parse(other.body).base.Roblox, undefined);
+  const saved = await get('/offline-page.html?path=' + encodeURIComponent('/toolbar.html'), 'uid=boss-session');
+  assert.equal(saved.status, 200);
+  assert.match(saved.body, /<nav|toolbar/);
+  assert.doesNotMatch(saved.body, /webgfa-catalog/, 'the offline copy is the same for everyone');
+});
+
+test('Messages reads the account list without touching the saves', () => {
+  const source = readFileSync(join(root, 'chat/overlay/src/server/webgfa-identity.ts'), 'utf8');
+  const columns = source.match(/const memberColumns = '([^']+)'/)[1], active = source.match(/const active = "([^"]+)"/)[1];
+  assert.ok(source.includes('SELECT ${memberColumns} FROM users WHERE ${active}`'));
+  const [plan] = db.prepare(`EXPLAIN QUERY PLAN SELECT ${columns} FROM users WHERE ${active}`).all();
+  assert.match(plan.detail, /USING COVERING INDEX idx_users_directory/);
 });
 
 test('the reload check gives no cookie to a visitor without one', async () => {
@@ -285,6 +321,8 @@ test('a new release only gives changed site files a new address and a new ETag',
 });
 
 test('a game with a dot in its folder name gets the tags and counts as played', async () => {
+  // Its folder looks like a file, with or without the slash.
+  for (const end of ['', '/']) assert.equal((await get(dottedGame.replace('/index.html', end))).headers.location, dottedGame);
   const { status, body } = await get(dottedGame);
   assert.equal(status, 200);
   for (const part of ['panic-key.js', '__webgfaAdShield', 'data-save-game="Penguin.io"', 'data-game="Penguin.io"']) assert.ok(body.includes(part), part);
@@ -334,13 +372,49 @@ test('a null byte in a bundle path is a bad request that names no folder', async
 
 test('HEAD answers like GET and records nothing', async () => {
   const plays = () => db.prepare('SELECT * FROM game_popularity ORDER BY 1').all();
-  const log = () => readFileSync(join(dir, 'logs/webgfa.csv'), 'utf8');
+  // The server writes the lines just after it answers, so this waits until no more come.
+  const log = async () => {
+    for (let last; ;) {
+      const now = readFileSync(join(dir, 'logs/webgfa.csv'), 'utf8');
+      if (now === last) return now;
+      last = now;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  };
   const statuses = async method => Promise.all(['/', '/settings/', '/settings', '/games/downloaded/test-even/', '/games/test-plain/index.html', '/tools/calculator/', '/nope/', '/admin/']
     .map(async path => { const { status, headers, body } = await get(path, undefined, method); return { path, status, location: headers.location, cache: headers['cache-control'], empty: method === 'GET' || body === '' }; }));
   const expected = await statuses('GET');
-  const before = [plays(), log()];
+  const before = [plays(), await log()];
   assert.deepEqual(await statuses('HEAD'), expected);
-  assert.deepEqual([plays(), log()], before);
+  assert.deepEqual([plays(), await log()], before);
+});
+
+test('a password in the address of the login page never reaches the request log', async () => {
+  for (const path of ['/login/', '/login/index.html', '/%6cogin/', '/login//']) await get(path + '?username=ann&password=secret1');
+  await get('/settings/?tab=a');
+  // The server writes the line just after it answers.
+  const read = () => readFileSync(join(dir, 'logs/webgfa.csv'), 'utf8');
+  for (let i = 0; i < 50 && !read().includes('?tab=a'); i++) await new Promise(resolve => setTimeout(resolve, 50));
+  const log = read();
+  assert.doesNotMatch(log, /secret1/);
+  assert.match(log, /"\/login\/index\.html"/);
+  assert.match(log, /"\/settings\/index\.html\?tab=a"/, 'other pages keep theirs');
+});
+
+test('a login form sent without its script goes on to the site or back to the form', async () => {
+  const login = async (body, headers) => {
+    const response = await fetch(origin + '/login', { method: 'POST', redirect: 'manual', body: new URLSearchParams(body), headers });
+    return [response.status, response.headers.get('location'), Boolean(response.headers.get('set-cookie')), await response.text()];
+  };
+  assert.deepEqual(await login({ page: '1', username: 'boss', password: 'x' }), [303, '/', true, '']);
+  assert.deepEqual(await login({ page: '1', username: 'boss', password: 'wrong' }), [303, '/login/#failed', false, '']);
+  // What the page's script reads stays as it was.
+  assert.deepEqual(await login({ username: 'boss', password: 'x' }), [200, null, true, 'Login successful']);
+  assert.deepEqual(await login({ username: 'boss', password: 'wrong' }), [401, null, false, 'Invalid credentials']);
+  // The launcher's worker reads the address from its own header.
+  const launcher = await fetch(origin + '/login', { method: 'POST', body: new URLSearchParams({ page: '1', username: 'boss', password: 'x' }),
+    headers: { origin: 'https://education-6f3b91.s3.us-east-2.amazonaws.com' } });
+  assert.deepEqual([launcher.status, launcher.headers.get('x-webgfa-location'), launcher.headers.get('x-webgfa-status')], [200, '/', '303']);
 });
 
 test('saving one game of a shared bundle lists only its own files', async () => {

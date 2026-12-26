@@ -41,7 +41,7 @@ async function revealReadyTitle() {
 
 // Keydown Function (Put any events that happen on a key press here)
 document.addEventListener('keydown', function (event) {
-    if (event.ctrlKey && event.shiftKey && event.key === 'L') {
+    if (event.ctrlKey && event.shiftKey && event.key?.toLowerCase() === 'l') {
         logout();
     }
     // "/" jumps to the catalog search unless the user is already typing somewhere.
@@ -57,17 +57,23 @@ document.addEventListener('keydown', function (event) {
 
 // Fetch stuff from the server
 async function logout() {
+    const status = document.getElementById('logout-status');
+    status.textContent = '';
+    const response = await fetch('/api/logout', { method: 'POST' }).catch(() => null);
+    if (!response?.ok) {
+        status.textContent = 'Couldn’t log you out. Try again.';
+        status.scrollIntoView({ block: 'nearest' });
+        return;
+    }
     localStorage.removeItem('loggedIn');
     // Forget the key that decrypts synced app sign-ins (static/assets/js/app-logins.js).
     await import('/assets/js/app-logins.js').then(() => self.WebGFAAppLogins.forget()).catch(() => {});
-    await fetch('/api/logout', {
-        method: 'POST'
-    });
     window.location.href = "/login";
 }
 
 // ---------- Catalog state ----------
 const searchInput = document.getElementById('searchG');
+const catalogScroll = document.getElementById('catalog-scroll');
 const gameStats = document.getElementById("gameStats");
 const periodLabels = { monthly: "this month", weekly: "this week", allTime: "all time" };
 const compactNumber = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
@@ -75,7 +81,13 @@ const compactNumber = new Intl.NumberFormat(undefined, { notation: "compact", ma
 let allGames = [];
 let allTools = [];
 let allPopGames = [];
+let gamesState = "loading";
 let toolsState = "loading";
+const RESULTS_PAGE = 60;
+let results = [];
+let resultsQuery = "";
+let resultsShown = 0;
+let resultsObserver;
 const gameTiles = new Map();
 const toolTiles = new Map();
 
@@ -262,10 +274,13 @@ async function loadGames() {
     try {
         const { base } = await loadCatalog('games', catalogMeta.public ? null : catalogMeta.games || '/api/getGames');
         allGames = Object.entries(base).map(([name, link]) => ({ name, link }));
+        gamesState = "ready";
         applyPopularity();
         filterGames();
     } catch (e) {
+        gamesState = "failed";
         console.error(e);
+        filterGames();
     }
 }
 async function loadTools() {
@@ -295,7 +310,6 @@ async function loadPopGames() {
 
         allPopGames = Object.keys(games).map(name => ({
             name,
-            link: games[name].url,
             allTime: games[name].allTime,
             monthly: games[name].monthly,
             weekly: games[name].weekly,
@@ -311,11 +325,25 @@ function applyPopularity() {
     const byName = new Map(allPopGames.map(game => [game.name, game]));
     allGames = allGames.map(({ name, link }) => ({ ...byName.get(name), name, link }));
 }
+// Phones type curly apostrophes, and the names have straight ones.
+const plainKey = text => text.toLowerCase().replace(/[‘’]/g, "'");
+const looseKey = text => text.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const nameKeys = new Map();
+function nameKey(name) {
+    if (!nameKeys.has(name)) nameKeys.set(name, { plain: plainKey(plainName(name)), loose: looseKey(plainName(name)) });
+    return nameKeys.get(name);
+}
 function filterGames() {
-    const query = searchInput.value.trim().toLowerCase();
-    const matches = item => plainName(item.name).toLowerCase().includes(query);
+    // The tile under the pointer can go away without a mouseleave.
+    hideStats();
+    const query = plainKey(searchInput.value.trim());
+    // "papas" finds Papa's and "spiderman" finds Spider-Man. Shorter text would match across words, like "eat" in "the attic".
+    const loose = looseKey(query);
+    const matches = item => nameKey(item.name).plain.includes(query) ||
+        loose.length >= 4 && nameKey(item.name).loose.includes(loose);
     feed.updatePanels();
-    if (!document.querySelector('#catalog-panel').hidden) renderGames(allGames.filter(matches));
+    if (document.querySelector('#catalog-panel').hidden) resultsQuery = ""; // Typing the same text again starts at the top.
+    else renderGames(allGames.filter(matches));
     if (!document.querySelector('#tools-panel').hidden) renderTools(query ? allTools.filter(matches) : allTools);
 }
 
@@ -348,38 +376,61 @@ function createCatalogTile(item) {
 }
 
 // Game Link Rendering Code
-function renderGames(games, sortBy = "alphabetical") {
+function gameTile(game) {
+    const key = `${game.name}\u0000${game.link}`;
+    let tile = gameTiles.get(key);
+    if (!tile) {
+        tile = createCatalogTile(game);
+        const meta = document.createElement('span');
+        meta.className = 'tile-meta';
+        tile.querySelector('.tile-caption').append(meta);
+        if (!game.link.startsWith("https://www.xbox.com/")) attachStats(tile);
+        gameTiles.set(key, tile);
+    }
+    tile._game = game;
+    setGameLink(tile, game.link);
+    tile.querySelector('.tile-meta').textContent = tile.target === "_blank" ? tile.title : playsText(game, "monthly");
+    applyArtwork(tile, tile.querySelector('.tile-cover'));
+    return tile;
+}
+// One letter matches most of the catalog, so the rest of the tiles wait until the last one comes near.
+function showMoreResults(amount = RESULTS_PAGE) {
     const gameLinks = document.getElementById('game-links');
-    const period = sortBy === "alphabetical" ? "monthly" : sortBy;
-    const visible = sortGames(games, sortBy).filter(game => isPlayable(game.link));
-
-    const tiles = visible.map(game => {
-        const key = `${game.name}\u0000${game.link}`;
-        let tile = gameTiles.get(key);
-        if (!tile) {
-            tile = createCatalogTile(game);
-            const meta = document.createElement('span');
-            meta.className = 'tile-meta';
-            tile.querySelector('.tile-caption').append(meta);
-            if (!game.link.startsWith("https://www.xbox.com/")) attachStats(tile);
-            gameTiles.set(key, tile);
-        }
-        tile._game = game;
-        setGameLink(tile, game.link);
-        const meta = tile.querySelector('.tile-meta');
-        meta.textContent = tile.target === "_blank" ? tile.title : playsText(game, period);
-        meta.classList.toggle('is-hot', sortBy !== "alphabetical" && (Number(game[period]) || 0) > 0);
-        applyArtwork(tile, tile.querySelector('.tile-cover'));
-        return tile;
-    });
-    gameLinks.replaceChildren(...tiles);
+    gameLinks.append(...results.slice(resultsShown, resultsShown + amount).map(gameTile));
+    resultsShown = Math.min(results.length, resultsShown + amount);
+    resultsObserver.disconnect();
+    if (resultsShown < results.length) resultsObserver.observe(gameLinks.lastElementChild);
+}
+function showResultsTo(top) {
+    while (resultsShown < results.length && catalogScroll.scrollHeight < top + catalogScroll.clientHeight) showMoreResults();
+}
+function renderGames(games) {
+    const visible = sortGames(games, "alphabetical").filter(game => isPlayable(game.link));
+    resultsObserver ??= new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) showMoreResults();
+    }, { root: catalogScroll, rootMargin: '450px 0px' });
+    // Popularity and artwork arrive later and draw the same search again. Keep what was already on the page then.
+    const sameQuery = searchInput.value === resultsQuery;
+    if (!sameQuery) catalogScroll.scrollTop = 0;
+    const amount = sameQuery ? Math.max(RESULTS_PAGE, resultsShown) : RESULTS_PAGE;
+    results = visible;
+    resultsQuery = searchInput.value;
+    resultsShown = 0;
+    document.getElementById('game-links').replaceChildren();
+    showMoreResults(amount);
 
     const total = allGames.filter(game => isPlayable(game.link)).length || visible.length;
     const query = searchInput.value.trim();
     document.getElementById('games-count').textContent = query ? `${visible.length} of ${total}` : String(total || '');
     const empty = document.getElementById('games-empty');
     empty.hidden = visible.length > 0 || !query;
-    empty.textContent = `No games match "${query}". Try the request form below.`;
+    if (allGames.length === 0 && gamesState === "loading") {
+        empty.textContent = "Loading games…";
+    } else if (allGames.length === 0 && gamesState === "failed") {
+        empty.textContent = "Games couldn't load. Reload to try again.";
+    } else {
+        empty.textContent = `No games match "${query}". Try the request form below.`;
+    }
     reloadCustomization();
 }
 function renderTools(tools) {
@@ -427,13 +478,13 @@ document.addEventListener("mousemove", (event) => {
     const { offsetWidth: width, offsetHeight: height } = gameStats;
     const left = event.clientX + gap + width > innerWidth - 8 ? event.clientX - gap - width : event.clientX + gap;
     const top = event.clientY + gap + height > innerHeight - 8 ? event.clientY - gap - height : event.clientY + gap;
-    gameStats.style.left = `${Math.max(8, left) + scrollX}px`;
-    gameStats.style.top = `${Math.max(8, top) + scrollY}px`;
+    gameStats.style.left = `${Math.max(8, left)}px`;
+    gameStats.style.top = `${Math.max(8, top)}px`;
 });
 
 // Run all the necessary functions to initialize
 const feed = createHomeFeed({
-    searchInput, createCatalogTile, setGameLink, applyArtwork, plainName, filterGames, playsText, attachStats,
+    searchInput, createCatalogTile, setGameLink, applyArtwork, plainName, filterGames, playsText, attachStats, hideStats, showResultsTo,
     getGames: () => allGames, getTools: () => allTools,
 });
 searchInput.addEventListener('input', filterGames);

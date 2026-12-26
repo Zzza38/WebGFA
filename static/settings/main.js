@@ -18,7 +18,9 @@ function handleCustomization() {
     let menu = document.getElementById('cus-menu');
     let defaultColors = config.defaultColors;
 
-    if (!localStorage.getItem('cus-mainColor') || localStorage.getItem('cus-mainColor') === localStorage.getItem('cus-bgColor')) {
+    // The site shows its default colors while all of them match (static/assets/js/site.js), so the pickers must too.
+    const saved = Object.keys(defaultColors).map(key => localStorage.getItem(`cus-${key}Color`));
+    if (!saved[0] || saved.every(color => color === saved[0])) {
         Object.values(defaultColors).forEach((color, i) => {
             const keyName = Object.keys(defaultColors)[i];
             localStorage.setItem(`cus-${keyName}Color`, color);
@@ -55,9 +57,16 @@ function resetToDefaultColors() {
     window.WebGFA?.applyCustomization?.();
 }
 function handleColorChange(picker, color) {
-    if (!color) return; // Pickr's "clear" button saves null
+    const name = picker.options.el.id.split('-')[1];
+    if (!color) {
+        // The "clear" button saves null, and so does showing a color that was never saved. Clearing goes back to the
+        // default, which Pickr then saves like any other color.
+        const original = config.defaultColors[name.replace(/Color$/, '')];
+        if (original && localStorage.getItem(`cus-${name}`)) picker.setColor(original);
+        return;
+    }
     let colorValue = color.toHEXA().toString();
-    localStorage.setItem(`cus-${picker.options.el.id.split('-')[1]}`, colorValue);
+    localStorage.setItem(`cus-${name}`, colorValue);
 
     // /assets/js/site.js maps the saved colors onto the theme's CSS variables.
     window.WebGFA?.applyCustomization?.();
@@ -330,13 +339,27 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.setItem('icoAB', preset.icoAB);
         // Save it to the account too, so the launcher, the site and other devices show the same cloak.
         localStorage.setItem('webgfa-cloak-at', String(Date.now()));
+        // The toolbar uploads it later if this fails (static/assets/js/about-blank-navigation.js).
+        const user = document.querySelector('meta[name="webgfa-user"]')?.content;
+        try {
+            // An empty owner is a guest. Older versions kept none, so without one it could be anyone's.
+            const owner = user && user !== 'guest' ? user : '';
+            localStorage.setItem('webgfa-cloak-owner', owner);
+            if (owner) localStorage.setItem('webgfa-cloak-pending', owner);
+            else localStorage.removeItem('webgfa-cloak-pending');
+        } catch { /* full storage: still upload it now */ }
         fetch('/api/cloak', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ title: preset.nameAB, icon: preset.icoAB }),
         }).then(res => res.ok ? res.json() : null)
-            .then(body => { if (body?.cloak) localStorage.setItem('webgfa-cloak-at', String(body.cloak.updatedAt)); })
+            .then(body => {
+                // Another cloak was picked since, and its own upload may have failed.
+                if (!body?.cloak || localStorage.getItem('nameAB') !== preset.nameAB) return;
+                localStorage.setItem('webgfa-cloak-at', String(body.cloak.updatedAt));
+                localStorage.removeItem('webgfa-cloak-pending');
+            })
             .catch(() => {});
         cloakStatus.textContent = `Saved “${key}”.`;
         closeCloaks(true);
@@ -479,6 +502,11 @@ document.head.append(pickrScript);
             say('No changes made.');
             return;
         }
+        // Some on-screen keyboards send no key code, and Ctrl+Alt+Shift+D opens the debug menu (panic-key.js).
+        if (!event.code || (event.code === 'KeyD' && event.ctrlKey && event.altKey && event.shiftKey && !event.metaKey)) {
+            say("That key can't be used. Try another one.", true);
+            return;
+        }
         const combo = { code: event.code, key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey };
         try {
             localStorage.setItem('panicKey', JSON.stringify(combo));
@@ -502,12 +530,14 @@ document.head.append(pickrScript);
     });
 
     offButton.addEventListener('click', () => {
+        stopListening();
         try { localStorage.removeItem('panicKey'); } catch { /* nothing saved to remove */ }
         render();
         say('Panic key turned off.');
     });
 
     function saveUrl(value) {
+        if (panic.capturing) stopListening(); // Safari doesn't focus a clicked button.
         const url = panic.normalizeUrl(value);
         if (!url) {
             say('Enter a full web address, like https://classroom.google.com.', true);
@@ -524,6 +554,12 @@ document.head.append(pickrScript);
         say(`Panic key sends you to ${new URL(url).hostname}.`);
     }
 
+    // Keys typed in the address box are not the panic key.
+    form.addEventListener('focusin', () => {
+        if (!panic.capturing) return;
+        stopListening();
+        say('No changes made.');
+    });
     form.addEventListener('submit', event => {
         event.preventDefault();
         saveUrl(urlInput.value);

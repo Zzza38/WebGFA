@@ -148,6 +148,12 @@
     transition: background-color .15s;
 }
 
+/* The browser skips rows that are off screen, and counts them as high as the cover plus the padding. */
+.sp-tracks > .sp-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 44px;
+}
+
 .sp-row:hover,
 .sp-row:focus-within {
     background: var(--bg-3);

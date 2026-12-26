@@ -20,13 +20,29 @@
     // to the toolbar or site page inside it, since reloading about:blank would empty the tab.
     if (location.href !== "about:blank") {
         let reloadSeen = null;
+        const reloadPage = () => {
+            // The toolbar's frame. A copy saved for offline use can still have it in the document.
+            const frame = document.getElementById("webgfa-page-host")?.shadowRoot?.getElementById("webgfa-page") ?? document.getElementById("webgfa-page");
+            if (frame) {
+                // Come back to the page that is open now, not the one this tab started on.
+                try {
+                    const address = frame.contentDocument?.location.href;
+                    if (address && address !== "about:blank") history.replaceState(null, "", "#page=" + address);
+                } catch { /* A page on another site. */ }
+                // Skip the toolbar's own leave prompt. The game can still ask, and if the player stays, put ours back.
+                const prompt = window.onbeforeunload;
+                window.onbeforeunload = null;
+                setTimeout(() => { window.onbeforeunload ??= prompt; }, 3000);
+            }
+            location.reload();
+        };
         const checkReload = async () => {
             try {
-                const response = await fetch(new URL("/api/reload-signal", home), { cache: "no-cache" });
+                const response = await fetch(new URL("/api/reload-signal", home).href, { cache: "no-cache" });
                 if (!response.ok) return;
                 const { at } = await response.json();
                 if (typeof at !== "number") return;
-                if (reloadSeen !== null && at > reloadSeen) location.reload();
+                if (reloadSeen !== null && at > reloadSeen) reloadPage();
                 reloadSeen = at;
             } catch { /* offline: check again later */ }
         };
@@ -150,7 +166,7 @@
 
     async function load() {
         try {
-            const response = await fetch(new URL("/api/announcements", home));
+            const response = await fetch(new URL("/api/announcements", home).href);
             if (!response.ok) return;
             const { announcements } = await response.json();
             if (Array.isArray(announcements)) render(announcements);
