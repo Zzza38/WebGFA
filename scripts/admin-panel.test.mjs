@@ -112,6 +112,16 @@ test('editing a user only sends what changed', async t => {
   await save(() => page.check('#edit-test'));
   assert.deepEqual(sent('/api/admin-update-permissions').map(body => body.permissions), ['admin,helper', 'helper,test']);
   assert.equal(sent('/api/admin-update-email').length, 1);
+  // The same while the form is open.
+  list[0] = { ...list[0], permissions: 'admin,helper' };
+  await tab('dashboard');
+  await tab('users');
+  await page.locator('.badge-admin').waitFor();
+  await save(async () => {
+    list[0] = { ...list[0], permissions: 'helper' };
+    await page.check('#edit-test');
+  });
+  assert.equal(sent('/api/admin-update-permissions').at(-1).permissions, 'helper,test');
 });
 
 test('the Users list loads each time its tab opens, and an older answer does not replace a newer one', async t => {
@@ -443,8 +453,7 @@ test('flagged scores are written the way the board writes them', async t => {
 });
 
 // site.js decides which text it leaves alone, by the data-exact attribute this page puts on names, passwords and emails.
-const exact = readFileSync(join(root, 'assets/js/site.js'), 'utf8').includes('[data-exact]');
-test('names, passwords and emails with a filtered word can be copied', { skip: !exact && 'site.js does not know data-exact yet' }, async t => {
+test('names, passwords and emails with a filtered word can be copied', async t => {
   const list = [user('game-boy', { password: 'my-game-77', email: 'kid@game.test' })];
   const { page, tab } = await open(t, { '/api/admin-get-users': { users: list } });
   await tab('users');

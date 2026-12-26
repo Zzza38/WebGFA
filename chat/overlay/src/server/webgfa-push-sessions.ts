@@ -21,14 +21,15 @@ export function recordPushSession(db: Db, ownerId: string, endpoint: string, ses
 
 /**
  * Whether a browser's session is still signed in. A signed-out browser keeps its subscription, so notifications
- * resume when the same person signs in and opens Messages. One saved before sessions were recorded counts as signed in.
+ * resume when the same person signs in and opens Messages. One saved before sessions were recorded counts as signed in
+ * while the account is signed in anywhere.
  */
 export function pushSignedIn(db: Db): (subscriptionId: string) => boolean {
   createTable(db);
-  const find = db.prepare(`SELECT s.session_hash, u.google_sub FROM webgfa_push_sessions s
-    JOIN push_subscriptions p ON p.id=s.subscription_id JOIN users u ON u.id=p.owner_id WHERE s.subscription_id=?`);
+  const find = db.prepare(`SELECT s.session_hash, u.google_sub FROM push_subscriptions p JOIN users u ON u.id=p.owner_id
+    LEFT JOIN webgfa_push_sessions s ON s.subscription_id=p.id WHERE p.id=?`);
   return subscriptionId => {
-    const row = find.get(subscriptionId) as { session_hash: string; google_sub: string } | undefined;
-    return !row || sessionsOf(row.google_sub).some(session => hash(session) === row.session_hash);
+    const row = find.get(subscriptionId) as { session_hash: string | null; google_sub: string } | undefined;
+    return !row || sessionsOf(row.google_sub).some(session => !row.session_hash || hash(session) === row.session_hash);
   };
 }

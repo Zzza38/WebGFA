@@ -496,7 +496,8 @@ updateTabAppearance();
         const localName = localStorage.getItem("nameAB");
         const localIcon = localStorage.getItem("icoAB");
         // On a shared browser, a cloak that someone else picked must neither outrank this account's own nor be
-        // saved to it. A cloak picked as a guest has no owner. The tab keeps it until this account has one.
+        // saved to it. A cloak picked as a guest has an empty owner. Without any, an older version saved it for someone.
+        // The tab keeps it until this account has one.
         const owner = localStorage.getItem("webgfa-cloak-owner");
         const theirs = Boolean(signedIn && owner && owner !== user);
         const localAt = theirs ? 0 : Number(localStorage.getItem("webgfa-cloak-at")) || 0;
@@ -518,7 +519,7 @@ updateTabAppearance();
             updateTabAppearance();
         } else if (cloak && cloak.updatedAt === localAt) {
             synced(localAt); // Saved before owners were.
-        } else if (localName && localIcon && signedIn && !theirs && (!cloak || (unsent && localAt > cloak.updatedAt))) {
+        } else if (localName && localIcon && signedIn && !theirs && (owner !== null || !localAt || unsent) && (!cloak || (unsent && localAt > cloak.updatedAt))) {
             // A cloak picked before it was saved to the account, or whose upload failed: upload it once.
             const up = await fetch("/api/cloak", {
                 method: "POST",

@@ -244,6 +244,7 @@ function selfplayOn(data, username) {
 
 let usersRequest = 0;
 let usersLoading = false;
+// Resolves to true once the table shows a fresh list.
 async function loadUsers() {
     const request = ++usersRequest;
     usersLoading = true;
@@ -268,6 +269,7 @@ async function loadUsers() {
             }
         }
         filterUsers();
+        return true;
     } catch (error) {
         if (request !== usersRequest) return;
         console.error('Error loading users:', error);
@@ -556,7 +558,6 @@ async function updateUser(sameForm) {
     const renameRequired = document.getElementById('edit-rename-required').checked;
     const role = document.getElementById('edit-permissions').value;
     const test = document.getElementById('edit-test').checked;
-    const permissions = withRoles(allUsers.find(u => u.username === username)?.permissions, { admin: role === 'admin', test });
     const newPassword = document.getElementById('edit-password').value;
     const email = document.getElementById('edit-email').value.trim();
     // Earlier steps may already be saved, a rename included. Show where the account stands, so saving again works.
@@ -618,6 +619,16 @@ async function updateUser(sameForm) {
 
         // Update permissions
         if (role !== opened.role || test !== opened.test) {
+            // Someone else may have changed the other role since this form opened, so only change what was changed here.
+            const current = await loadUsers() && allUsers.find(u => u.username === username);
+            if (!current) {
+                await fail('Failed to update permissions');
+                return;
+            }
+            const permissions = withRoles(current.permissions, {
+                admin: role === opened.role ? current.permissions.includes('admin') : role === 'admin',
+                test: test === opened.test ? isTestAccount(current.permissions) : test,
+            });
             const response = await fetch('/api/admin-update-permissions', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

@@ -342,10 +342,11 @@ document.addEventListener('DOMContentLoaded', () => {
         // The toolbar uploads it later if this fails (static/assets/js/about-blank-navigation.js).
         const user = document.querySelector('meta[name="webgfa-user"]')?.content;
         try {
-            for (const key of ['webgfa-cloak-owner', 'webgfa-cloak-pending']) {
-                if (user && user !== 'guest') localStorage.setItem(key, user);
-                else localStorage.removeItem(key);
-            }
+            // An empty owner is a guest. Older versions kept none, so without one it could be anyone's.
+            const owner = user && user !== 'guest' ? user : '';
+            localStorage.setItem('webgfa-cloak-owner', owner);
+            if (owner) localStorage.setItem('webgfa-cloak-pending', owner);
+            else localStorage.removeItem('webgfa-cloak-pending');
         } catch { /* full storage: still upload it now */ }
         fetch('/api/cloak', {
             method: 'POST',

@@ -327,5 +327,5 @@ test('this browser remembers whose cloak it has', async t => {
   };
   const storage = { 'webgfa-cloak-owner': 'Amy' };
   assert.deepEqual(await pick({ user: 'Ben', storage }), ['Ben', 'Ben']);
-  assert.deepEqual(await pick({ user: 'guest', storage }), [null, null], 'a guest pick belongs to nobody');
+  assert.deepEqual(await pick({ user: 'guest', storage }), ['', null], 'a guest pick belongs to nobody');
 });

@@ -361,6 +361,9 @@ it('notifications stop for a browser that signed out and for a deleted account',
   assert.deepEqual(await round(), ['older', 'phone']);
   assert.deepEqual(await visit('session-eve-again', 'laptop'), { subscribed: true });
   assert.deepEqual(await round(), ['laptop', 'older', 'phone']);
+  // Signed out everywhere, the older one stops as well.
+  web.prepare("DELETE FROM user_sessions WHERE username='eve'").run();
+  assert.deepEqual(await round(), []);
 
   S.room.send(ids.bob, randomUUID(), 'to everyone');
   const noon = new Date(Date.UTC(2027, 1, 1, 17));

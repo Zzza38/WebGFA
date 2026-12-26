@@ -112,7 +112,7 @@ async function load() {
         // Account unreachable: still show this device.
         snapshot = { ...(await engine.snapshotOverview(null)), accountError: error.message };
     }
-    const { state, groups, account, incomplete } = snapshot;
+    const { state, groups, account, readAt, incomplete } = snapshot;
     const states = await engine.listStates(account ? user : null, account);
 
     const accountGames = new Map((account?.games ?? []).map(entry => [entry.game, entry]));
@@ -123,10 +123,11 @@ async function load() {
         const local = data ? engine.localInfo(state, data, game) : null;
         const remote = accountGames.get(game) ?? null;
         const verdict = user ? engine.compareGame({ local, account: remote, base: base[game] }) : local ? "guest" : "none";
+        const foreign = ["upload", "local-only"].includes(verdict) && engine.mayBeAnothers(state, user, game, data, remote);
         // Newer, but maybe another player's. Without a base the server keeps the account copy it replaces.
-        const unsure = verdict === "upload" && engine.mayBeAnothers(state, user, game, data, remote);
+        const unsure = foreign && verdict === "upload";
         return {
-            game, data, local, remote, unsure, base: unsure ? "" : base[game] ?? "", incomplete: incomplete.has(game),
+            game, data, local, remote, foreign, unsure, base: unsure ? "" : base[game] ?? "", incomplete: incomplete.has(game),
             verdict: unsure ? "conflict" : verdict,
             states: states.filter(entry => entry.game === game),
             log: state.log[game] ?? [],
@@ -137,7 +138,7 @@ async function load() {
         const recent = item => Math.max(item.local?.updatedAt ?? 0, item.remote?.updatedAt ?? 0);
         return recent(b) - recent(a) || gameLabel(a.game).localeCompare(gameLabel(b.game));
     });
-    model = { user, state, groups, account, games, accountError: snapshot.accountError, matcher: await engine.loadMatcher() };
+    model = { user, state, groups, account, readAt, games, accountError: snapshot.accountError, matcher: await engine.loadMatcher() };
     for (const game of [...selected]) if (!names.has(game)) selected.delete(game);
 }
 
@@ -488,10 +489,21 @@ async function uploadGames(games) {
         });
         if (!ok) return;
     }
+    // Replacing one was a question already.
+    const foreign = items.filter(item => item.foreign && !item.remote);
+    if (foreign.length) {
+        const one = foreign.length === 1;
+        const ok = await ask({
+            title: `Is ${names(foreign.map(item => item.game))} yours?`,
+            detail: `Someone else played on this browser, and ${one ? "this save" : "these saves"} may be theirs. Upload ${one ? "it" : "them"} only if you want ${one ? "it" : "them"} in your account.`,
+            action: "Upload to my account",
+        });
+        if (!ok) return;
+    }
     await runTask("Uploading…", async () => {
         const results = await engine.uploadGames(items.map(item => ({
             game: item.game, data: item.data, updatedAt: item.local.updatedAt, force: risky.includes(item), baseHash: item.base,
-        })), model.user);
+        })), model.user, model.readAt);
         const values = Object.values(results);
         const stale = Object.entries(results).filter(([, result]) => result.status === "stale").map(([game]) => game);
         const conflicts = Object.entries(results).filter(([, result]) => result.status === "conflict").map(([game]) => game);

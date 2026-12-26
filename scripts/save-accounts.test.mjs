@@ -35,6 +35,9 @@ const account = name => {
   return username;
 };
 const stored = (username, game) => JSON.parse(db.prepare('SELECT data FROM game_saves WHERE username = ? AND game = ?').pluck().get(username, game) ?? 'null')?.localStorage ?? null;
+const states = username => db.prepare('SELECT data FROM save_states WHERE username = ?').pluck().all(username);
+const give = (username, game, data) => app.inject({ method: 'POST', url: '/api/saves/upload', cookies: { uid: 'session-' + username },
+  payload: { games: [{ game, data: { localStorage: data }, updatedAt: Date.now() - 86400_000 }] } });
 async function until(check, what) {
   for (let i = 0; i < 100; i++) {
     if (await check()) return;
@@ -49,7 +52,7 @@ async function computer(t) {
   const context = await browser.newContext();
   context.setDefaultTimeout(10_000);
   t.after(() => context.close());
-  const device = { user: null, uploads: 0, checks: 0, owners: 0, offline: false, beforeUpload: null, inline: '', session: null };
+  const device = { user: null, uploads: 0, checks: 0, owners: 0, offline: false, beforeUpload: null, answerUpload: null, inline: '', session: null };
   await context.route('**/*', async route => {
     const request = route.request();
     const { pathname, search } = new URL(request.url());
@@ -59,6 +62,8 @@ async function computer(t) {
     if (pathname === '/page') return route.fulfill({ contentType: 'text/html', body: meta + '<body><script type="module" src="/assets/js/save-sync.js"></script>' });
     const game = Object.keys(catalog).find(name => catalog[name] === pathname);
     if (game) return route.fulfill({ contentType: 'text/html', body: `${meta}<script>${device.inline}</script><script type="module" src="/assets/js/save-sync.js" data-save-game="${game}"></script>` });
+    // A page of a game that the catalog doesn't list, so nothing names its game.
+    if (pathname === '/games/alpha/settings.html') return route.fulfill({ contentType: 'text/html', body: meta + '<script type="module" src="/assets/js/save-sync.js"></script>' });
     if (pathname === '/api/getGames') return route.fulfill({ json: { base: catalog } });
     if (pathname === '/api/get-user') return route.fulfill({ json: { user: device.user ?? 'guest' } });
     if (pathname.startsWith('/api/')) {
@@ -68,6 +73,7 @@ async function computer(t) {
       if (pathname === '/api/saves/upload') { device.uploads++; device.beforeUpload?.(); }
       const reply = await app.inject({ method: request.method(), url: pathname + search, cookies: { uid: 'session-' + (device.session ?? device.user) },
         ...(request.postData() ? { payload: request.postDataJSON() } : {}) });
+      if (pathname === '/api/saves/upload') await device.answerUpload;
       return route.fulfill({ status: reply.statusCode, contentType: 'application/json', body: reply.body });
     }
     const body = await readFile(new URL('../static' + pathname, import.meta.url), 'utf8');
@@ -91,8 +97,7 @@ test('another player signing in is asked before saves already here go to their a
     const { device, visit } = await computer(t);
     const [alice, bob] = [account('alice'), account('bob')];
     // Bob has an older Beta of his own.
-    await app.inject({ method: 'POST', url: '/api/saves/upload', cookies: { uid: 'session-' + bob },
-      payload: { games: [{ game: 'Beta', data: { localStorage: { 'beta-best': '5' } }, updatedAt: Date.now() - 86400_000 }] } });
+    await give(bob, 'Beta', { 'beta-best': '5' });
 
     // What a guest played before signing in the first time still goes up on its own.
     let page = await visit('/games/alpha/');
@@ -158,8 +163,7 @@ test("a returning player's save is not replaced by what someone else played mean
   const [alice, bob] = [account('alice'), account('bob')];
   // What the Save Data Manager does when a player picks the account copy.
   const load = (page, user) => page.evaluate(async user => (await import('/assets/js/save-engine.js')).loadCopies(['Alpha'], user), user);
-  await app.inject({ method: 'POST', url: '/api/saves/upload', cookies: { uid: 'session-' + bob },
-    payload: { games: [{ game: 'Alpha', data: { localStorage: { 'alpha-best': '5' } }, updatedAt: Date.now() - 86400_000 }] } });
+  await give(bob, 'Alpha', { 'alpha-best': '5' });
   device.user = alice;
   let page = await visit('/games/alpha/');
   await play(page, 'alpha-best', '90000');
@@ -171,6 +175,9 @@ test("a returning player's save is not replaced by what someone else played mean
   page = await visit('/page');
   await load(page, bob);
   assert.equal(await page.evaluate(() => localStorage.getItem('alpha-best')), '5');
+  // The backup of the copy that was here isn't his, so it stays in this browser.
+  const backups = await page.evaluate(async () => (await (await import('/assets/js/save-engine.js')).listStates(null)).map(state => state.game));
+  assert.deepEqual([backups, states(bob)], [['Alpha'], []]);
   await page.goto(base + '/games/alpha/');
   await page.waitForFunction(() => window.__webgfaSaveSync);
   await play(page, 'alpha-best', '6');
@@ -203,7 +210,7 @@ test('a second player without a save of their own', async t => {
   // Bob saves the copy he found here to his account as well. Alice still plays on from hers.
   page = await open(bob, '/page');
   await page.getByRole('button', { name: 'Save all' }).click();
-  await until(async () => (await tracked(page)).holders.Alpha === bob, "Bob's upload");
+  await until(async () => (await tracked(page)).holders.Alpha?.user === bob, "Bob's upload");
   await page.close();
   page = await open(alice);
   await play(page, 'alpha-best', '90001');
@@ -232,7 +239,7 @@ test('a second player without a save of their own', async t => {
   await page.getByRole('button', { name: 'Upload to account' }).last().click();
   await page.getByRole('button', { name: 'Replace account save' }).click();
   await until(() => stored(alice, 'Alpha')['alpha-best'] === '5', 'the upload she chose');
-  assert.ok(db.prepare('SELECT data FROM save_states WHERE username = ?').pluck().all(alice).some(data => data.includes('90001')), 'the replaced copy is kept');
+  assert.ok(states(alice).some(data => data.includes('90001')), 'the replaced copy is kept');
 });
 
 test('a game left open does not save into the next account', async t => {
@@ -271,6 +278,103 @@ test('a game left open does not save into the next account', async t => {
     await game.reload();
     await until(() => stored(alice, 'Alpha')['alpha-level'] === '10', 'her progress once she is back');
   }
+});
+
+test('a game left open that saves for the first time does not save into the next account', async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  await give(bob, 'Alpha', { 'alpha-best': '5' });
+  device.user = alice;
+  const games = [await visit('/games/alpha/'), await visit('/games/gamma/')];
+  device.user = bob;
+  const page = await visit('/page');
+  await sync(device).catch(() => {});
+  await play(games[0], 'alpha-best', '90000');
+  await play(games[1], 'gamma-best', '42');
+  await page.getByText("This device has saves for 1 game your account doesn't have.").waitFor();
+  await pause(2500);
+  assert.deepEqual([stored(bob, 'Alpha'), stored(bob, 'Gamma')], [{ 'alpha-best': '5' }, null]);
+  // The manager says so as well before it uploads one.
+  await page.goto(base + '/tools/fileSave/');
+  await page.getByText('Gamma', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Upload to account' }).last().click();
+  await page.getByText('Is Gamma yours?').waitFor();
+  assert.equal(stored(bob, 'Gamma'), null);
+  await page.getByRole('button', { name: 'Upload to my account' }).click();
+  await until(() => stored(bob, 'Gamma'), 'the upload he chose');
+});
+
+test('an upload that is answered late does not hide who played meanwhile', async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  let answer;
+  device.answerUpload = new Promise(done => { answer = done; });
+  device.user = alice;
+  const hers = await visit('/games/alpha/');
+  await play(hers, 'alpha-best', '90000');
+  await until(() => stored(alice, 'Alpha'), "Alice's upload");
+  device.user = bob;
+  const his = await visit('/games/alpha/');
+  await play(his, 'alpha-best', '4');
+  await pause(300);
+  answer();
+  await until(async () => (await tracked(his)).holders.Alpha, 'the answer');
+  await hers.close();
+  await his.close();
+  device.user = alice;
+  await visit('/page');
+  await pause(3500);
+  assert.deepEqual(stored(alice, 'Alpha'), { 'alpha-best': '90000' });
+});
+
+test("a game's other pages, and restoring without the account, count for the player who is there", async t => {
+  for (const restore of [false, true]) {
+    const { device, visit } = await computer(t);
+    const [alice, bob] = [account('alice'), account('bob')];
+    device.user = alice;
+    const path = restore ? '/games/alpha/' : '/games/alpha/settings.html';
+    let page = await visit(path);
+    await play(page, 'alpha-best', '90000');
+    await until(() => stored(alice, 'Alpha'), "Alice's upload");
+    await page.close();
+    device.user = bob;
+    page = await visit(path);
+    await play(page, 'alpha-best', '4');
+    await pause(500);
+    if (restore) await page.evaluate(async () => {
+      // What the Save Data Manager does while it can't reach the account.
+      const engine = await import('/assets/js/save-engine.js');
+      await engine.applyGame('Alpha', { localStorage: { 'alpha-best': '3' }, cookies: {}, databases: [] }, { from: 'state' }, null);
+    });
+    await page.close();
+    device.user = alice;
+    await visit('/page');
+    await pause(3500);
+    assert.deepEqual(stored(alice, 'Alpha'), { 'alpha-best': '90000' });
+  }
+});
+
+test('a new account with the name of a deleted one does not get its progress', async t => {
+  const { device, visit } = await computer(t);
+  const alice = account('alice');
+  device.user = alice;
+  let page = await visit('/games/alpha/');
+  await play(page, 'alpha-best', '90000');
+  await until(() => stored(alice, 'Alpha'), 'the first upload');
+  await page.close();
+  users.delete(alice);
+  db.prepare('DELETE FROM game_saves WHERE username = ?').run(alice);
+  users.create({ username: alice, password: 'unused', session_id: 'session-' + alice });
+  page = await visit('/games/alpha/');
+  await play(page, 'alpha-best', '90001');
+  await sync(device);
+  await pause(2500);
+  assert.equal(stored(alice, 'Alpha'), null);
+  // Games the new player starts sync like always.
+  await page.goto(base + '/games/beta/');
+  await page.waitForFunction(() => window.__webgfaSaveSync);
+  await play(page, 'beta-best', '1');
+  await until(() => stored(alice, 'Beta'), 'a game of their own');
 });
 
 test('a game that saves while it loads, opened right after signing in, belongs to the new player', async t => {

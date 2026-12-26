@@ -431,6 +431,19 @@ test('Save states stops when another account signed in after the page opened', a
     assert.equal(await page.evaluate(() => localStorage.getItem('webgfa.saves')), null);
 });
 
+test("Save states shows nothing of another account that signed in elsewhere", async t => {
+    const { page, at, go } = await open(t, {
+        head: '<meta name="webgfa-user" content="alice">',
+        pages: { '/games/slope/': game('alice'), '/api/get-user': { user: 'bob' },
+            '/api/saves': { user: 'bob', games: [], states: [{ game: 'Slope', id: 15, name: "Bob's state", createdAt: 1 }] } },
+    });
+    await at(base + '/');
+    await go('/games/slope/');
+    await page.locator('#page-states').click();
+    await page.getByText('A different account is signed in now. Reload the page and try again.').waitFor();
+    assert.equal(await page.getByText("Bob's state").count(), 0);
+});
+
 test('Save states says so when its module fails to load', async t => {
     const { page, at, go } = await open(t, { pages: { '/games/slope/': game(), '/assets/js/save-engine.js': route => route.abort() } });
     const errors = [];
@@ -515,14 +528,15 @@ for (const [name, marker, uploads] of [['its own', 'ann', 1], ["someone else's",
 for (const [name, owner, cloak, expected] of [
     ['an older cloak of its own', 'amy', { title: 'Edpuzzle', icon: '/edpuzzle.ico', updatedAt: 1000 }, { posts: 0, shown: 'Edpuzzle', at: '1000', owner: 'ann' }],
     ['no cloak', 'amy', null, { posts: 0, shown: 'Google', at: '2000', owner: 'amy' }],
-    ['no cloak, and one a guest picked,', null, null, { posts: 1, shown: 'Google', at: '3000', owner: 'ann' }],
+    ['no cloak, and one a guest picked,', '', null, { posts: 1, shown: 'Google', at: '3000', owner: 'ann' }],
+    ['no cloak, and one from before owners were saved,', null, null, { posts: 0, shown: 'Google', at: '2000', owner: null }],
     ['the same cloak from before owners were saved', null, { title: 'Google', icon: '/google.ico', updatedAt: 2000 }, { posts: 0, shown: 'Google', at: '2000', owner: 'ann' }],
 ]) {
     test(`an account with ${name} on a browser with ${owner ? "someone else's" : "nobody's"} cloak`, async t => {
         let posts = 0;
         const { page } = await open(t, {
             head: '<meta name="webgfa-user" content="ann">',
-            storage: { nameAB: 'Google', icoAB: '/google.ico', 'webgfa-cloak-at': '2000', ...(owner && { 'webgfa-cloak-owner': owner }) },
+            storage: { nameAB: 'Google', icoAB: '/google.ico', 'webgfa-cloak-at': '2000', ...(owner !== null && { 'webgfa-cloak-owner': owner }) },
             pages: { '/api/cloak': route => {
                 if (route.request().method() === 'GET') return route.fulfill({ json: { signedIn: true, cloak } });
                 posts++;

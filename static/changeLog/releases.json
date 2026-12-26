@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.211",
+    "date": "2026-12-26",
+    "notes": [
+      "On a shared browser, a game another player left open no longer saves into your account, not even the first time it saves.",
+      "Loading your account save no longer puts the previous player's progress into your save states. The copy stays in the browser for them.",
+      "The Save Data Manager asks before it uploads a save that may be someone else's.",
+      "Message notifications you turned on long ago stop once you are logged out everywhere."
+    ]
+  },
+  {
     "version": "2.0.210",
     "date": "2026-12-26",
     "note": "Behind the scenes, new versions of the site install again without a manual workaround."
