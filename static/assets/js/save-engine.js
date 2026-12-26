@@ -1156,9 +1156,10 @@ export async function removeGameFromDevice(game, user) {
     if (!initialMine || isEmptyData(initialMine)) return;
     await createState({ user, game, name: "Before deleting from this device", data: initialMine, auto: true });
     const matcher = await loadMatcher();
-    // A guest can be anyone, so nobody is named. Without an answer from the server it is still the page's account.
-    const guest = await window.WebGFA?.getUser?.() === "guest";
-    const player = user ?? await currentUser() ?? (guest ? null : pageAccount());
+    // A guest can be anyone, so nobody is named. Without an answer from the server, asked twice, it is the page's account.
+    const ask = () => window.WebGFA?.getUser?.() ?? currentUser();
+    const answer = user ?? await ask() ?? await ask();
+    const player = answer === "guest" ? null : answer ?? pageAccount();
     await withLock(async () => {
         const state = readState();
         const { data: current, unreadable: nowUnreadable } = await captureAgain(initialMine);

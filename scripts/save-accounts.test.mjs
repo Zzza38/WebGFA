@@ -579,26 +579,34 @@ test('after a player deletes a save, only the other player is asked about a new 
 });
 
 test('a save someone deleted without signing in is not replaced by a new start', async t => {
-  const { device, visit } = await computer(t);
-  const alice = account('alice');
-  device.user = alice;
-  let page = await visit('/games/alpha/');
-  await play(page, 'alpha-best', '90000');
-  await until(() => stored(alice, 'Alpha'), "Alice's upload");
-  await pause(300);
-  await page.close();
-  device.user = null;
-  page = await visit('/page');
-  await page.evaluate(async () => (await import('/assets/js/save-engine.js')).removeGameFromDevice('Alpha', null));
-  await page.close();
-  device.user = alice;
-  page = await visit('/games/alpha/');
-  await play(page, 'alpha-best', '1');
-  await pause(300);
-  await page.close();
-  page = await visit('/page');
-  await page.getByText('Alpha has a different save here than in your account.').waitFor();
-  assert.deepEqual(stored(alice, 'Alpha'), { 'alpha-best': '90000' });
+  // The second time on a page she left open, where the first check of who is signed in fails.
+  for (const stale of [false, true]) {
+    const { device, visit } = await computer(t);
+    const alice = account('alice');
+    device.user = alice;
+    let page = await visit('/games/alpha/');
+    await play(page, 'alpha-best', '90000');
+    await until(() => stored(alice, 'Alpha'), "Alice's upload");
+    await pause(300);
+    await page.close();
+    if (!stale) device.user = null;
+    page = await visit('/page');
+    await page.evaluate(async stale => {
+      const engine = await import('/assets/js/save-engine.js');
+      const answers = stale ? [null] : [];
+      window.WebGFA.getUser = async () => answers.length ? answers.shift() : 'guest';
+      await engine.removeGameFromDevice('Alpha', null);
+    }, stale);
+    await page.close();
+    device.user = alice;
+    page = await visit('/games/alpha/');
+    await play(page, 'alpha-best', '1');
+    await pause(300);
+    await page.close();
+    page = await visit('/page');
+    await page.getByText('Alpha has a different save here than in your account.').waitFor();
+    assert.deepEqual(stored(alice, 'Alpha'), { 'alpha-best': '90000' });
+  }
 });
 
 test('a player who deletes their own save during an outage starts over without questions', async t => {
