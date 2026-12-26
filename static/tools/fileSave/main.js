@@ -130,7 +130,7 @@ async function load() {
         const local = data ? engine.localInfo(state, data, game) : null;
         const remote = accountGames.get(game) ?? null;
         const verdict = user ? engine.compareGame({ local, account: remote, base: base[game] }) : local ? "guest" : "none";
-        const foreign = ["upload", "local-only"].includes(verdict) && engine.mayBeAnothers(state, user, game, data, remote);
+        const foreign = ["upload", "local-only"].includes(verdict) && engine.mayBeAnothers(state, user, game, data);
         // Newer, but maybe another player's. Without a base the server keeps the account copy it replaces.
         const unsure = foreign && verdict === "upload";
         return {

@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.216",
+    "date": "2026-12-26",
+    "notes": [
+      "If someone deletes your save from a shared browser, starting that game over no longer replaces your account save without asking.",
+      "The first visit after an update asks about any game more than one player saved in that browser."
+    ]
+  },
+  {
     "version": "2.0.215",
     "date": "2026-12-26",
     "notes": [

@@ -1013,10 +1013,9 @@ export async function listStates(user, account = null) {
 }
 
 // A copy that may be another player's stays in this browser, where they can find it, instead of going into this account.
-// `remote` is the account's copy.
-export async function createState({ user, game, name, data, auto = false, fromAccount = false, remote }) {
+export async function createState({ user, game, name, data, auto = false, fromAccount = false }) {
     if (user && !fromAccount && needsPlayerMatcher(readState())) await loadMatcher();
-    if (user && (fromAccount || !mayBeAnothers(readState(), user, game, data, remote))) {
+    if (user && (fromAccount || !mayBeAnothers(readState(), user, game, data))) {
         const result = await api("/api/saves/states", {
             action: "create", game, name, auto, source: currentSource(), user,
             ...(fromAccount ? { from: "account" } : { data }),
@@ -1076,10 +1075,7 @@ export async function applyGame(game, incoming, meta, user) {
     const initialHash = hashData(initialMine);
     if (!isEmptyData(initialMine) && initialHash !== hashData(clean)) {
         try {
-            await createState({
-                user, game, name: `Before ${meta.label ?? "loading another copy"}`, data: initialMine, auto: true,
-                remote: meta.from === "account" ? { hash: hashData(clean) } : undefined,
-            });
+            await createState({ user, game, name: `Before ${meta.label ?? "loading another copy"}`, data: initialMine, auto: true });
         } catch (error) {
             console.warn("Couldn't keep a backup snapshot", error);
             throw new Error("Couldn't keep a backup of this device's copy first, so nothing was changed. " + (error.message ?? ""));
@@ -1155,6 +1151,7 @@ export async function removeGameFromDevice(game, user) {
     if (!initialMine || isEmptyData(initialMine)) return;
     await createState({ user, game, name: "Before deleting from this device", data: initialMine, auto: true });
     const matcher = await loadMatcher();
+    const player = user ?? await currentUser() ?? lastPlayer();
     await withLock(async () => {
         const state = readState();
         const { data: current, unreadable: nowUnreadable } = await captureAgain(initialMine);
@@ -1175,8 +1172,7 @@ export async function removeGameFromDevice(game, user) {
                     const now = Date.now();
                     for (const unit of listUnits(mine)) delete next.units[unit.id];
                     if (next.gameEvents) delete next.gameEvents[game];
-                    // Whoever plays it next starts over.
-                    next.holders[game] = { user: null, at: now };
+                    next.holders[game] = { user: null, deletedBy: player, at: now };
                     forgetPlayers(next, [game]);
                     addLog(next, game, "Deleted from this device (a copy was kept as a save state)", now);
                 }
@@ -1264,7 +1260,10 @@ function renameUser(state, from, to) {
     if (state.linked[from]) state.linked[to] ??= state.linked[from];
     delete state.synced[from];
     delete state.linked[from];
-    for (const holder of Object.values(state.holders)) if (holder.user === from) holder.user = to;
+    for (const holder of Object.values(state.holders)) {
+        if (holder.user === from) holder.user = to;
+        if (holder.deletedBy === from) holder.deletedBy = to;
+    }
     // A game left open keeps noting the old name.
     for (const name of Object.keys(state.renamed)) if (state.renamed[name] === from) state.renamed[name] = to;
     state.renamed[from] = to;
@@ -1309,7 +1308,9 @@ export const noteUser = (user, { id, before } = {}) => updateState(state => {
         state.ownersDirty = true;
         armUploadDue(state);
     }
-    const signedIn = state.signedIn ??= { user, before: [] };
+    // Older versions didn't keep who signed in. With more than one account here, what was never uploaded can be anyone's.
+    const shared = Object.keys(state.synced).some(name => name !== user);
+    const signedIn = state.signedIn ??= { user, before: shared ? before ?? Object.keys(state.units) : [] };
     const oldName = id && state.names[id] !== user ? state.names[id] : undefined;
     if (id) {
         state.names[id] = user;
@@ -1330,23 +1331,18 @@ function retireName(state, user, name) {
 
 // True when the copy here may be another player's: someone else played it since the last sync, or it is someone else's
 // and not the very copy this account synced too. When nobody is known to have it, a piece from before this account signed
-// in counts, unless the game was deleted here since. `remote` is the account's copy.
-export function mayBeAnothers(state, user, game, data, remote) {
+// in counts. A deleted game starts over, which someone with a copy in their account only knows if they deleted it.
+export function mayBeAnothers(state, user, game, data) {
     if (playersOf(state, game).some(name => name !== user)) return true;
     const mine = state.synced[user]?.[game];
     const holder = state.holders[game]?.user;
-    if (holder === null) return false;
+    if (holder === null) return mine !== undefined && state.holders[game].deletedBy !== user;
     if (holder) return holder !== user && (mine === undefined || state.synced[holder]?.[game] !== mine);
-    // A name from before ids were kept may be this account's old one. It is when it synced the very copy the account has.
-    const known = Object.values(state.names);
-    const others = Object.entries(state.synced).filter(([name, games]) => name !== user && games[game] !== undefined);
-    const oldName = Boolean(remote) && others.some(([name, games]) => !known.includes(name) && games[game] === remote.hash);
-    // Older versions kept no holder. If someone else synced a different copy, this could have started as theirs.
-    if (mine !== undefined) return hashData(data) !== mine && others.some(([, games]) => games[game] !== mine);
-    if (others.length) return !oldName;
+    // Older versions kept no holder. If someone else synced this game here, only the very copy this account synced is safe.
+    if (Object.entries(state.synced).some(([name, games]) => name !== user && games[game] !== undefined)) return hashData(data) !== mine;
+    if (mine !== undefined) return false;
     const before = state.signedIn?.before ?? [];
-    if (!before.length || !listUnits(data).some(unit => !unit.shared && (before.includes(unit.id) || before.includes(writeKeyForUnit(unit))))) return false;
-    return true;
+    return listUnits(data).some(unit => !unit.shared && (before.includes(unit.id) || before.includes(writeKeyForUnit(unit))));
 }
 
 // `incomplete` lists games whose data here is only partly readable. Never upload those.

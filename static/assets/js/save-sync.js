@@ -859,7 +859,7 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
             const local = engine.localInfo(state, data, game);
             const remote = accountGames.get(game);
             const verdict = engine.compareGame({ local, account: remote, base: base[game] });
-            const ask = verdict !== "same" && engine.mayBeAnothers(state, user, game, data, remote);
+            const ask = verdict !== "same" && engine.mayBeAnothers(state, user, game, data);
             if (verdict === "same") same[game] = local.hash;
             else if (verdict === "upload" && ask) offer.conflicts.push({ game, local, remote });
             else if (verdict === "upload") uploads.push({ game, data, updatedAt: local.updatedAt, baseHash: base[game] ?? "" });

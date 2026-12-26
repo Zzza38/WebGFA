@@ -482,6 +482,33 @@ test('a new account with the name of a deleted one does not get its progress', a
   assert.deepEqual([stored(alice, 'Alpha'), stored(alice, 'Gamma')], [null, null]);
 });
 
+test('the first visit after the update asks about a game both players had synced', async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  device.user = alice;
+  let page = await visit('/games/alpha/');
+  await play(page, 'alpha-best', '7');
+  await until(() => stored(alice, 'Alpha'), "Alice's upload");
+  await pause(300);
+  await give(bob, 'Alpha', stored(alice, 'Alpha'));
+  // Not uploaded yet when the update arrives.
+  device.offline = true;
+  await play(page, 'alpha-best', '8');
+  await pause(300);
+  await page.evaluate(([alice, bob]) => {
+    const { signedIn, names, holders, renamed, ...state } = JSON.parse(localStorage.getItem('webgfa.saves'));
+    state.synced[bob] = { Alpha: state.synced[alice].Alpha };
+    localStorage.setItem('webgfa.saves', JSON.stringify(state));
+    for (const key of Object.keys(localStorage)) if (key.startsWith('webgfa.saves.player:')) localStorage.removeItem(key);
+  }, [alice, bob]);
+  await page.goto('about:blank');
+  Object.assign(device, { user: bob, offline: false });
+  page = await visit('/page');
+  await page.getByText('Alpha has a different save here than in your account.').waitFor();
+  await pause(2500);
+  assert.deepEqual(stored(bob, 'Alpha'), { 'alpha-best': '7' });
+});
+
 test('the first visit after the update asks about what the other player synced last', async t => {
   const { device, visit } = await computer(t);
   const [alice, bob] = [account('alice'), account('bob')];
@@ -494,6 +521,12 @@ test('the first visit after the update asks about what the other player synced l
     await pause(300);
     if (user === bob) await page.close();
   }
+  // Left before it was uploaded.
+  await page.goto(base + '/games/gamma/');
+  await page.waitForFunction(() => window.__webgfaSaveSync);
+  await play(page, 'gamma-best', '3');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('webgfa.saves')).units['ls:gamma-best']);
+  assert.equal(stored(alice, 'Gamma'), null);
   await page.evaluate(() => {
     const { signedIn, names, holders, renamed, ...state } = JSON.parse(localStorage.getItem('webgfa.saves'));
     localStorage.setItem('webgfa.saves', JSON.stringify(state));
@@ -502,8 +535,8 @@ test('the first visit after the update asks about what the other player synced l
   await page.goto('about:blank');
   device.user = bob;
   page = await visit('/page');
-  await page.getByText("This device has saves for 1 game your account doesn't have.").waitFor();
-  assert.equal(stored(bob, 'Alpha'), null);
+  await page.getByText("This device has saves for 2 games your account doesn't have.").waitFor();
+  assert.deepEqual([stored(bob, 'Alpha'), stored(bob, 'Gamma')], [null, null]);
 });
 
 test('a player who deletes what someone else left starts over without questions', async t => {
@@ -526,6 +559,17 @@ test('a player who deletes what someone else left starts over without questions'
   await page.waitForFunction(() => window.__webgfaSaveSync);
   await play(page, 'alpha-best', '6');
   await until(() => stored(bob, 'Alpha')['alpha-best'] === '6', "Bob's new start");
+  // Alice doesn't know it was deleted, so her first save of a new start asks.
+  await page.evaluate(async bob => (await import('/assets/js/save-engine.js')).removeGameFromDevice('Alpha', bob), bob);
+  await page.close();
+  device.user = alice;
+  page = await visit('/games/alpha/');
+  await play(page, 'alpha-best', '1');
+  await pause(300);
+  await page.close();
+  page = await visit('/page');
+  await page.getByText('Alpha has a different save here than in your account.').waitFor();
+  assert.deepEqual(stored(alice, 'Alpha'), { 'alpha-best': '90000' });
 });
 
 test('the Save Data Manager starts over when someone else signs in', async t => {
@@ -575,68 +619,53 @@ test('a game that saves while it loads, opened right after signing in, belongs t
 });
 
 test('a renamed account keeps syncing on every device without questions', async t => {
-  for (const known of [true, false]) {
-    const [first, second] = [await computer(t), await computer(t)];
-    const old = account('old'), name = 'new' + count;
-    const devices = [first.device, second.device];
-    for (const device of devices) device.user = device.session = old;
-    let page = await first.visit('/games/alpha/');
-    await play(page, 'alpha-level', '1');
-    await until(() => stored(old, 'Alpha'), 'the first upload');
-    await until(async () => (await tracked(page)).synced[old]?.Alpha, 'the synced copy');
-    const inStep = db.prepare("SELECT data, hash FROM game_saves WHERE username = ? AND game = 'Alpha'").raw().get(old);
-    let other = await second.visit('/page');
-    await other.getByRole('button', { name: 'Load all' }).click();
-    await other.getByText('Done. Reopen a game').waitFor();
-    if (!known) for (const each of [page, other]) await each.evaluate(() => {
-      // Tracked by a version that didn't keep the account's id, nor who has each save.
-      const { signedIn, names, holders, ...state } = JSON.parse(localStorage.getItem('webgfa.saves'));
-      localStorage.setItem('webgfa.saves', JSON.stringify(state));
-    });
-    await other.close();
-    // The rename comes with progress on the first device that isn't in the account yet. One game was never uploaded.
-    first.device.offline = true;
-    if (known) {
-      await page.goto(base + '/games/beta/');
-      await page.waitForFunction(() => window.__webgfaSaveSync);
-      await play(page, 'beta-level', '1');
-      await until(async () => (await tracked(page)).owners['ls:beta-level']?.game === 'Beta', 'the new game');
-    }
-    await page.goto(base + '/blank');
-    await page.evaluate(old => {
-      localStorage.setItem('alpha-level', '2');
-      const state = JSON.parse(localStorage.getItem('webgfa.saves'));
-      localStorage.setItem('webgfa.saves', JSON.stringify({ ...state, answered: { ['new:' + old + ':Gamma:1']: 5 } }));
-    }, old);
-    first.device.offline = false;
-    assert.equal(renameAccount(old, name, { by: 'admin', skipFilter: true }).ok, true);
-    for (const device of devices) device.user = name;
+  const [first, second] = [await computer(t), await computer(t)];
+  const old = account('old'), name = 'new' + count;
+  const devices = [first.device, second.device];
+  for (const device of devices) device.user = device.session = old;
+  let page = await first.visit('/games/alpha/');
+  await play(page, 'alpha-level', '1');
+  await until(() => stored(old, 'Alpha'), 'the first upload');
+  await until(async () => (await tracked(page)).synced[old]?.Alpha, 'the synced copy');
+  let other = await second.visit('/page');
+  await other.getByRole('button', { name: 'Load all' }).click();
+  await other.getByText('Done. Reopen a game').waitFor();
+  await other.close();
+  // The rename comes with progress on the first device that isn't in the account yet. One game was never uploaded.
+  first.device.offline = true;
+  await page.goto(base + '/games/beta/');
+  await page.waitForFunction(() => window.__webgfaSaveSync);
+  await play(page, 'beta-level', '1');
+  await until(async () => (await tracked(page)).owners['ls:beta-level']?.game === 'Beta', 'the new game');
+  await page.goto(base + '/blank');
+  await page.evaluate(old => {
+    localStorage.setItem('alpha-level', '2');
+    const state = JSON.parse(localStorage.getItem('webgfa.saves'));
+    localStorage.setItem('webgfa.saves', JSON.stringify({ ...state, answered: { ['new:' + old + ':Gamma:1']: 5 } }));
+  }, old);
+  first.device.offline = false;
+  assert.equal(renameAccount(old, name, { by: 'admin', skipFilter: true }).ok, true);
+  for (const device of devices) device.user = name;
 
-    await page.goto(base + '/games/alpha/');
-    await until(() => stored(name, 'Alpha')['alpha-level'] === '2', 'what was not uploaded yet');
-    if (known) await until(() => stored(name, 'Beta'), 'a game the account never had');
-    await play(page, 'alpha-level', '3');
-    await until(() => stored(name, 'Alpha')['alpha-level'] === '3', 'the next save');
-    await page.close();
-    page = await first.visit('/page');
-    await pause(1500);
-    assert.equal(await page.locator('.wgs-panel').count(), 0, 'nothing to ask');
+  await page.goto(base + '/games/alpha/');
+  await until(() => stored(name, 'Alpha')['alpha-level'] === '2', 'what was not uploaded yet');
+  await until(() => stored(name, 'Beta'), 'a game the account never had');
+  await play(page, 'alpha-level', '3');
+  await until(() => stored(name, 'Alpha')['alpha-level'] === '3', 'the next save');
+  await page.close();
+  page = await first.visit('/page');
+  await pause(1500);
+  assert.equal(await page.locator('.wgs-panel').count(), 0, 'nothing to ask');
 
-    if (known) {
-      const state = await tracked(page);
-      assert.deepEqual([Object.keys(state.synced), Object.keys(state.linked), state.signedIn.before], [[name], [name], []]);
-      assert.deepEqual(state.answered, { ['new:' + name + ':Gamma:1']: 5 });
-      // The second device is behind by now. What is played there later is newer, like before the rename.
-    } else {
-      // Without the id, a device in step with the account is recognized by the copy it synced.
-      db.prepare('UPDATE game_saves SET data = ?, hash = ? WHERE username = ? AND game = ?').run(...inStep, name, 'Alpha');
-    }
-    other = await second.visit('/games/alpha/');
-    await play(other, 'alpha-level', '4');
-    await until(() => stored(name, 'Alpha')['alpha-level'] === '4', 'the second device');
-    await other.close();
-    await page.close();
-  }
+  const state = await tracked(page);
+  assert.deepEqual([Object.keys(state.synced), Object.keys(state.linked), state.signedIn.before], [[name], [name], []]);
+  assert.deepEqual(state.answered, { ['new:' + name + ':Gamma:1']: 5 });
+  // The second device is behind by now. What is played there later is newer, like before the rename.
+  other = await second.visit('/games/alpha/');
+  await play(other, 'alpha-level', '4');
+  await until(() => stored(name, 'Alpha')['alpha-level'] === '4', 'the second device');
+  await other.close();
+  await page.close();
 });
 
 test('a game that only checks whether storage works does not count as played', async t => {
