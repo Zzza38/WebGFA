@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.213",
+    "date": "2026-12-26",
+    "notes": [
+      "On a shared browser, the Save Data Manager and toolbar keep a snapshot on this device if the save might belong to someone else.",
+      "If you leave a new game before it uploads, it still syncs when you return as long as nobody else played it.",
+      "A tab disguise saved before you signed in stays out of the next player's account.",
+      "The Spotify tool no longer matches songs just because both titles start with \"The\"."
+    ]
+  },
+  {
     "version": "2.0.212",
     "date": "2026-12-26",
     "note": "The version buttons in OvO work again."

@@ -519,7 +519,7 @@ updateTabAppearance();
             updateTabAppearance();
         } else if (cloak && cloak.updatedAt === localAt) {
             synced(localAt); // Saved before owners were.
-        } else if (localName && localIcon && signedIn && !theirs && (owner !== null || !localAt || unsent) && (!cloak || (unsent && localAt > cloak.updatedAt))) {
+        } else if (localName && localIcon && signedIn && !theirs && (owner !== null || unsent) && (!cloak || (unsent && localAt > cloak.updatedAt))) {
             // A cloak picked before it was saved to the account, or whose upload failed: upload it once.
             const up = await fetch("/api/cloak", {
                 method: "POST",
@@ -859,7 +859,7 @@ async function renderStates() {
         name.textContent = entry.name;
         name.title = entry.name;
         const when = document.createElement("small");
-        when.textContent = engine.timeAgo(entry.createdAt) + (entry.auto ? " · automatic backup" : "");
+        when.textContent = engine.timeAgo(entry.createdAt) + (entry.auto ? " · automatic backup" : "") + (statesUser && entry.local ? " · on this device" : "");
         text.append(name, when);
         const actions = document.createElement("span");
         actions.className = "states-actions";
@@ -940,10 +940,10 @@ statesForm.addEventListener("submit", async event => {
     try {
         const data = await captureOpenGame(engine, statesGameName);
         if (!data) throw new Error("This game hasn't saved anything yet. Save in the game first, then try again.");
-        await engine.createState({ user: statesUser, game: statesGameName, name, data });
+        const { local } = await engine.createState({ user: statesUser, game: statesGameName, name, data });
         stateName.value = "";
         stateName.placeholder = engine.defaultStateName();
-        setStatesStatus(`Saved "${name}".`, "done");
+        setStatesStatus(statesUser && local ? `Saved "${name}" in this browser only, because this save may be someone else's.` : `Saved "${name}".`, "done");
         await renderStates();
     } catch (error) {
         setStatesStatus(error.message || "Couldn't save that. Try again.", "error");

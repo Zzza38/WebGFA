@@ -63,9 +63,9 @@ async function computer(t) {
     const game = Object.keys(catalog).find(name => catalog[name] === pathname);
     if (game) return route.fulfill({ contentType: 'text/html', body: `${meta}<script>${device.inline}</script><script type="module" src="/assets/js/save-sync.js" data-save-game="${game}"></script>` });
     // A page of a game that the catalog doesn't list, so nothing names its game.
-    if (pathname === '/games/alpha/settings.html') return route.fulfill({ contentType: 'text/html', body: meta + '<script type="module" src="/assets/js/save-sync.js"></script>' });
+    if (pathname === '/games/alpha/settings.html') return route.fulfill({ contentType: 'text/html', body: `${meta}<script>${device.inline}</script><script type="module" src="/assets/js/save-sync.js"></script>` });
     if (pathname === '/api/getGames') return route.fulfill({ json: { base: catalog } });
-    if (pathname === '/api/get-user') return route.fulfill({ json: { user: device.user ?? 'guest' } });
+    if (pathname === '/api/get-user' && !device.offline) return route.fulfill({ json: { user: device.user ?? 'guest' } });
     if (pathname.startsWith('/api/')) {
       if (device.offline) return route.abort();
       if (pathname === '/api/saves') device.checks++;
@@ -327,37 +327,110 @@ test('an upload that is answered late does not hide who played meanwhile', async
   assert.deepEqual(stored(alice, 'Alpha'), { 'alpha-best': '90000' });
 });
 
-test("a game's other pages, and restoring without the account, count for the player who is there", async t => {
-  for (const restore of [false, true]) {
-    const { device, visit } = await computer(t);
-    const [alice, bob] = [account('alice'), account('bob')];
-    device.user = alice;
-    const path = restore ? '/games/alpha/' : '/games/alpha/settings.html';
-    let page = await visit(path);
-    await play(page, 'alpha-best', '90000');
-    await until(() => stored(alice, 'Alpha'), "Alice's upload");
+// Each is something Bob does with a save Alice has in her account, in one step on a page of the game or with the manager.
+const mine = { 'alpha-best': '90000', 'alpha-level': '40' };
+const restore = value => page => page.evaluate(async value => {
+  const engine = await import('/assets/js/save-engine.js');
+  await engine.currentUser(true); // The manager asks again each time, and gets no answer offline.
+  await engine.applyGame('Alpha', { localStorage: { 'alpha-best': value }, cookies: {}, databases: [] }, { from: 'state' }, null);
+}, value);
+for (const [name, path, change, { inline = '', offline = false, shared = false, guessed = false } = {}] of [
+  ['changes it on a page nobody named', '/games/alpha/settings.html', page => play(page, 'alpha-best', '4')],
+  ['removes a piece on a page nobody named', '/games/alpha/settings.html', page => page.evaluate(() => localStorage.removeItem('alpha-best'))],
+  ['removes a piece matched by name', '/games/alpha/settings.html', page => page.evaluate(() => localStorage.removeItem('alpha-level')), { guessed: true }],
+  ['opens a page nobody named that saves while it loads', '/games/alpha/settings.html', () => {}, { inline: "localStorage.setItem('alpha-best', '2')" }],
+  ['restores a state without a connection', '/page', restore('3'), { offline: true }],
+  ['restores a state after saving the same copy to his account', '/page', restore('3'), { shared: true }],
+]) test(`a returning player is asked after someone else ${name}`, async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  device.user = alice;
+  // A key that was here before tracking began has no recorded owner.
+  if (guessed) device.inline = "localStorage.setItem('alpha-level', '40')";
+  let page = await visit('/games/alpha/');
+  for (const [key, value] of Object.entries(mine)) await play(page, key, value);
+  await until(() => stored(alice, 'Alpha')?.['alpha-level'], "Alice's upload");
+  await pause(300);
+  if (guessed) assert.equal((await tracked(page)).owners['ls:alpha-level'], undefined);
+  await page.close();
+  device.user = bob;
+  if (shared) {
+    page = await visit('/page');
+    await page.getByRole('button', { name: 'Save all' }).click();
+    await until(async () => (await tracked(page)).holders.Alpha?.user === bob, "Bob's upload");
     await page.close();
-    device.user = bob;
-    page = await visit(path);
-    await play(page, 'alpha-best', '4');
-    await pause(500);
-    if (restore) await page.evaluate(async () => {
-      // What the Save Data Manager does while it can't reach the account.
-      const engine = await import('/assets/js/save-engine.js');
-      await engine.applyGame('Alpha', { localStorage: { 'alpha-best': '3' }, cookies: {}, databases: [] }, { from: 'state' }, null);
-    });
-    await page.close();
-    device.user = alice;
-    await visit('/page');
-    await pause(3500);
-    assert.deepEqual(stored(alice, 'Alpha'), { 'alpha-best': '90000' });
   }
+  device.inline = inline;
+  page = await visit(path);
+  device.offline = offline;
+  await change(page);
+  await pause(500);
+  await page.close();
+  Object.assign(device, { user: alice, offline: false, inline: '' });
+  page = await visit('/page');
+  await page.getByText('Alpha has a different save here than in your account.').waitFor();
+  await pause(1500);
+  assert.deepEqual(stored(alice, 'Alpha'), mine);
+});
+
+test('a renamed player still does not get what someone else left', async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  device.user = alice;
+  let page = await visit('/games/alpha/');
+  await play(page, 'alpha-best', '90000');
+  await until(() => stored(alice, 'Alpha'), "Alice's upload");
+  // Left before this one was uploaded.
+  await page.goto(base + '/games/beta/');
+  await page.waitForFunction(() => window.__webgfaSaveSync);
+  await play(page, 'beta-best', '7');
+  await pause(300);
+  await page.close();
+  assert.equal(stored(alice, 'Beta'), null);
+  device.user = bob;
+  page = await visit('/games/gamma/');
+  await play(page, 'gamma-best', '1');
+  await until(() => stored(bob, 'Gamma'), "Bob's own game");
+  // A state he makes of her save stays in this browser.
+  const state = await page.evaluate(async bob => (await import('/assets/js/save-engine.js')).createState({
+    user: bob, game: 'Alpha', name: 'x', data: { localStorage: { 'alpha-best': '90000' }, cookies: {}, databases: [] } }), bob);
+  assert.deepEqual([state.local, states(bob)], [true, []]);
+  await page.close();
+  const robert = bob + 'r';
+  assert.equal(renameAccount(bob, robert, { by: 'admin', skipFilter: true }).ok, true);
+  Object.assign(device, { user: robert, session: bob });
+  page = await visit('/games/gamma/');
+  await play(page, 'gamma-best', '2');
+  await until(() => stored(robert, 'Gamma')['gamma-best'] === '2', 'the next upload');
+  assert.deepEqual([stored(robert, 'Alpha'), stored(robert, 'Beta')], [null, null]);
+  await page.close();
+  // Nobody else played Beta, so Alice isn't asked about it.
+  Object.assign(device, { user: alice, session: null });
+  await visit('/page');
+  await until(() => stored(alice, 'Beta'), 'the game she left early');
+});
+
+test('a file imported on a page the last player left open does not go to the next account', async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  device.user = alice;
+  const hers = await visit('/page');
+  await sync(device).catch(() => {});
+  device.user = bob;
+  const page = await visit('/page');
+  await sync(device).catch(() => {});
+  await hers.evaluate(async alice => (await import('/assets/js/save-engine.js')).applyGame('Gamma',
+    { localStorage: { 'gamma-best': '42' }, cookies: {}, databases: [] }, { from: 'file' }, alice), alice);
+  await page.getByText("This device has saves for 1 game your account doesn't have.").waitFor();
+  await pause(1500);
+  assert.equal(stored(bob, 'Gamma'), null);
 });
 
 test('a new account with the name of a deleted one does not get its progress', async t => {
   const { device, visit } = await computer(t);
   const alice = account('alice');
   device.user = alice;
+  const leftOpen = await visit('/games/gamma/');
   let page = await visit('/games/alpha/');
   await play(page, 'alpha-best', '90000');
   await until(() => stored(alice, 'Alpha'), 'the first upload');
@@ -367,9 +440,10 @@ test('a new account with the name of a deleted one does not get its progress', a
   users.create({ username: alice, password: 'unused', session_id: 'session-' + alice });
   page = await visit('/games/alpha/');
   await play(page, 'alpha-best', '90001');
-  await sync(device);
+  await until(async () => Object.keys((await tracked(page)).names).length === 2, 'the new account');
+  await play(leftOpen, 'gamma-best', '42');
   await pause(2500);
-  assert.equal(stored(alice, 'Alpha'), null);
+  assert.deepEqual([stored(alice, 'Alpha'), stored(alice, 'Gamma')], [null, null]);
   // Games the new player starts sync like always.
   await page.goto(base + '/games/beta/');
   await page.waitForFunction(() => window.__webgfaSaveSync);
@@ -414,8 +488,8 @@ test('a renamed account keeps syncing on every device without questions', async 
     await other.getByRole('button', { name: 'Load all' }).click();
     await other.getByText('Done. Reopen a game').waitFor();
     if (!known) for (const each of [page, other]) await each.evaluate(() => {
-      // Tracked by a version that didn't keep the account's id.
-      const { signedIn, names, ...state } = JSON.parse(localStorage.getItem('webgfa.saves'));
+      // Tracked by a version that didn't keep the account's id, nor who has each save.
+      const { signedIn, names, holders, ...state } = JSON.parse(localStorage.getItem('webgfa.saves'));
       localStorage.setItem('webgfa.saves', JSON.stringify(state));
     });
     await other.close();

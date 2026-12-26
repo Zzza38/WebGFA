@@ -19,6 +19,15 @@ const pageFrame = () => document.getElementById("webgfa-page-host")?.shadowRoot?
 const isGamePage = Boolean(myGame) || location.pathname.startsWith("/games/");
 // Who has this game open.
 let player = null;
+let playerId;
+// The first account check can happen in another tab. Follow that account if its name changes
+// or gets reused, even when this game hasn't written its first save yet.
+function trackPlayer({ names }) {
+    if (!player) return;
+    playerId ??= Object.keys(names).find(id => names[id] === player);
+    if (playerId) player = names[playerId] ?? player;
+}
+
 const isWrapper = location.href === "about:blank" || location.pathname === "/toolbar.html";
 const isManager = Boolean(document.getElementById("save-manager"));
 const ACTIVE_KEY = "webgfa.saves.active";
@@ -84,7 +93,7 @@ let loading = true;
 let scanned = false;
 function noteUnseen({ detail: { changed = [] } }) {
     for (const { unit, id = unit.id, game, at, user } of changed) {
-        if (game === myGame && !user && at >= performance.timeOrigin && !isAnalytics(id)
+        if ((!myGame || game === myGame) && !user && at >= performance.timeOrigin && !isAnalytics(id)
             && (parseUnitId(id)?.kind === "db" ? scanned : loading)) {
             playedHere.add(myGame ?? id);
             playedAt = at;
@@ -715,7 +724,10 @@ function scheduleUploadCycle() {
 async function initUploadSchedule(before) {
     // What a player starts right after signing in counts as theirs, also when the game saves before this script runs.
     const user = await engine.currentUser();
-    if (isGamePage) player = user;
+    if (isGamePage) {
+        player = user;
+        trackPlayer(engine.readState());
+    }
     notePlayed();
     if (user && engine.readState().signedIn?.user !== user) await engine.noteUser(user, { before });
     const state = engine.readState();
@@ -812,6 +824,7 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
         }
         const startedAt = Date.now();
         const { state, groups, account, readAt, incomplete } = await engine.snapshotOverview(user, { attribute });
+        trackPlayer(state);
         syncCaptures++;
         if (state.ownersDirty) await engine.pushOwners(user).catch(() => {});
 
@@ -1266,7 +1279,9 @@ function start() {
     window.addEventListener("storage", async event => {
         if (event.storageArea !== localStorage) return;
         if (event.key === STATE_KEY) {
-            const seq = engine.readState().writeSeq ?? 0;
+            const state = engine.readState();
+            trackPlayer(state);
+            const seq = state.writeSeq ?? 0;
             if (seq !== lastWriteSeq) refreshQuickSnapshot();
             scheduleUploadCycle();
             return;

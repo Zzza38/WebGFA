@@ -541,6 +541,11 @@ function writePlayers(players) {
     try { localStorage.setItem(PLAYERS_KEY, JSON.stringify(players)); } catch { /* full storage */ }
 }
 
+// A deleted piece can be the only one whose game we have to look up by name.
+function needsPlayerMatcher(state) {
+    return !cachedMatcher && Object.keys(readPlayers()).some(key => !state.owners[key] && parseUnitId(key));
+}
+
 // `keys` are games or ids of pieces. `at` is when the player changed them.
 export function notePlayer(keys, user, at) {
     const players = readPlayers();
@@ -548,14 +553,28 @@ export function notePlayer(keys, user, at) {
     writePlayers(players);
 }
 
+// Which game a note is about.
+function notedGame(state) {
+    const gameOf = ownerOf(state, cachedMatcher);
+    return key => {
+        const unit = unitStubFromId(key);
+        return unit ? gameOf(unit) : key;
+    };
+}
+
+function playersOf(state, game) {
+    const gameOf = notedGame(state);
+    const names = Object.entries(readPlayers()).filter(([key]) => gameOf(key) === game).flatMap(([, players]) => Object.keys(players));
+    return [...new Set(names.map(name => state.renamed[name] ?? name))];
+}
+
 // `before` keeps who changed a game after the copy that was synced had been read.
 function forgetPlayers(state, games, before = Infinity) {
-    const gameOf = ownerOf(state, cachedMatcher);
+    const gameOf = notedGame(state);
     const players = readPlayers();
     let forgot = false;
     for (const key of Object.keys(players)) {
-        const unit = unitStubFromId(key);
-        if (!games.includes(unit ? gameOf(unit) : key)) continue;
+        if (!games.includes(gameOf(key))) continue;
         const later = Object.entries(players[key]).filter(([, at]) => at >= before);
         if (later.length) players[key] = Object.fromEntries(later);
         else delete players[key];
@@ -749,6 +768,11 @@ export async function recordChanges(data, attribute, options = true) {
 }
 
 // ---------- Account ----------
+
+function openedBy() {
+    const name = document.querySelector('meta[name="webgfa-user"]')?.content;
+    return name && name !== "guest" ? name : null;
+}
 
 let userPromise;
 export function currentUser(refresh = false) {
@@ -982,8 +1006,11 @@ export async function listStates(user, account = null) {
         .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export async function createState({ user, game, name, data, auto = false, fromAccount = false }) {
-    if (user) {
+// A copy that may be another player's stays in this browser, where they can find it, instead of going into this account.
+// `remote` is the account's copy.
+export async function createState({ user, game, name, data, auto = false, fromAccount = false, remote }) {
+    if (user && !fromAccount && needsPlayerMatcher(readState())) await loadMatcher();
+    if (user && (fromAccount || !mayBeAnothers(readState(), user, game, data, remote))) {
         const result = await api("/api/saves/states", {
             action: "create", game, name, auto, source: currentSource(), user,
             ...(fromAccount ? { from: "account" } : { data }),
@@ -992,7 +1019,7 @@ export async function createState({ user, game, name, data, auto = false, fromAc
         return result;
     }
     if (isEmptyData(data)) throw new Error("There's no save to snapshot.");
-    return { id: LOCAL_ID + await localStates.add({ game, name, data, auto, createdAt: Date.now(), source: currentSource(), hash: hashData(data) }) };
+    return { local: true, id: LOCAL_ID + await localStates.add({ game, name, data, auto, createdAt: Date.now(), source: currentSource(), hash: hashData(data) }) };
 }
 
 export async function getState(user, id) {
@@ -1030,13 +1057,6 @@ function exclusiveData(groups, game) {
     return omitUnits(mine, keep);
 }
 
-// Keeps an automatic save state of a copy that is about to be replaced or deleted. One that may be another player's stays
-// in this browser, where they can find it, instead of going into this account.
-function backUp(state, user, game, name, data, remote) {
-    const own = user && !mayBeAnothers(state, user, game, data, remote);
-    return createState({ user: own ? user : null, game, name, data, auto: true });
-}
-
 // Replaces one game's saves on this device. The old copy is kept as an automatic save state first.
 // `meta` = { from: "account" | "file" | "state", source, updatedAt, label }. Without `user` that state stays in this browser.
 export async function applyGame(game, incoming, meta, user) {
@@ -1050,15 +1070,18 @@ export async function applyGame(game, incoming, meta, user) {
     const initialHash = hashData(initialMine);
     if (!isEmptyData(initialMine) && initialHash !== hashData(clean)) {
         try {
-            await backUp(initialState, user, game, `Before ${meta.label ?? "loading another copy"}`, initialMine,
-                meta.from === "account" ? { hash: hashData(clean) } : undefined);
+            await createState({
+                user, game, name: `Before ${meta.label ?? "loading another copy"}`, data: initialMine, auto: true,
+                remote: meta.from === "account" ? { hash: hashData(clean) } : undefined,
+            });
         } catch (error) {
             console.warn("Couldn't keep a backup snapshot", error);
             throw new Error("Couldn't keep a backup of this device's copy first, so nothing was changed. " + (error.message ?? ""));
         }
     }
     const matcher = await loadMatcher();
-    const player = user ?? await currentUser();
+    // Offline, only the page still knows who opened it.
+    const player = user ?? await currentUser() ?? openedBy();
     await withLock(async () => {
         const state = readState();
         const { data: current, unreadable: nowUnreadable } = await captureAgain(clean, initialMine);
@@ -1099,8 +1122,12 @@ export async function applyGame(game, incoming, meta, user) {
                     }
                     for (const unit of listUnits(stale)) delete next.units[unit.id];
                     if (next.gameEvents) delete next.gameEvents[game];
-                    if (player) next.holders[game] = { user: player, at: now };
-                    forgetPlayers(next, [game]);
+                    if (player) {
+                        next.holders[game] = { user: player, at: now };
+                        forgetPlayers(next, [game]);
+                        // Their account doesn't have this copy yet.
+                        if (meta.from !== "account") notePlayer([game], player, now);
+                    }
                     if (meta.from === "account" && user) markSynced(next, user, { [game]: hashData(clean) });
                     else if (meta.from !== "account") armUploadDue(next, now);
                     next.baselineAt ||= now;
@@ -1120,7 +1147,7 @@ export async function removeGameFromDevice(game, user) {
     await assertComplete(game, readState(), unreadable);
     const initialMine = (await groupLocal(initialCurrent)).get(game);
     if (!initialMine || isEmptyData(initialMine)) return;
-    await backUp(readState(), user, game, "Before deleting from this device", initialMine);
+    await createState({ user, game, name: "Before deleting from this device", data: initialMine, auto: true });
     const matcher = await loadMatcher();
     await withLock(async () => {
         const state = readState();
@@ -1263,7 +1290,15 @@ export const noteUser = (user, { id, before } = {}) => updateState(state => {
     }
     const last = state.signedIn?.user ?? (state.synced[user] ? user : Object.keys(state.synced)[0] ?? user);
     if (last !== user) {
-        state.signedIn = { user, last, before: before ?? Object.keys(state.units) };
+        const previous = state.signedIn?.before ?? [];
+        // A game nobody else had saves of here is still theirs when they left before it was uploaded.
+        const gameOf = notedGame(state);
+        const found = new Set(previous.map(gameOf));
+        for (const game of new Set(Object.keys(readPlayers()).map(gameOf))) {
+            const players = playersOf(state, game);
+            if (!state.holders[game] && !found.has(game) && players.length === 1 && players[0] === last) state.holders[game] = { user: last, at: Date.now() };
+        }
+        state.signedIn = { user, last, previous, before: before ?? Object.keys(state.units) };
         state.ownersDirty = true;
         armUploadDue(state);
     }
@@ -1275,7 +1310,8 @@ export const noteUser = (user, { id, before } = {}) => updateState(state => {
     }
     if (oldName) {
         renameUser(state, oldName, user);
-        if (signedIn.last === oldName) signedIn.before = [];
+        // Not another player after all, so only what was here before the old name still counts.
+        if (signedIn.last === oldName) signedIn.before = signedIn.previous ?? [];
     }
     return { signedIn, oldName, earlier: earlier && state.names[earlier], names: state.names };
 });
@@ -1285,17 +1321,15 @@ function retireName(state, user, name) {
     delete state.renamed[user];
 }
 
-// True when the copy here may be another player's, which it is when someone else played it since the last sync. For a game
-// this account synced or loaded here before, also when someone else synced a different copy. For any other game, also when
-// it holds a piece from before this account signed in. `remote` is the account's copy.
+// True when the copy here may be another player's: someone else played it since the last sync, or it is someone else's
+// and not the very copy this account synced too. When nobody is known to have it, a piece from before this account signed
+// in counts. `remote` is the account's copy.
 export function mayBeAnothers(state, user, game, data, remote) {
-    const players = readPlayers();
-    if ([game, ...listUnits(data).map(unit => unit.id)].some(key =>
-        Object.keys(players[key] ?? {}).some(name => (state.renamed[name] ?? name) !== user))) return true;
+    if (playersOf(state, game).some(name => name !== user)) return true;
     const mine = state.synced[user]?.[game];
     const holder = state.holders[game]?.user;
-    if (mine !== undefined || holder === user) {
-        if (holder) return holder !== user && state.synced[holder]?.[game] !== mine;
+    if (holder) return holder !== user && (mine === undefined || state.synced[holder]?.[game] !== mine);
+    if (mine !== undefined) {
         // Older versions kept no holder.
         const here = hashData(data);
         return Object.entries(state.synced).some(([name, games]) => name !== user && games[game] === here);
@@ -1316,7 +1350,8 @@ export async function snapshotOverview(user, { record = true, attribute = null }
         const { data, unreadable } = await captureAll();
         if (record) {
             const hasUnowned = listUnits(data).some(unit => !initialState.owners[unit.id])
-                || Object.keys(initialState.units ?? {}).some(id => !initialState.owners[id]);
+                || Object.keys(initialState.units ?? {}).some(id => !initialState.owners[id])
+                || needsPlayerMatcher(initialState);
             const matcher = hasUnowned ? await loadMatcher().catch(() => null) : null;
             await recordChanges(data, attribute, { scope: "full", capturedSeq, matcher, unreadable });
         }

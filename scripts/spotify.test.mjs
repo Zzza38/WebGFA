@@ -130,14 +130,14 @@ test('a different song by the same artist is not a match', () => {
     ['Girl Crush - Recorded at Metropolis Studios, London', 'Matilda'], ['Wonderwall', 'YOUtopia'],
     ["Summer's End", 'Motion Sickness'], ['Spooky', 'Steal'], ['Intentions', 'Home'],
     ['22', 'Style'], ['1979', 'Zero'], ['1979', '1989'], ['Style', '22'], ['22', '\u685c'], ['Home', 'Hole'],
-    ['!!!', 'Hello'], ['!!!', 'Hello!!!'], ['Hello', '!!!'], ['!!!', '???'], ['\uc0ac\ub791', '\uc774\ubcc4'],
+    ['!!!', 'Hello'], ['!!!', 'Hello!!!'], ['Hello', '!!!'], ['!!!', '???'], ['The Night', 'The Ocean'], ['\uc0ac\ub791', '\uc774\ubcc4'],
   ]) assert.ok(rate(title, song) < 30, `${title} is not ${song}`);
   for (const [title, song] of [
     ['Wonderwall', 'Wonderwall'], ['Song (feat. Someone) - Remastered 2011', 'Song'], ['LoveGame', 'Love Game'],
     ['B.Y.O.B.', 'BYOB'], ['\u6cb3\u6d41', 'Kawa'], ['Kawa', '\u6cb3\u6d41'], ['Song Name Part 2', 'Singer - Song Name Pt. 2'],
     ['\u611b\u4f60', '\u7231\u4f60'], ['\u3055\u304f\u3089', '\u685c'], ['\u611b\u4f60 MV', '\u7231\u4f60 Audio'], ['\u0412\u0435\u0441\u043d\u0430', 'Vesna'],
     ['Stra\u00dfe', 'Strasse'], ['Gangsta', 'Gansta'], ['Gangsta', 'Singer - Gansta'], ['22', 'Singer - 22'],
-    ['!!!', '!!!'], ['!!!', 'Singer - !!! (Official)'], ['(With You)', 'With You'],
+    ['!!!', '!!!'], ['!!!', 'Singer - !!! (Official)'], ['(With You)', 'With You'], ['The The', 'The'], ['The End', 'End'],
   ]) assert.ok(rate(title, song) >= 55, `${title} is ${song}: ${rate(title, song)}`);
 });
 

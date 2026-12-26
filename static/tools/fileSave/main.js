@@ -342,7 +342,7 @@ function renderDetails(game) {
     const states = el("section", { class: "sm-section" },
         el("h3", { text: "Save states" }),
         el("p", { class: "sm-muted", text: user
-            ? "Snapshots of this game's save, kept in your account. Restoring one replaces the save on this device (and the old one is snapshotted first)."
+            ? "Snapshots go to your account unless the save may belong to someone else. Those stay on this device. Restoring a snapshot backs up the current save first."
             : "Snapshots of this game's save, kept on this device. Log in to keep them in your account." }),
         el("form", { class: "sm-state-form", onsubmit: event => { event.preventDefault(); createState(game, stateName.value.trim() || stateName.placeholder); } },
             stateName,
@@ -482,9 +482,10 @@ async function uploadGames(games) {
     if (!items.length) return say("None of those have a save on this device.", true);
     const risky = items.filter(item => item.remote && item.verdict !== "upload" && item.verdict !== "same");
     if (risky.length) {
+        const warning = risky.some(item => item.foreign) ? "Someone else may have played on this device. " : "";
         const ok = await ask({
             title: risky.length === 1 ? `Replace the account save for ${gameLabel(risky[0].game)}?` : `Replace account saves for ${risky.length} games?`,
-            detail: `Your account has a different save for ${names(risky.map(item => item.game))}${risky.length === 1 && risky[0].remote ? `, from ${timeAgo(risky[0].remote.updatedAt)}` : ""}. This device's copy will replace it. The account copy is kept as an automatic save state, so you can get it back.`,
+            detail: `${warning}Your account has a different save for ${names(risky.map(item => item.game))}${risky.length === 1 && risky[0].remote ? `, from ${timeAgo(risky[0].remote.updatedAt)}` : ""}. This device's copy will replace it. The account copy is kept as an automatic save state, so you can get it back.`,
             action: "Replace account save",
         });
         if (!ok) return;
@@ -571,7 +572,7 @@ async function deleteDevice(games) {
     if (!items.length) return say("None of those have a save on this device.", true);
     const ok = await ask({
         title: items.length === 1 ? `Delete ${gameLabel(items[0].game)} from this device?` : `Delete ${items.length} games from this device?`,
-        detail: `This removes the save for ${names(items.map(item => item.game))} from this browser. A copy is kept as an automatic save state${model.user ? " in your account" : " on this device"}. Your account copy isn't touched.`,
+        detail: `This removes the save for ${names(items.map(item => item.game))} from this browser. A copy is kept as an automatic save state. Your account copy isn't touched.`,
         action: "Delete from this device", danger: true,
     });
     if (!ok) return;
@@ -603,10 +604,10 @@ async function createState(game, name) {
     const item = findItem(game);
     if (!item || partlyRead([item])) return;
     await runTask("Saving a state…", async () => {
-        await engine.createState({
+        const { local } = await engine.createState({
             user: model.user, game, name, data: item.data, fromAccount: !item.local && Boolean(item.remote),
         });
-        return `Saved "${name}".`;
+        return model.user && local ? `Saved "${name}" in this browser only, because this save may be someone else's.` : `Saved "${name}".`;
     });
 }
 

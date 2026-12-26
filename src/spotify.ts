@@ -401,13 +401,17 @@ function nearlySameWord(a: string, b: string): boolean {
   return Math.max(a.length, b.length) - start - end <= 1;
 }
 
+// "The Night" and "The Ocean" have nothing in common.
+const FILLER_WORDS = new Set(["the", "a", "an", "of", "in", "on", "to", "and"]);
+
 function couldBeSameTitle(wantedTitle: string, theirTitle: string): boolean {
   const [a, b] = [coreTitle(wantedTitle), normalize(theirTitle)];
   if (!a || !b) { // "!!!" has nothing to compare but the signs themselves
     const [left, right] = [wantedTitle, theirTitle].map(title => title.normalize("NFKC").toLowerCase().split(/\s+-\s+|\s*[([]/).map(part => part.trim()).filter(Boolean));
     return left.some(part => right.includes(part));
   }
-  if (wordOverlap(a, b) || !comparable(a, b)) return true;
+  const [mine, theirs] = [a, b].map(title => title.split(" ").filter(word => !FILLER_WORDS.has(word)).join(" "));
+  if (wordOverlap(mine || a, theirs || b) || !comparable(a, b)) return true;
   const [left, right] = [a, b].map(title => title.replaceAll(" ", "")); // "LoveGame" is "Love Game"
   if (left.includes(right) || right.includes(left)) return true;
   return a.split(" ").some(word => b.split(" ").some(other => nearlySameWord(word, other)));
