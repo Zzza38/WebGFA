@@ -1,0 +1,26 @@
+{
+  "features": [
+    "players",
+    "sessions",
+    "recent",
+    "overlap",
+    "lastOverlap",
+    "title"
+  ],
+  "weights": [
+    1.2644559,
+    0.2347878,
+    1.1131731,
+    0.8840485,
+    0.3240217,
+    1.5749522
+  ],
+  "through": "2026-12-20T22:27:27.967Z",
+  "sessions": 2372,
+  "examples": 1306,
+  "validation": {
+    "trials": 237,
+    "hits": 91,
+    "popularityHits": 80
+  }
+}

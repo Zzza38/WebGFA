@@ -5,6 +5,7 @@
   "main": "dist/server.js",
   "type": "module",
   "scripts": {
+    "train:discoveries": "node --import tsx scripts/train-discoveries.mjs",
     "test": "node --import tsx --test --test-concurrency=2 scripts/*.test.mjs",
     "deploy": "bash scripts/deploy.sh",
     "games": "node scripts/games.mjs",
