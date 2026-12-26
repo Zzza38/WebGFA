@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.217",
+    "date": "2026-12-26",
+    "note": "If someone deletes your save from a shared browser without logging in, or logs in again after deleting it, your account save still isn't replaced without asking."
+  },
+  {
     "version": "2.0.216",
     "date": "2026-12-26",
     "notes": [

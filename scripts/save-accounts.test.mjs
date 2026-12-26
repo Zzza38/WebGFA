@@ -567,6 +567,35 @@ test('a player who deletes what someone else left starts over without questions'
   await play(page, 'alpha-best', '1');
   await pause(300);
   await page.close();
+  // Bob being there in between doesn't change that.
+  device.user = bob;
+  page = await visit('/page');
+  await sync(device).catch(() => {});
+  await page.close();
+  device.user = alice;
+  page = await visit('/page');
+  await page.getByText('Alpha has a different save here than in your account.').waitFor();
+  assert.deepEqual(stored(alice, 'Alpha'), { 'alpha-best': '90000' });
+});
+
+test('a save someone deleted without signing in is not replaced by a new start', async t => {
+  const { device, visit } = await computer(t);
+  const alice = account('alice');
+  device.user = alice;
+  let page = await visit('/games/alpha/');
+  await play(page, 'alpha-best', '90000');
+  await until(() => stored(alice, 'Alpha'), "Alice's upload");
+  await pause(300);
+  await page.close();
+  device.user = null;
+  page = await visit('/page');
+  await page.evaluate(async () => (await import('/assets/js/save-engine.js')).removeGameFromDevice('Alpha', null));
+  await page.close();
+  device.user = alice;
+  page = await visit('/games/alpha/');
+  await play(page, 'alpha-best', '1');
+  await pause(300);
+  await page.close();
   page = await visit('/page');
   await page.getByText('Alpha has a different save here than in your account.').waitFor();
   assert.deepEqual(stored(alice, 'Alpha'), { 'alpha-best': '90000' });

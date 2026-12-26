@@ -1151,7 +1151,8 @@ export async function removeGameFromDevice(game, user) {
     if (!initialMine || isEmptyData(initialMine)) return;
     await createState({ user, game, name: "Before deleting from this device", data: initialMine, auto: true });
     const matcher = await loadMatcher();
-    const player = user ?? await currentUser() ?? lastPlayer();
+    // A guest can be anyone, so nobody is named.
+    const player = user ?? await currentUser();
     await withLock(async () => {
         const state = readState();
         const { data: current, unreadable: nowUnreadable } = await captureAgain(initialMine);
@@ -1296,13 +1297,15 @@ export const noteUser = (user, { id, before } = {}) => updateState(state => {
     const last = state.signedIn?.user ?? (state.synced[user] ? user : Object.keys(state.synced)[0] ?? user);
     if (last !== user) {
         const previous = state.signedIn?.before ?? [];
-        // A game nobody else had saves of here is still theirs when they left before it was uploaded.
+        // A game nobody else had saves of here, or that they deleted and started over, is still theirs when they left before
+        // it was uploaded.
         const gameOf = notedGame(state);
         const found = new Set(previous.map(gameOf));
         for (const game of new Set(Object.keys(readPlayers()).map(gameOf))) {
             const players = playersOf(state, game);
             const holder = state.holders[game];
-            if (!holder?.user && (holder || !found.has(game)) && players.length === 1 && players[0] === last) state.holders[game] = { user: last, at: Date.now() };
+            const free = holder ? holder.user === null && holder.deletedBy === last : !found.has(game);
+            if (free && players.length === 1 && players[0] === last) state.holders[game] = { user: last, at: Date.now() };
         }
         state.signedIn = { user, last, previous, before: before ?? Object.keys(state.units) };
         state.ownersDirty = true;
