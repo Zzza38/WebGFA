@@ -49,13 +49,19 @@ test('the launcher repairs a worker that was installed while the site was down',
       await page.evaluate(() => prepareWorker(document));
       const took = Date.now() - started;
       const full = await page.evaluate(async () => {
-        const { active } = await navigator.serviceWorker.getRegistration('/');
-        const { port1, port2 } = new MessageChannel();
-        return new Promise(done => {
+        const registration = await navigator.serviceWorker.getRegistration('/');
+        const ask = worker => new Promise(done => {
+          const { port1, port2 } = new MessageChannel();
           port1.onmessage = () => done(true);
           setTimeout(done, 1500, false);
-          active.postMessage({ type: 'webgfa-network-log' }, [port2]);
+          worker.postMessage({ type: 'webgfa-network-log' }, [port2]);
         });
+        // The launch may have installed a new worker, and the one it replaces never answers.
+        for (;;) {
+          const { active } = registration;
+          if (await ask(active)) return true;
+          if (active === registration.active) return false;
+        }
       });
       return { full, took, retried: installs.some(search => /launcher=%2Findex\.html&retry=\d+$/.test(search)) };
     };

@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.210",
+    "date": "2026-12-26",
+    "note": "Behind the scenes, new versions of the site install again without a manual workaround."
+  },
+  {
     "version": "2.0.209",
     "date": "2026-12-24",
     "note": "On a shared browser, your account save is also safe when the other player's game only saves as they leave."
