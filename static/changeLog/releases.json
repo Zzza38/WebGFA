@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0.212",
+    "date": "2026-12-26",
+    "note": "The version buttons in OvO work again."
+  },
+  {
     "version": "2.0.211",
     "date": "2026-12-26",
     "notes": [

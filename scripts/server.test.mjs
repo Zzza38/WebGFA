@@ -321,6 +321,8 @@ test('a new release only gives changed site files a new address and a new ETag',
 });
 
 test('a game with a dot in its folder name gets the tags and counts as played', async () => {
+  // Its folder looks like a file, with or without the slash.
+  for (const end of ['', '/']) assert.equal((await get(dottedGame.replace('/index.html', end))).headers.location, dottedGame);
   const { status, body } = await get(dottedGame);
   assert.equal(status, 200);
   for (const part of ['panic-key.js', '__webgfaAdShield', 'data-save-game="Penguin.io"', 'data-game="Penguin.io"']) assert.ok(body.includes(part), part);

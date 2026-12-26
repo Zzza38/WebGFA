@@ -501,6 +501,11 @@ async function handleMainRequest(request: FastifyRequest, reply: FastifyReply) {
     return reply.code(404).header("Cache-Control", "no-store").sendFile("404.html");
   }
 
+  // OvO links to its folder "1.4.4", which looks like a file. Its page has an address that works.
+  if (/^\/games\/.*\.\d+$/.test(reqPath) && gameAsset(reqPath + "/index.html")) {
+    return reply.code(301).redirect(reqPath + "/index.html");
+  }
+
   if (isHtmlRequest(reqPath)) {
     // Check if this is a directory-like path without trailing slash
     const originalPath = request.url.split("?")[0];
