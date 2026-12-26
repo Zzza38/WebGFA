@@ -57,3 +57,46 @@ test('save sync checks storage rarely while a game is visible', async t => {
   await page.waitForTimeout(2500);
   assert.ok(await page.evaluate(() => window.__scans) > after.scans, 'hiding the page scans soon');
 });
+
+test('ordinary pages scan once on load, then once a minute, and not again in the toolbar around them', async t => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  const scans = { '/toolbar.html': 0, '/page': 0 };
+  const frames = { '/toolbar.html': 0, '/page': 0 };
+  await context.exposeFunction('countScan', path => { scans[path]++; });
+  await context.exposeFunction('countFrame', path => { frames[path]++; });
+  await context.route('https://saves.test/**', async route => {
+    const { pathname } = new URL(route.request().url());
+    const script = '<script type="module" src="/assets/js/save-sync.js"></script>';
+    if (pathname === '/page') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="webgfa-user" content="member"><body>${script}` });
+    if (pathname === '/toolbar.html') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="webgfa-user" content="member"><iframe id="webgfa-page" src="/page"></iframe>${script}` });
+    if (pathname.startsWith('/assets/js/')) return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL('../static' + pathname, import.meta.url)) });
+    if (pathname === '/api/getGames') return route.fulfill({ json: { base: { Demo: '/games/demo/' } } });
+    if (pathname === '/api/saves') return route.fulfill({ json: { user: 'member', games: [], states: [], owners: {}, usage: { used: 0, limit: 1 } } });
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await context.addInitScript(() => {
+    localStorage.setItem('webgfa.saves', localStorage.getItem('webgfa.saves') ?? JSON.stringify({ v: 1, baselineAt: 1, linked: { member: 1 }, synced: { member: {} } }));
+    const databases = IDBFactory.prototype.databases;
+    IDBFactory.prototype.databases = function () { window.countScan(location.pathname); return databases.call(this); };
+    const request = window.requestAnimationFrame;
+    window.requestAnimationFrame = work => { window.countFrame(location.pathname); return request.call(window, work); };
+  });
+  const page = await context.newPage();
+  await page.clock.install();
+  await page.goto('https://saves.test/toolbar.html');
+  await page.clock.runFor(5000);
+  await page.waitForTimeout(500);
+  assert.deepEqual(scans, { '/toolbar.html': 0, '/page': 1 }, 'one scan when a page opens');
+  for (let i = 0; i < 20; i++) await page.clock.runFor(6000);
+  await page.waitForTimeout(500);
+  assert.equal(scans['/toolbar.html'], 0);
+  assert.ok(scans['/page'] >= 2 && scans['/page'] <= 3, `${scans['/page']} scans in two minutes`);
+  assert.deepEqual(frames, { '/toolbar.html': 0, '/page': 0 }, 'no animation frames');
+  // On a page that doesn't scan, the toolbar does it.
+  await page.evaluate(() => { document.getElementById('webgfa-page').src = 'about:blank'; });
+  for (let i = 0; i < 4; i++) await page.clock.runFor(20_000);
+  await page.waitForTimeout(500);
+  assert.ok(scans['/toolbar.html'] >= 1);
+});

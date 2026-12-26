@@ -35,14 +35,14 @@
             <section id="reset" class="accountBox wg-panel wg-rise" style="--i: 1">
                 <h2 class="sr-only">Password Reset</h2>
                 <p class="wg-help">Open this page from the link in your email. If something fails, report the red error text.</p>
-                <form>
+                <form method="post" onsubmit="return false">
                     <div class="wg-field">
                         <label for="password">New Password</label>
-                        <input id="password" type="password" autocomplete="new-password">
+                        <input id="password" type="password" autocomplete="new-password" minlength="6">
                     </div>
                     <div class="wg-field">
                         <label for="passwordRepeat">Confirm New Password</label>
-                        <input id="passwordRepeat" type="password" autocomplete="new-password">
+                        <input id="passwordRepeat" type="password" autocomplete="new-password" minlength="6">
                     </div>
                     <div class="wg-actions">
                         <button id="resetPassword" class="wg-btn wg-btn--block" type="submit">Reset password</button>

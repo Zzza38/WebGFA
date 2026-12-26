@@ -33,6 +33,10 @@ db.exec(`
 if (!(db.prepare("PRAGMA table_info(login_aliases)").all() as { name: string }[]).some(column => column.name === "used_at")) {
   db.exec("ALTER TABLE login_aliases ADD COLUMN used_at INTEGER");
 }
+// Deleting an account used to leave these behind, which locked the next account with that name.
+for (const table of ["rename_required", "login_aliases"]) {
+  db.prepare(`DELETE FROM ${table} WHERE username NOT IN (SELECT username FROM users)`).run();
+}
 
 /** Columns that hold a plain account name. Missing tables (a fresh test database) are skipped. */
 export const NAME_COLUMNS: [table: string, column: string][] = [

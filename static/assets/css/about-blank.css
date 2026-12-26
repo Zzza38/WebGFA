@@ -820,8 +820,17 @@ iframe {
     display: none;
 }
 
+/* The search box is narrower than its results here, so they open full width. */
+@media (max-width: 640px) {
+    .search-panel {
+        position: fixed;
+        inset: 58px 10px auto 10px;
+        width: auto;
+    }
+}
+
 /* Phones: with the Messages button showing, the search box (which can't shrink past its padding) used to
-   spill over the Full screen button. Tighter spacing leaves it room, and its results open full width. */
+   spill over the Full screen button. Tighter spacing leaves it room. */
 @media (max-width: 480px) {
     .toolbar {
         gap: 2px;
@@ -850,12 +859,6 @@ iframe {
 
     .search-icon {
         inset-inline-start: 8px;
-    }
-
-    .search-panel {
-        position: fixed;
-        inset: 58px 10px auto 10px;
-        width: auto;
     }
 }
 

@@ -22,9 +22,6 @@ async function init() {
 
     // Show username
     document.getElementById('admin-name').textContent = currentUser || 'Unknown';
-
-    // Load initial data
-    await loadUsers();
 }
 
 // Fetch current user
@@ -82,10 +79,14 @@ function setupTabs() {
 function setupModals() {
     // Close modal when clicking outside or on cancel button
     document.querySelectorAll('.modal').forEach(modal => {
+        // Selecting text in a field and letting go outside the box also clicks the backdrop, so the press has to start there too.
+        let pressed = false;
+        modal.addEventListener('pointerdown', (e) => { pressed = e.target === modal; });
         modal.addEventListener('click', (e) => {
-            if (e.target === modal) {
+            if (e.target === modal && pressed) {
                 closeModal(modal.id);
             }
+            pressed = false;
         });
     });
 
@@ -108,6 +109,8 @@ function setupModals() {
 
 // What had focus before each open modal.
 const modalOpeners = new Map();
+// How often each modal was opened, so a slow save can tell its own form from a later one.
+const modalOpenings = new Map();
 
 function focusFirst(modal) {
     modal.querySelector('input:not([type="hidden"]), select, textarea, .primary-btn')?.focus();
@@ -116,7 +119,11 @@ function focusFirst(modal) {
 function openModal(modalId) {
     const modal = document.getElementById(modalId);
     modalOpeners.set(modalId, document.activeElement);
+    modalOpenings.set(modalId, (modalOpenings.get(modalId) ?? 0) + 1);
     modal.classList.add('active');
+    // An earlier save of this form may still be running.
+    const submit = modal.querySelector('[type="submit"]');
+    if (submit) submit.disabled = false;
     // Keyboard users land in the dialog: its first field, or its main button.
     focusFirst(modal);
 }
@@ -139,6 +146,8 @@ function adminDialog({ title, message = '', confirmLabel = 'OK', danger = false,
     const modal = document.getElementById('admin-dialog');
     const ok = document.getElementById('admin-dialog-ok');
     const no = document.getElementById('admin-dialog-cancel');
+    // A message that arrives over an open question answers it with no, or its OK button would confirm the question.
+    closeModal('admin-dialog');
     document.getElementById('admin-dialog-title').textContent = title;
     document.getElementById('admin-dialog-message').textContent = message;
     document.getElementById('admin-dialog-message').hidden = !message;
@@ -163,21 +172,31 @@ window.adminDialog = adminDialog;
 
 // ===== USER MANAGEMENT =====
 
-// One request at a time per form, so a double click can't add coins twice.
+// One request at a time per form, so a double click can't add coins twice. send gets a function that says whether
+// the form is still the one it saves, and not opened again for someone else.
 async function submitOnce(form, send) {
     const button = form.querySelector('[type="submit"]');
     if (button.disabled) return;
+    const modalId = form.closest('.modal').id;
+    const opening = modalOpenings.get(modalId);
+    const sameForm = () => modalOpenings.get(modalId) === opening;
     button.disabled = true;
     try {
-        await send();
+        await send(sameForm);
     } finally {
-        button.disabled = false;
+        if (sameForm()) button.disabled = false;
     }
 }
 
 function setupUserManagement() {
-    document.getElementById('user-search').addEventListener('input', filterUsers);
+    let searchTimer;
+    document.getElementById('user-search').addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(filterUsers, 160);
+    });
     attachUserTableListeners();
+    // Every time, because the switches in Announcements change who self-plays.
+    document.querySelector('[data-tab="users"]').addEventListener('click', loadUsers);
 
     // Sortable columns
     document.querySelectorAll('#users-table th[data-sort] button').forEach(button => {
@@ -223,7 +242,12 @@ function selfplayOn(data, username) {
         : !data.optOuts.some(entry => entry.username === username);
 }
 
+let usersRequest = 0;
+let usersLoading = false;
+// Resolves to true once the table shows a fresh list.
 async function loadUsers() {
+    const request = ++usersRequest;
+    usersLoading = true;
     try {
         const [response, selfplay] = await Promise.all([
             fetch('/api/admin-get-users'),
@@ -235,6 +259,7 @@ async function loadUsers() {
         if (!response.ok) throw new Error('Failed to load users');
 
         const data = await response.json();
+        if (request !== usersRequest) return;
         allUsers = data.users;
         if (optOuts) {
             const cores = new Map((selfplay.cores ?? []).map(entry => [entry.username, entry.cores]));
@@ -244,14 +269,23 @@ async function loadUsers() {
             }
         }
         filterUsers();
+        return true;
     } catch (error) {
+        if (request !== usersRequest) return;
         console.error('Error loading users:', error);
         document.getElementById('users-tbody').innerHTML = '<tr><td colspan="10" class="in-empty">Users couldn\'t load. Reload the page to try again.</td></tr>';
+    } finally {
+        if (request === usersRequest) usersLoading = false;
     }
 }
 
+// A list requested before a self-play change was saved can still hold the old setting, so ask again.
+function replaceRunningLoad() {
+    if (usersLoading) loadUsers();
+}
+
 function filterUsers() {
-    const query = document.getElementById('user-search').value.toLowerCase();
+    const query = document.getElementById('user-search').value.trim().toLowerCase();
     filteredUsers = allUsers.filter(user =>
         user.username.toLowerCase().includes(query) ||
         (user.email || '').toLowerCase().includes(query) ||
@@ -289,10 +323,10 @@ function renderUsersTable(users) {
     tbody.innerHTML = sortUsers(users).map(user => `
         <tr>
             <td>
-                <button type="button" class="in-link in-user" data-player="account:${escapeHtml(user.username)}" title="Open player analytics"><strong title="${escapeHtml(user.username)}">${escapeHtml(user.username)}</strong></button>
+                <button type="button" class="in-link in-user" data-exact data-player="account:${escapeHtml(user.username)}" title="Open player analytics"><strong title="${escapeHtml(user.username)}">${escapeHtml(user.username)}</strong></button>
                 <button type="button" class="small-btn user-details" aria-label="Details for ${escapeHtml(user.username)}" data-username="${escapeHtml(user.username)}" aria-expanded="${expandedUsers.has(user.username)}">Details</button>
                 <div class="password-container user-extra">
-                    <span class="password-text" data-password="${escapeHtml(user.password)}">••••••••</span>
+                    <span class="password-text" data-exact data-password="${escapeHtml(user.password)}">••••••••</span>
                     <button type="button" class="password-toggle" title="Show or hide password" aria-label="Show or hide ${escapeHtml(user.username)}'s password">
                         <svg class="eye-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -314,7 +348,7 @@ function renderUsersTable(users) {
             <td class="num">${user.playtimeMs ? window.WebGFA.formatPlaytime(user.playtimeMs) : '—'}</td>
             <td class="num user-extra">${user.lastPlayed ? formatDate(user.lastPlayed) : '—'}</td>
             <td class="num">${user.coins}</td>
-            <td class="user-extra user-email">${user.email ? `<span class="cell-truncate" title="${escapeHtml(user.email)}">${escapeHtml(user.email)}</span>` : '<span class="cell-empty">—</span>'}</td>
+            <td class="user-extra user-email">${user.email ? `<span class="cell-truncate" data-exact title="${escapeHtml(user.email)}">${escapeHtml(user.email)}</span>` : '<span class="cell-empty">—</span>'}</td>
             <td class="user-extra">${user.creationDate ? formatDate(user.creationDate) : '<span class="cell-empty">—</span>'}</td>
             <td>
                 <div class="row-actions">
@@ -357,6 +391,7 @@ async function saveCores(picker) {
         if (!response.ok) throw new Error(data.error || 'Could not update self-play cores.');
         const user = allUsers.find(user => user.username === username);
         if (user) user.selfplayCores = data.cores.find(entry => entry.username === username)?.cores ?? null;
+        replaceRunningLoad();
     } catch (error) {
         showError(error.message);
     } finally {
@@ -379,6 +414,7 @@ async function saveSelfplay(toggle) {
         if (!response.ok) throw new Error(data.error || 'Could not update self-play.');
         const user = allUsers.find(user => user.username === username);
         if (user) user.selfplay = selfplayOn(data, username);
+        replaceRunningLoad();
     } catch (error) {
         showError(error.message);
     } finally {
@@ -456,7 +492,7 @@ function renderPermissionBadge(permissions) {
         : role;
 }
 
-async function createUser() {
+async function createUser(sameForm) {
     const username = document.getElementById('new-username').value.trim();
     const password = document.getElementById('new-password').value;
     const email = document.getElementById('new-email').value.trim();
@@ -480,7 +516,7 @@ async function createUser() {
             throw new Error(data.error || 'Failed to create user');
         }
 
-        closeModal('create-user-modal');
+        if (sameForm()) closeModal('create-user-modal');
         await loadUsers();
         showSuccess(`User "${username}" created successfully!`);
     } catch (error) {
@@ -488,6 +524,9 @@ async function createUser() {
         showError(error.message);
     }
 }
+
+// What the open edit form started with. Only what the admin changed is sent, because the list can be out of date.
+let editing = null;
 
 function openEditUserModal(username) {
     const user = allUsers.find(u => u.username === username);
@@ -502,33 +541,38 @@ function openEditUserModal(username) {
     document.getElementById('edit-password').value = '';
     document.getElementById('edit-email').value = user.email || '';
     document.getElementById('current-coins-display').textContent = user.coins;
+    editing = {
+        renameRequired: Boolean(user.renameRequired),
+        role: document.getElementById('edit-permissions').value,
+        test: document.getElementById('edit-test').checked,
+        email: user.email || '',
+    };
 
     openModal('edit-user-modal');
 }
 
-async function updateUser() {
+async function updateUser(sameForm) {
+    const opened = editing;
     let username = document.getElementById('edit-username').value;
     const newUsername = document.getElementById('edit-new-username').value.trim();
     const renameRequired = document.getElementById('edit-rename-required').checked;
-    const wasRequired = Boolean(allUsers.find(u => u.username === username)?.renameRequired);
-    const permissions = withRoles(allUsers.find(u => u.username === username)?.permissions, {
-        admin: document.getElementById('edit-permissions').value === 'admin',
-        test: document.getElementById('edit-test').checked,
-    });
+    const role = document.getElementById('edit-permissions').value;
+    const test = document.getElementById('edit-test').checked;
     const newPassword = document.getElementById('edit-password').value;
     const email = document.getElementById('edit-email').value.trim();
-    const oldEmail = allUsers.find(u => u.username === username)?.email || '';
     // Earlier steps may already be saved, a rename included. Show where the account stands, so saving again works.
     const fail = async message => {
-        document.getElementById('edit-username').value = username;
-        document.getElementById('edit-username-display').textContent = username;
+        if (sameForm()) {
+            document.getElementById('edit-username').value = username;
+            document.getElementById('edit-username-display').textContent = username;
+        }
         await loadUsers();
         showError(message);
     };
 
     try {
         // Save the email first so a taken or malformed address stops the save with a clear reason.
-        if (email !== oldEmail) {
+        if (email !== opened.email) {
             const emailResponse = await fetch('/api/admin-update-email', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -539,6 +583,7 @@ async function updateUser() {
                 showError(error || 'Failed to update email');
                 return;
             }
+            opened.email = email;
         }
 
         // Rename first, so the rest of the edits go to the new name. Asking for a new name keeps the old one
@@ -555,8 +600,10 @@ async function updateUser() {
                 return;
             }
             username = data.username;
+            // The rename already saved this too.
+            if (renameRequired) opened.renameRequired = true;
         }
-        if (renameRequired !== wasRequired) {
+        if (renameRequired !== opened.renameRequired) {
             const response = await fetch('/api/admin-require-rename', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -567,18 +614,32 @@ async function updateUser() {
                 await fail(error || 'Failed to change the rename requirement');
                 return;
             }
+            opened.renameRequired = renameRequired;
         }
 
         // Update permissions
-        const permissionsResponse = await fetch('/api/admin-update-permissions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, permissions })
-        });
-        if (!permissionsResponse.ok) {
-            const { error } = await permissionsResponse.json().catch(() => ({}));
-            await fail(error || 'Failed to update permissions');
-            return;
+        if (role !== opened.role || test !== opened.test) {
+            // Someone else may have changed the other role since this form opened, so only change what was changed here.
+            const current = await loadUsers() && allUsers.find(u => u.username === username);
+            if (!current) {
+                await fail('Failed to update permissions');
+                return;
+            }
+            const permissions = withRoles(current.permissions, {
+                admin: role === opened.role ? current.permissions.includes('admin') : role === 'admin',
+                test: test === opened.test ? isTestAccount(current.permissions) : test,
+            });
+            const response = await fetch('/api/admin-update-permissions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, permissions })
+            });
+            if (!response.ok) {
+                const { error } = await response.json().catch(() => ({}));
+                await fail(error || 'Failed to update permissions');
+                return;
+            }
+            Object.assign(opened, { role, test });
         }
 
         // Update password if provided
@@ -595,7 +656,7 @@ async function updateUser() {
             }
         }
 
-        closeModal('edit-user-modal');
+        if (sameForm()) closeModal('edit-user-modal');
         await loadUsers();
         showSuccess(`User "${username}" updated successfully!`);
     } catch (error) {
@@ -617,7 +678,7 @@ function openCoinsModal(username) {
     openModal('manage-coins-modal');
 }
 
-async function updateCoins() {
+async function updateCoins(sameForm) {
     const targetUser = document.getElementById('coins-username').value;
     const amount = parseInt(document.getElementById('coins-amount').value);
     const reason = document.getElementById('coins-reason').value || 'Admin adjustment';
@@ -635,7 +696,7 @@ async function updateCoins() {
             throw new Error(data.error || 'Failed to update coins');
         }
 
-        closeModal('manage-coins-modal');
+        if (sameForm()) closeModal('manage-coins-modal');
         await loadUsers();
         showSuccess(`Coins updated for "${targetUser}"!`);
     } catch (error) {

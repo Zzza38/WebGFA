@@ -649,7 +649,10 @@ function followFrames(session) {
 }
 
 export function startProfiler({ quiet = false } = {}) {
-    if (profiling) return profiling.kind;
+    if (profiling) {
+        if (!quiet) profiling.quiet = false; // The sample after a game report becomes the player's own recording.
+        return profiling.kind;
+    }
     finished = null;
     const started = performance.now();
     const session = {
@@ -658,6 +661,19 @@ export function startProfiler({ quiet = false } = {}) {
     };
     // Per second of recording: how long the main thread was blocked, and how many frames were drawn.
     const second = at => (session.seconds[Math.floor(at / 1000)] ??= { blocked: 0, long: 0, frames: 0 });
+    // Adds blocked time to every second it covers, not only the one it started or ended in.
+    const spread = (kind, from, to) => {
+        for (let at = Math.max(0, from); at < to;) {
+            const end = Math.min(to, (Math.floor(at / 1000) + 1) * 1000);
+            second(at)[kind] += end - at;
+            at = end;
+        }
+    };
+    // Browsers slow a hidden tab's timers and stop its frames. Those gaps aren't the page being busy.
+    let skipLag = document.hidden, skipFrame = document.hidden;
+    const onVisibility = () => { skipLag = skipFrame = true; };
+    document.addEventListener("visibilitychange", onVisibility);
+    session.cleanups.push(() => document.removeEventListener("visibilitychange", onVisibility));
     // Every readable frame gets its own profiler; one that can't (the about:blank cloak itself, a page served
     // without Document-Policy: js-profiling) doesn't stop the others.
     followFrames(session);
@@ -671,7 +687,7 @@ export function startProfiler({ quiet = false } = {}) {
                 const where = container?.containerSrc ? shortUrl(container.containerSrc) : container?.containerType === "window" ? "this page" : container?.containerName || "this tab";
                 const at = Math.round(entry.startTime - started);
                 if (session.longTasks.length < 20_000) session.longTasks.push({ frame: where, at, ms: Math.round(entry.duration) });
-                second(Math.max(0, at)).long += entry.duration;
+                spread("long", at, at + entry.duration);
             }
         });
         observer.observe({ type: "longtask" });
@@ -680,7 +696,8 @@ export function startProfiler({ quiet = false } = {}) {
     let last = performance.now();
     let raf;
     const tick = now => {
-        if (session.frames.length < 150_000) session.frames.push(Math.round((now - last) * 10) / 10);
+        if (skipFrame) skipFrame = document.hidden;
+        else if (session.frames.length < 150_000) session.frames.push(Math.round((now - last) * 10) / 10);
         second(now - started).frames++;
         last = now;
         raf = requestAnimationFrame(tick);
@@ -690,10 +707,15 @@ export function startProfiler({ quiet = false } = {}) {
     let expected = performance.now() + 50;
     const lag = setInterval(() => {
         const now = performance.now();
+        if (skipLag || document.hidden) {
+            skipLag = document.hidden;
+            expected = now + 50;
+            return;
+        }
         const ms = Math.max(0, Math.round(now - expected));
         session.lags.push({ at: Math.round(now - started), ms });
         // The timer was due at `expected`; anything after that, the main thread was busy with something else.
-        second(now - started).blocked += ms;
+        spread("blocked", now - started - ms, now - started);
         expected = now + 50;
     }, 50);
     session.cleanups.push(() => clearInterval(lag));
@@ -1686,6 +1708,13 @@ export async function showDebug() {
             if (tab.dataset.tab === "network") {
                 renderNetwork();
                 refresh = setInterval(renderNetwork, 1500);
+            }
+            // The graphs have no width while this panel is hidden, so draw them now that it shows.
+            if (tab.dataset.tab === "profile") {
+                if (isProfiling()) {
+                    startProfiler(); // Makes a quiet sample the player's own, since the panel says it keeps going.
+                    showRecording();
+                } else if (lastProfile()) showFinished(lastProfile());
             }
         });
     }

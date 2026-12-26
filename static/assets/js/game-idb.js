@@ -20,7 +20,10 @@ function bytesToBase64(bytes) {
 }
 
 function base64ToBytes(value) {
-    return Uint8Array.from(atob(value), character => character.charCodeAt(0));
+    const raw = atob(value);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return bytes;
 }
 
 async function encodeValue(value) {

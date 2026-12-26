@@ -1,6 +1,6 @@
 @font-face {
   font-family: Manrope;
-  src: url('./manrope.ttf') format('truetype');
+  src: url('./manrope.woff2') format('woff2');
   font-weight: 200 800;
   font-display: swap;
 }
@@ -12,11 +12,15 @@
   --primary-soft: #102a48;
   --primary-soft-foreground: #a8d4ff;
   --primary-foreground: white;
+  /* The menu highlight here. site.js sets the site's own --accent on <html>, which could hide the menu text. */
+  --accent: #222732 !important;
 }
 
 body .wgf {
   --wgf-bg: #0b0d12;
+  --wgf-ink: #f1f4f8;
   --wgf-accent: #007bff;
+  --wgf-on-accent: #ffffff;
 }
 
 /* New-message toasts (components/webgfa-message-toasts.tsx) sit under the top bar, clear of the message composer. */

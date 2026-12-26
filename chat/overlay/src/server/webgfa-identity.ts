@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { messageText } from '@/domain/chat';
+import { CHAT, messageText } from '@/domain/chat';
 import { getDb, type Db } from './db';
 import type { Auth } from './auth';
 
@@ -13,6 +13,7 @@ const active = "username <> 'guest' AND coalesce(creation_id,'') = ''";
 let sourceDb: Db | undefined;
 let nextDirectoryCheck = 0;
 let lastVersion: unknown;
+let lastMembers = '';
 
 export function bridgeAuthorized(headers: Pick<Headers, 'get'>): boolean {
   const supplied = Buffer.from(headers.get('x-webgfa-bridge') ?? '');
@@ -31,6 +32,13 @@ function source(): Db {
 // The creation date distinguishes a deleted account from someone who later registers its name.
 function subject(member: Member): string {
   return 'webgfa:' + JSON.stringify([member.username, member.creation_date]);
+}
+
+/** The sessions of a person in Messages, by their google_sub. */
+export function sessionsOf(key: string): string[] {
+  if (!key.startsWith('webgfa:')) return [];
+  const [username] = JSON.parse(key.slice('webgfa:'.length)) as [string, string | null];
+  return source().prepare('SELECT session_id FROM user_sessions WHERE username=?').pluck().all(username) as string[];
 }
 
 function provision(chat: Db, key: string, name: string, created: string | null, member: boolean): string {
@@ -87,12 +95,18 @@ function syncDirectory(chat: Db, db: Db) {
   const version = db.pragma('data_version', { simple: true });
   if (version !== lastVersion) {
     const members = db.prepare(`SELECT ${memberColumns} FROM users WHERE ${active}`).all() as Member[];
-    chat.transaction(() => {
-      const schedule = { version: 1, timeZone: 'UTC', periods: [{ id: 'community', label: 'WebGFA', kind: 'other' }],
+    // Saves, logins and play counts change the version too. Without a new, removed, renamed or promoted
+    // account there is nothing to sync. The first check after a start always runs.
+    const list = JSON.stringify(members);
+    if (list !== lastMembers) chat.transaction(() => {
+      const schedule = { version: 1, timeZone: CHAT.fallbackTimeZone, periods: [{ id: 'community', label: 'WebGFA', kind: 'other' }],
         cycleDays: [{ id: 'day', label: 'Day', slots: [] }], anchorDate: '2020-01-06',
         anchorCycleDayId: 'day', schoolWeekdays: [1, 2, 3, 4, 5, 6, 7], advanceWeekdays: [], exceptions: [] };
       chat.prepare('INSERT OR IGNORE INTO schools(id,name,location,schedule,approved,created_at) VALUES(?,?,?,?,1,?)')
         .run(communityId, 'WebGFA', '', JSON.stringify(schedule), new Date(now).toISOString());
+      // Quiet hours follow this zone. Older databases were made with UTC, which is evening in the US.
+      chat.prepare(`UPDATE schools SET schedule=json_set(schedule,'$.timeZone',?)
+        WHERE id=? AND json_extract(schedule,'$.timeZone')='UTC'`).run(CHAT.fallbackTimeZone, communityId);
       const subjects = new Set(members.map(subject));
       for (const member of members) {
         const id = provision(chat, subject(member), member.username, member.creation_date, true);
@@ -105,6 +119,7 @@ function syncDirectory(chat: Db, db: Db) {
       }
       importHistory(chat, db, new Map(members.map(member => [member.username, member])));
     }).immediate();
+    lastMembers = list;
     lastVersion = version;
   }
   nextDirectoryCheck = now + 15_000;

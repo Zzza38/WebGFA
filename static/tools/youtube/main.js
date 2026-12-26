@@ -94,28 +94,56 @@ const fileKey = (id, quality) => `/youtube-cache/${id}/${quality}.mp4`;
 const thumbKey = id => `/youtube-cache/${id}/thumb.jpg`;
 const openCache = () => caches.open(CACHE_NAME);
 
+async function readIndex(cache) {
+    const res = await cache.match(INDEX_KEY);
+    return (await res?.json().catch(() => null))?.videos ?? {};
+}
+
 async function loadLibrary() {
     if (!canCache) return;
-    try {
-        const res = await (await openCache()).match(INDEX_KEY);
-        library = res ? (await res.json()).videos ?? {} : {};
-    } catch {
-        library = {};
-    }
+    try { library = await readIndex(await openCache()); } catch { library = {}; }
 }
+
+// Other tabs save to the same index. So every change to the library goes through edit(), and a save repeats this tab's
+// changes on the index as it is by then.
+const edits = new Set();
+function edit(change) {
+    change(library);
+    if (canCache) edits.add(change);
+}
+
+async function writeIndex() {
+    const cache = await openCache();
+    const videos = await readIndex(cache);
+    const saving = [...edits];
+    saving.forEach(change => change(videos));
+    await cache.put(INDEX_KEY, new Response(JSON.stringify({ videos }), { headers: { "Content-Type": "application/json" } }));
+    saving.forEach(change => edits.delete(change));
+    edits.forEach(change => change(videos));
+    library = videos;
+}
+
+// One at a time across tabs, or within this one where the browser has no locks.
+let lastTurn = Promise.resolve();
+const inTurn = task => navigator.locks ? navigator.locks.request(CACHE_NAME, task) : lastTurn = lastTurn.then(task, task);
 
 let saveTimer = null;
 async function saveLibrary() {
     if (!canCache) return;
     clearTimeout(saveTimer);
     saveTimer = null;
-    try {
-        await (await openCache()).put(INDEX_KEY, new Response(JSON.stringify({ videos: library }), { headers: { "Content-Type": "application/json" } }));
-    } catch { /* storage full; the files are still there */ }
+    try { await inTurn(writeIndex); } catch { /* storage full; the files are still there */ }
 }
 
 function saveLibrarySoon() {
     if (!saveTimer) saveTimer = setTimeout(saveLibrary, 3000);
+}
+
+// Leaves a video alone that another tab removed.
+function updateVideo(id, fields) {
+    if (!library[id]) return;
+    edit(videos => { if (videos[id]) Object.assign(videos[id], fields); });
+    saveLibrarySoon();
 }
 
 const savedQualities = id => Object.keys(library[id]?.qualities ?? {}).map(Number).sort((a, b) => b - a);
@@ -135,12 +163,15 @@ async function saveVideo(id, quality, blob, about) {
             if (thumb.ok) await cache.put(thumbKey(id), thumb);
         }
     } catch { /* the library falls back to the network thumbnail */ }
-    const entry = library[id] ?? {};
-    library[id] = {
-        id, title: about.title ?? entry.title ?? "Untitled", channel: about.channel ?? entry.channel ?? "",
-        duration: about.duration ?? entry.duration ?? null, qualities: { ...entry.qualities, [quality]: blob.size },
-        savedAt: Date.now(), watchedAt: Date.now(), position: entry.position ?? 0,
-    };
+    const now = Date.now();
+    edit(videos => {
+        const entry = videos[id] ?? {};
+        videos[id] = {
+            id, title: about.title ?? entry.title ?? "Untitled", channel: about.channel ?? entry.channel ?? "",
+            duration: about.duration ?? entry.duration ?? null, qualities: { ...entry.qualities, [quality]: blob.size },
+            savedAt: now, watchedAt: now, position: entry.position ?? 0,
+        };
+    });
     await saveLibrary();
     navigator.storage?.persist?.().catch(() => {});
     renderLibrary();
@@ -150,8 +181,9 @@ async function saveVideo(id, quality, blob, about) {
 async function removeVideo(id) {
     if (!canCache) return;
     const cache = await openCache();
+    await saveLibrary(); // picks up qualities another tab saved
     await Promise.all([...savedQualities(id).map(q => cache.delete(fileKey(id, q))), cache.delete(thumbKey(id))]);
-    delete library[id];
+    edit(videos => { delete videos[id]; });
     await saveLibrary();
     renderLibrary();
     if (current?.id === id) $("remove").hidden = true;
@@ -282,6 +314,7 @@ function defaultQuality(qualities) {
 
 function stopCurrent() {
     current?.abort.abort();
+    current?.lookup.abort();
     current = null;
     player.pause();
     player.removeAttribute("src");
@@ -291,37 +324,64 @@ function stopCurrent() {
     hideLoading();
 }
 
-function restorePosition(id, at) {
-    const target = at ?? library[id]?.position ?? 0;
+// A new source starts where the player is right before the switch, because the person can still pause or move the video
+// while the new file loads. With nothing loaded it starts at `at`. A place that no source has started from yet stays.
+function switchSource(session, url, at = 0) {
+    session.place ??= player.readyState >= 1 ? { at: player.currentTime, paused: player.paused && !player.ended } : { at, paused: false };
+    setSource(url);
+}
+
+function restorePosition(session) {
     const apply = () => {
-        if (target > 5 && (!player.duration || target < player.duration - 5)) player.currentTime = target;
-        player.play().catch(() => {});
+        const { place } = session;
+        if (current !== session || !place) return;
+        session.place = null;
+        if (place.at > 5 && (!player.duration || place.at < player.duration - 5)) player.currentTime = place.at;
+        if (!place.paused) player.play().catch(() => {});
     };
     if (player.readyState >= 1) apply();
     else player.addEventListener("loadedmetadata", apply, { once: true });
 }
 
-async function playFromCache(id, quality, at) {
-    if (!canCache) return false;
-    const res = await (await openCache()).match(fileKey(id, quality));
-    if (!res) {
-        delete library[id]?.qualities?.[quality];
-        return false;
+// The library lists this file but it wasn't there. Another tab may be saving it, so this looks again when it's this tab's
+// turn, and takes the quality off the list only if the file is still missing.
+async function findListedFile(id, quality) {
+    if (!library[id]?.qualities?.[quality]) return null;
+    const forget = videos => { delete videos[id]?.qualities?.[quality]; };
+    try {
+        return await inTurn(async () => {
+            const res = await (await openCache()).match(fileKey(id, quality));
+            if (res) return res;
+            edit(forget);
+            await writeIndex();
+            return null;
+        });
+    } catch {
+        edits.delete(forget); // by the next save the file may be back
+        return null;
     }
-    if (current?.id !== id) return true;
-    setSource(URL.createObjectURL(await res.blob()));
+}
+
+async function playFromCache(session, quality) {
+    if (!canCache) return false;
+    const { id } = session;
+    const res = await (await openCache()).match(fileKey(id, quality)) ?? await findListedFile(id, quality);
+    const blob = await res?.blob();
+    if (current !== session) return true;
+    if (!blob) return false;
+    switchSource(session, URL.createObjectURL(blob), library[id]?.position);
     hideLoading();
-    restorePosition(id, at);
+    restorePosition(session);
     setStatus($("video-status"), `Playing ${quality}p from this device.`);
     $("remove").hidden = false;
-    library[id].watchedAt = Date.now();
-    saveLibrarySoon();
+    updateVideo(id, { watchedAt: Date.now() });
     return true;
 }
 
 async function openVideo(id, { push = true, hint } = {}) {
     stopCurrent();
-    const session = { id, info: null, quality: null, abort: new AbortController() };
+    // `lookup` is for the video's details. A change of quality keeps it going.
+    const session = { id, info: null, quality: null, place: null, abort: new AbortController(), lookup: new AbortController() };
     current = session;
     if (push) history.pushState({}, "", `?v=${id}`);
     $("watch").hidden = false;
@@ -334,31 +394,35 @@ async function openVideo(id, { push = true, hint } = {}) {
     const saved = savedQualities(id);
     const savedPick = saved.find(q => q <= pref) ?? saved[saved.length - 1];
     fillQualities(id, null);
+    let playing = false;
     if (savedPick) {
+        session.quality = savedPick;
         $("quality").value = String(savedPick);
-        await playFromCache(id, savedPick);
+        playing = await playFromCache(session, savedPick);
     } else {
         showLoading("Looking the video up…", 0);
     }
 
     let info = null;
     try {
-        info = await api(`/api/youtube/video/${id}`, { signal: session.abort.signal });
+        info = await api(`/api/youtube/video/${id}`, { signal: session.lookup.signal });
     } catch (error) {
         if (current !== session || error.name === "AbortError") return;
-        if (!savedQualities(id).length) {
+        if (!playing) {
             hideLoading();
             setStatus($("video-status"), error.message, "error");
         }
         return;
     }
-    if (current !== session) return;
-    session.info = info;
+    if (current?.lookup !== session.lookup) return;
+    current.info = info;
     setAbout(info);
-    if (library[id]) { library[id].title = info.title; library[id].channel = info.channel; saveLibrarySoon(); }
+    updateVideo(id, { title: info.title, channel: info.channel });
     fillQualities(id, info);
-    if (savedPick && savedQualities(id).includes(savedPick)) {
-        $("quality").value = String(savedPick);
+    // It plays from this device, even if it was removed meanwhile, or the person picked another quality.
+    if (playing || current !== session) {
+        const { quality } = current;
+        if (info.qualities.includes(quality) || savedQualities(id).includes(quality)) $("quality").value = String(quality);
         return;
     }
     if (info.live) {
@@ -376,7 +440,7 @@ async function openVideo(id, { push = true, hint } = {}) {
     await loadFromServer(session, quality);
 }
 
-async function loadFromServer(session, quality, at = 0) {
+async function loadFromServer(session, quality) {
     session.quality = quality;
     const { id } = session;
     const live = () => current === session && session.quality === quality;
@@ -398,7 +462,7 @@ async function loadFromServer(session, quality, at = 0) {
             job = await api(`/api/youtube/prepare?id=${id}&quality=${quality}`, { signal: session.abort.signal });
         }
         if (!live()) return;
-        await streamToDevice(session, quality, job, at);
+        await streamToDevice(session, quality, job);
     } catch (error) {
         if (!live() || error.name === "AbortError") return;
         hideLoading();
@@ -406,7 +470,7 @@ async function loadFromServer(session, quality, at = 0) {
     }
 }
 
-async function streamToDevice(session, quality, job, at) {
+async function streamToDevice(session, quality, job) {
     const live = () => current === session && session.quality === quality;
     const res = await fetch(job.url, { credentials: "same-origin", signal: session.abort.signal });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "The server lost the video. Pick it again.");
@@ -416,7 +480,7 @@ async function streamToDevice(session, quality, job, at) {
     let received = 0;
 
     // Play while downloading when the browser supports this codec in MSE. Otherwise wait for the whole file.
-    const mse = window.MediaSource && MediaSource.isTypeSupported(job.mime) ? await openMediaSource(session, job.mime, at) : null;
+    const mse = window.MediaSource && MediaSource.isTypeSupported(job.mime) ? await openMediaSource(session, job.mime) : null;
     if (!mse) showLoading("Downloading to this device…", 0);
 
     for (;;) {
@@ -440,12 +504,11 @@ async function streamToDevice(session, quality, job, at) {
     const intact = mse ? await mse.finish() : false;
     if (!intact) {
         // MSE ran out of room (or wasn't used). The finished file has everything, so play that instead.
-        const resumeAt = mse ? player.currentTime : at;
-        const wasPaused = mse ? player.paused : false;
-        setSource(URL.createObjectURL(blob));
+        const speed = player.playbackRate;
+        switchSource(session, URL.createObjectURL(blob));
+        player.playbackRate = speed;
         hideLoading();
-        restorePosition(session.id, resumeAt);
-        if (wasPaused) player.addEventListener("playing", () => player.pause(), { once: true });
+        restorePosition(session);
     }
     const about = session.info ?? library[session.id] ?? {};
     const saved = await saveVideo(session.id, quality, blob, about);
@@ -460,9 +523,9 @@ async function streamToDevice(session, quality, job, at) {
 
 
 // Feeds bytes into a SourceBuffer as they arrive. finish() resolves true if MSE has the whole video.
-async function openMediaSource(session, mime, at) {
+async function openMediaSource(session, mime) {
     const mediaSource = new MediaSource();
-    setSource(URL.createObjectURL(mediaSource));
+    switchSource(session, URL.createObjectURL(mediaSource));
     await new Promise(resolve => mediaSource.addEventListener("sourceopen", resolve, { once: true }));
     let buffer;
     try {
@@ -475,43 +538,42 @@ async function openMediaSource(session, mime, at) {
     }
     const pending = [];
     let broken = false;
-    let evicted = false;
-    let ended = false;
+    let full = false;
+    let retry = null;
     let drained = null;
 
     const done = () => !buffer.updating && !pending.length;
     const feed = () => {
-        if (broken || buffer.updating || mediaSource.readyState !== "open") return;
+        if (broken || retry || buffer.updating || mediaSource.readyState !== "open") return;
         if (!pending.length) { drained?.(); return; }
-        const size = pending.reduce((sum, chunk) => sum + chunk.byteLength, 0);
-        const merged = new Uint8Array(size);
-        let offset = 0;
-        for (const chunk of pending) { merged.set(chunk, offset); offset += chunk.byteLength; }
-        pending.length = 0;
         try {
-            buffer.appendBuffer(merged);
+            // One chunk at a time. Joined, they could be more than the browser ever takes at once (about 150 MB).
+            buffer.appendBuffer(pending[0]);
+            pending.shift();
         } catch (error) {
             if (error.name !== "QuotaExceededError") { broken = true; drained?.(); return; }
-            pending.unshift(merged);
+            full = true;
+            if (drained) { drained(); return; }
             // Drop what's well behind the playhead to make room. If there's nothing to drop yet, try again later.
             const start = buffer.buffered.length ? buffer.buffered.start(0) : 0;
             const end = player.currentTime - 20;
-            if (end > start + 1) { evicted = true; buffer.remove(start, end); }
-            else setTimeout(feed, 2000);
+            if (end > start + 1) buffer.remove(start, end);
+            else retry = setTimeout(() => { retry = null; feed(); }, 2000);
         }
     };
     buffer.addEventListener("updateend", feed);
-    buffer.addEventListener("error", () => { broken = true; });
+    buffer.addEventListener("error", () => { broken = true; drained?.(); });
     player.addEventListener("loadeddata", () => {
-        if (current === session) { hideLoading(); restorePosition(session.id, at); }
+        if (current === session) { hideLoading(); restorePosition(session); }
     }, { once: true });
     showLoading("Starting playback…", 0);
 
     return {
         push(chunk) { pending.push(chunk); feed(); },
         async finish() {
-            if (!broken && !done()) await new Promise(resolve => { drained = resolve; feed(); });
-            if (broken || evicted || mediaSource.readyState !== "open") return false;
+            // Once it has been full, the buffer can't hold the whole video.
+            if (!broken && !full && !done()) await new Promise(resolve => { drained = resolve; feed(); });
+            if (broken || full || mediaSource.readyState !== "open") return false;
             try { mediaSource.endOfStream(); } catch { return false; }
             return true;
         },
@@ -533,13 +595,11 @@ $("quality").addEventListener("change", async () => {
     if (!current) return;
     const quality = Number($("quality").value);
     writePref(quality);
-    const at = player.currentTime;
     current.abort.abort();
-    const session = { ...current, abort: new AbortController() };
+    const session = { ...current, quality, abort: new AbortController() };
     current = session;
-    session.quality = quality;
-    if (await playFromCache(session.id, quality, at)) return;
-    await loadFromServer(session, quality, at);
+    if (await playFromCache(session, quality)) return;
+    await loadFromServer(session, quality);
 });
 
 $("remove").addEventListener("click", () => current && removeVideo(current.id));
@@ -557,7 +617,8 @@ function ask(title, detail, action) {
 
 $("clear").addEventListener("click", async () => {
     if (!await ask("Remove every saved video?", "They'll be deleted from this device. You can watch them again, but they'll download again first.", "Remove all")) return;
-    await caches.delete(CACHE_NAME);
+    await inTurn(() => caches.delete(CACHE_NAME));
+    edits.clear();
     library = {};
     thumbUrls.forEach(url => URL.revokeObjectURL(url));
     thumbUrls.clear();
@@ -568,15 +629,14 @@ $("clear").addEventListener("click", async () => {
 let lastPositionSave = 0;
 player.addEventListener("timeupdate", () => {
     const entry = current && library[current.id];
+    // Emptying the player for another video also ends up here, at 0.
+    if (player.readyState < 1 || !player.currentTime) return;
     if (!entry || Date.now() - lastPositionSave < 5000) return;
     lastPositionSave = Date.now();
-    entry.position = player.currentTime;
-    entry.watchedAt = Date.now();
-    saveLibrarySoon();
+    updateVideo(current.id, { position: player.currentTime, watchedAt: Date.now() });
 });
 player.addEventListener("ended", () => {
-    const entry = current && library[current.id];
-    if (entry) { entry.position = 0; saveLibrarySoon(); }
+    if (current) updateVideo(current.id, { position: 0 });
 });
 window.addEventListener("pagehide", () => { if (saveTimer) saveLibrary(); });
 

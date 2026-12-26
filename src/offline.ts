@@ -117,8 +117,15 @@ function gameScope(name: string) {
 }
 
 type Digest = { sha256: string; size: number; type: string };
-type ManifestFile = { path: string; size: number; page?: true };
+// A file from game-assets.json comes with its checksum, so the worker doesn't have to ask for it.
+type ManifestFile = { path: string; size: number; page?: true; sha256?: string; type?: string };
 type OfflinePageRenderer = (name: string, request: FastifyRequest, reply: FastifyReply, game?: string) => void;
+
+function gameAssetType(name: string, asset: NonNullable<ReturnType<typeof gameAsset>>) {
+  const type = mime.getType(name) || mime.default_type;
+  // Proxied files are served from this site like local files were, with a charset.
+  return type + (asset.proxied && isUtf8MimeType(type) ? "; charset=utf-8" : "");
+}
 
 function catalog() {
   return `{"games":${gamesPayload(false).json},"tools":${toolsPayload(false).json}}`;
@@ -233,12 +240,7 @@ export function registerOffline(fastify: FastifyInstance, staticRoot: string, re
       return catalogDigest.hash;
     }
     const asset = gameAsset(name);
-    if (asset) {
-      const { size, sha256 } = asset;
-      const type = mime.getType(name) || mime.default_type;
-      // Proxied files are served from this site like local files were, with a charset.
-      return { size, sha256, type: type + (asset.proxied && isUtf8MimeType(type) ? "; charset=utf-8" : "") };
-    }
+    if (asset) return { size: asset.size, sha256: asset.sha256, type: gameAssetType(name, asset) };
     const file = await publicFile(name);
     if (!file) return;
     if (version !== null && version !== siteStamp(staticRoot, name)) return;
@@ -258,7 +260,8 @@ export function registerOffline(fastify: FastifyInstance, staticRoot: string, re
       if (files.length >= limit || /\.(?:part|localizing)$/i.test(name)) return;
       const asset = gameAsset(name);
       if (asset) {
-        files.push({ path: canonical(name), size: asset.size, ...(/\.html?$/i.test(name) ? { page: true } : {}) });
+        files.push({ path: canonical(name), size: asset.size,
+          ...(/\.html?$/i.test(name) ? { page: true } : { sha256: asset.sha256, type: gameAssetType(name, asset) }) });
         return;
       }
       const file = await publicFile(name);

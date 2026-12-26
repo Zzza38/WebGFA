@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { createServer, get } from 'node:http';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import Fastify from 'fastify';
-import { gameAssetsIn, registerGameAssets } from '../src/game-assets.ts';
+import { gameAsset, gameAssetsIn, gameFile, registerGameAssets } from '../src/game-assets.ts';
 import { LAUNCHER_ORIGIN, registerLauncher } from '../src/launcher.ts';
+import { registerOffline } from '../src/offline.ts';
+import { readGameFile } from './games.mjs';
 
 test('canceling a game audio stream does not run the static file handler a second time', { timeout: 5000 }, async t => {
   const path = gameAssetsIn('/games/fnatp/').find(name => name.endsWith('.mp3'));
@@ -129,4 +134,63 @@ test('a slow download is not cut off, but a CDN that never answers is', { timeou
   assert.equal(slow.body, 'slowly');
   answer = false;
   assert.equal((await app.inject({ url: path, headers: { 'sec-fetch-mode': 'no-cors' } })).statusCode, 502);
+});
+
+test('games no longer remove the worker and saved files of the site', async t => {
+  const app = Fastify();
+  t.after(() => app.close());
+  registerGameAssets(app, 'https://cdn.ziona.dev');
+  const pages = ['downloaded/327', 'downloaded/329', 'vendor-gn/327', 'vendor-gn/329',
+    'bundle-files/05cfa1a7c25bbe3a2f44/slime-io', 'bundle-files/05cfa1a7c25bbe3a2f44/tiletopia'];
+  for (const game of pages) {
+    const stored = await readGameFile(`${game}/index.html`, null);
+    const served = await readFile(await gameFile(`/games/${game}/index.html`));
+    assert.ok(stored.includes('getRegistration("../..")') && !served.includes('getRegistration("../..")'), game);
+    assert.equal(served.length, stored.length - 'navigator.serviceWorker.getRegistration("../..")'.length + 4, 'nothing else changed');
+    // The first inline script is GameSnacks' own. Run it with a worker and caches it could remove.
+    const code = /<script[^>]*>([^]*?getRegistration[^]*?)<\/script>/.exec(stored.toString())[1];
+    for (const [text, expected] of [[code, ['unregister', 'webgfa-offline-files-v1']], [code.replace('navigator.serviceWorker.getRegistration("../..")', 'null'), []]]) {
+      const done = [];
+      const window = { caches: { keys: async () => ['webgfa-offline-files-v1'], delete: async name => done.push(name) } };
+      const navigator = { serviceWorker: { getRegistration: async () => ({ unregister: async () => done.push('unregister') }) } };
+      runInNewContext(text, { window, navigator, caches: window.caches, self: window, setTimeout });
+      await sleep(20);
+      assert.deepEqual(done, expected, game);
+    }
+  }
+  // A page without that code is served from the stored file.
+  assert.match(await gameFile('/games/2048/index.html'), new RegExp(gameAsset('/games/2048/index.html').sha256 + '/index\\.html$'));
+
+  for (const folder of ['standalone/wordle', 'vendor-weblfg/wordle-unlimited']) {
+    const html = await readFile(await gameFile(`/games/${folder}/index.html`), 'utf8');
+    assert.doesNotMatch(html, /serviceWorker\.register/);
+    assert.match(html, /<\/html>\s*$/);
+    assert.deepEqual(gameAssetsIn(`/games/${folder}/`).filter(name => name.endsWith('/sw.js')), [], 'not saved for offline play or shared');
+    const worker = await app.inject({ url: `/games/${folder}/sw.js` });
+    assert.equal(worker.statusCode, 200);
+    assert.match(worker.headers['content-type'], /javascript/);
+    assert.equal(worker.headers['cache-control'], 'no-store');
+    const handlers = {}, removed = [];
+    let skipped = false, unregistered = false, work;
+    const self = { skipWaiting() { skipped = true; }, registration: { unregister: async () => { unregistered = true; } },
+      addEventListener(type, run) { handlers[type] = run; } };
+    runInNewContext(worker.body, { self, caches: { delete: async name => removed.push(name) } });
+    handlers.install({ waitUntil() {} });
+    handlers.activate({ waitUntil(value) { work = value; } });
+    await work;
+    assert.deepEqual([Object.keys(handlers), skipped, unregistered, removed], [['install', 'activate'], true, true, ['wordle+-v1.2.3', 'defs']]);
+  }
+});
+
+test("a game's file list has the checksums the hash lookup gives", async t => {
+  const app = Fastify();
+  t.after(() => app.close());
+  registerOffline(app, fileURLToPath(new URL('../static', import.meta.url)), () => {});
+  const { files } = (await app.inject('/api/content-hashes/game?path=/games/babel-tower/')).json();
+  assert.ok(files.some(file => file.page) && files.every(file => Boolean(file.page) === !file.sha256));
+  const listed = files.filter(file => !file.page).slice(0, 150);
+  const query = new URLSearchParams(listed.map(file => ['u', file.path]));
+  const hashes = (await app.inject('/api/content-hashes?' + query)).json();
+  assert.ok(listed.length > 5);
+  for (const { path, ...file } of listed) assert.deepEqual(file, hashes[path], path);
 });

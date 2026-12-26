@@ -1,5 +1,199 @@
 [
   {
+    "version": "2.0.215",
+    "date": "2026-12-26",
+    "notes": [
+      "On a shared browser, playing on as a guest after you log out no longer replaces the last player's account save without asking them.",
+      "A game that saves while it loads counts as yours, also when another WebGFA tab is open.",
+      "Deleting what someone else left in a game lets you start over without questions."
+    ]
+  },
+  {
+    "version": "2.0.214",
+    "date": "2026-12-26",
+    "notes": [
+      "On a shared browser, playing without a connection counts as your progress, so it can't replace the last player's account save without asking them.",
+      "Two games saving at the same moment in different tabs no longer lose track of who played.",
+      "The Save Data Manager starts over when someone else logs in, instead of keeping the last account's save open.",
+      "A new account whose name was used before uploads its games right away."
+    ]
+  },
+  {
+    "version": "2.0.213",
+    "date": "2026-12-26",
+    "notes": [
+      "On a shared browser, the Save Data Manager and toolbar keep a snapshot on this device if the save might belong to someone else.",
+      "If you leave a new game before it uploads, it still syncs when you return as long as nobody else played it.",
+      "A tab disguise saved before you signed in stays out of the next player's account.",
+      "The Spotify tool no longer matches songs just because both titles start with \"The\"."
+    ]
+  },
+  {
+    "version": "2.0.212",
+    "date": "2026-12-26",
+    "note": "The version buttons in OvO work again."
+  },
+  {
+    "version": "2.0.211",
+    "date": "2026-12-26",
+    "notes": [
+      "On a shared browser, a game another player left open no longer saves into your account, not even the first time it saves.",
+      "Loading your account save no longer puts the previous player's progress into your save states. The copy stays in the browser for them.",
+      "The Save Data Manager asks before it uploads a save that may be someone else's.",
+      "Message notifications you turned on long ago stop once you are logged out everywhere."
+    ]
+  },
+  {
+    "version": "2.0.210",
+    "date": "2026-12-26",
+    "note": "Behind the scenes, new versions of the site install again without a manual workaround."
+  },
+  {
+    "version": "2.0.209",
+    "date": "2026-12-24",
+    "note": "On a shared browser, your account save is also safe when the other player's game only saves as they leave."
+  },
+  {
+    "version": "2.0.208",
+    "date": "2026-12-24",
+    "note": "On a shared browser, 2048, Motox3m, Drift Boss and other games no longer hold up your saves because someone else opened them."
+  },
+  {
+    "version": "2.0.207",
+    "date": "2026-12-24",
+    "note": "Opening a game on a shared browser without changing its save no longer holds up the other player's saves."
+  },
+  {
+    "version": "2.0.206",
+    "date": "2026-12-24",
+    "note": "Renaming an account while a game is open no longer stops that game's saves from reaching your account."
+  },
+  {
+    "version": "2.0.205",
+    "date": "2026-12-24",
+    "note": "The toolbar's Back button no longer skips a page you left before it finished loading."
+  },
+  {
+    "version": "2.0.204",
+    "date": "2026-12-24",
+    "notes": [
+      "On a shared browser, your account save is also safe from someone who played on without saving to their own account.",
+      "The Save Data Manager asks before it replaces your account save with a copy that may be someone else's."
+    ]
+  },
+  {
+    "version": "2.0.203",
+    "date": "2026-12-24",
+    "note": "Big game files being saved for offline play hold up the loading bar for 5 seconds at most, not 20."
+  },
+  {
+    "version": "2.0.202",
+    "date": "2026-12-24",
+    "note": "Video tools get checked on every update before it goes out."
+  },
+  {
+    "version": "2.0.201",
+    "date": "2026-12-24",
+    "note": "On a shared browser, what someone else played while you were signed out no longer replaces the save in your account."
+  },
+  {
+    "version": "2.0.200",
+    "date": "2026-12-24",
+    "note": "Updates install faster and take up less space on the server."
+  },
+  {
+    "version": "2.0.199",
+    "date": "2026-12-24",
+    "notes": [
+      "The Spotify tool's play button turns into a pause button, and changing video quality no longer jumps back or starts a paused video.",
+      "Pressing Enter renames a save state instead of cancelling it.",
+      "Replacing an account save always keeps the old copy, or tells you there's no room."
+    ]
+  },
+  {
+    "version": "2.0.198",
+    "date": "2026-12-24",
+    "note": "The admin panel no longer confirms a delete behind a message, gives back removed rights, or loses what was typed when you click outside a form."
+  },
+  {
+    "version": "2.0.197",
+    "date": "2026-12-24",
+    "notes": [
+      "Logging in before the page has finished loading works, and your password never ends up in the address.",
+      "Logging in on a shared browser no longer copies the last person's tab cloak onto your account.",
+      "Turning off the panic key, or typing in its address box, no longer sets a new panic key by accident.",
+      "You can use the same color for buttons and background without losing your other colors.",
+      "Leaderboards can't freeze on nearly equal scores, and a tab that failed to load can be clicked again."
+    ]
+  },
+  {
+    "version": "2.0.196",
+    "date": "2026-12-24",
+    "note": "A failed sign-out from an app tool can't erase your synced sign-in anymore."
+  },
+  {
+    "version": "2.0.195",
+    "date": "2026-12-24",
+    "notes": [
+      "On a shared computer, the last player's saves no longer go into your account without asking.",
+      "Restarting A Dark Room or Progress Knight no longer deletes your other games' saves.",
+      "Saves from That's Not My Neighbor, Ultrapool and Silksong reach your account when opened directly.",
+      "One save that can't load no longer stops the others, and save states you made before logging in stay in the list.",
+      "Leaving the site open uses much less of your computer."
+    ]
+  },
+  {
+    "version": "2.0.194",
+    "date": "2026-12-24",
+    "notes": [
+      "Coming back to the home page no longer hides games from the For you grid.",
+      "Search finds games with an apostrophe in their name however you type it.",
+      "The home page scrolls and opens more smoothly.",
+      "Game files come from the site right away when another player can't be reached."
+    ]
+  },
+  {
+    "version": "2.0.193",
+    "date": "2026-12-24",
+    "notes": [
+      "The panic key works right away in a new tab, and while a slider or checkbox is selected.",
+      "The toolbar's Back button no longer gets stuck or skips pages.",
+      "Save states follow the account you signed in to, and a cancelled load no longer locks the panel.",
+      "Playing from the toolbar's leaderboard no longer starts a second copy of the game."
+    ]
+  },
+  {
+    "version": "2.0.192",
+    "date": "2026-12-24",
+    "notes": [
+      "Opening Slime.io, TileTopia or Wordle no longer deletes the games you saved for offline play.",
+      "Wordle and Wordle Unlimited follow the account you're signed in to.",
+      "Saved pages and games open during more kinds of outages, and the offline game list includes new games.",
+      "App tools remember when a site signs you out, and restored app tabs no longer hang."
+    ]
+  },
+  {
+    "version": "2.0.191",
+    "date": "2026-12-24",
+    "notes": [
+      "Messages that failed while you were offline are sent when you reconnect.",
+      "One unread mention no longer makes every Global message pop up.",
+      "Notifications pause overnight in US Eastern time instead of during the evening, and stop when you log out.",
+      "Messages loads faster and uses less data."
+    ]
+  },
+  {
+    "version": "2.0.190",
+    "date": "2026-12-24",
+    "notes": [
+      "Long and high-quality YouTube videos play to the end and save to your device.",
+      "The Spotify tool no longer plays a different song when it can't find the right one.",
+      "Two tabs no longer erase each other's saved videos and songs, and a saved video opens where you left off.",
+      "Failed searches work again right away instead of staying broken for 10 minutes.",
+      "Blocked and removed videos say why they can't play."
+    ]
+  },
+  {
     "version": "2.0.189",
     "date": "2026-12-23",
     "notes": [

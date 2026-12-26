@@ -83,8 +83,9 @@ window.scramjetApp = ({ name, home, domains, syncDomains = domains, path, warmup
         });
         if (!broken) return;
         // The worker may hold the database open, which blocks the delete. It's registered again right after.
+        // Without one, the browser answers with the site's own worker, which has to stay.
         const registration = await navigator.serviceWorker.getRegistration("/scramjet/");
-        await registration?.unregister();
+        if (registration && new URL(registration.scope).pathname === "/scramjet/") await registration.unregister();
         await new Promise(resolve => {
             const removal = indexedDB.deleteDatabase("$scramjet");
             removal.onsuccess = removal.onerror = () => resolve();

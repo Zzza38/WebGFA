@@ -7,7 +7,7 @@
 //  - On a device with nothing synced yet, offers to load the account's saves (or save this
 //    device's saves to the account). Asked once per account per device.
 import * as engine from "./save-engine.js";
-import { cleanData, isGameCookie, isGameDatabase, isGameStorageKey } from "./save-units.js";
+import { cleanData, isGameCookie, isGameDatabase, isGameStorageKey, parseUnitId } from "./save-units.js";
 
 const home = new URL("/", import.meta.url);
 const tag = document.querySelector("script[data-save-game]");
@@ -15,6 +15,16 @@ const myGame = tag ? decodeURIComponent(tag.dataset.saveGame) : null;
 // The wrappers add their page frame a moment after load, so look it up each time instead of once.
 // The toolbar keeps it in a shadow root; the about:blank wrapper and older saved toolbars have it in the document.
 const pageFrame = () => document.getElementById("webgfa-page-host")?.shadowRoot?.getElementById("webgfa-page") ?? document.getElementById("webgfa-page");
+// Games also have pages of their own that the server doesn't name: settings, versions, inner frames.
+const isGamePage = Boolean(myGame) || location.pathname.startsWith("/games/");
+// Who has this game open.
+let player = null;
+let playerId = document.querySelector('meta[name="webgfa-user"]')?.dataset.id;
+// Follows the account if its name changes or gets reused while the page is open.
+function trackPlayer({ names }) {
+    if (player) player = names[playerId] ?? player;
+}
+
 const isWrapper = location.href === "about:blank" || location.pathname === "/toolbar.html";
 const isManager = Boolean(document.getElementById("save-manager"));
 const ACTIVE_KEY = "webgfa.saves.active";
@@ -39,16 +49,78 @@ function frameGame() {
 // ---------- Knowing what this page wrote ----------
 
 const written = new Set();
+// localStorage keys this page or its frames set themselves. `written` can also hold what another tab changed.
+const setHere = new Set();
 const pendingWriteNotes = new Map();
+// What each key held before this page changed it, until checkPlayed() has compared them.
+const heldBefore = new Map();
+let playedTimer = 0;
+let leaving = false;
+// What this page changed that nobody was noted for yet: its game, or the pieces when it doesn't know its game.
+const playedHere = new Set();
+let playedAt = 0;
 let lastWritesPersistAt = 0;
 let writesPersistTimer = 0;
+
+function notePlayed() {
+    if (!playedHere.size || !player) return;
+    engine.notePlayer(playedHere, player, playedAt);
+    playedHere.clear();
+}
+
+// Many games write a key and remove it again to see if storage works, which is no progress. Neither are analytics.
+const isAnalytics = id => id.startsWith("ls:GA::");
+
+function checkPlayed() {
+    clearTimeout(playedTimer);
+    playedTimer = 0;
+    try {
+        for (const [id, value] of heldBefore) {
+            const now = id.startsWith("ls:") ? localStorage.getItem(id.slice(3)) : ckSnapshot.get(id.slice(3)) ?? null;
+            if (!isAnalytics(id) && value !== now) playedHere.add(myGame ?? id);
+        }
+    } catch { /* blocked storage */ }
+    heldBefore.clear();
+    notePlayed();
+}
+
+// Changes this page couldn't see being made: those from while it loaded, and databases a worker writes. The first full scan
+// can also find what the last player's worker wrote. Counting that can ask a needless question, which beats losing a save.
+let loading = true;
+function noteUnseen({ detail: { changed = [] } }) {
+    for (const { unit, id = unit.id, game, at, user } of changed) {
+        if ((!myGame || game === myGame) && !user && at >= performance.timeOrigin && !isAnalytics(id)
+            && (loading || parseUnitId(id)?.kind === "db")) {
+            playedHere.add(myGame ?? id);
+            playedAt = at;
+        }
+    }
+    notePlayed();
+}
+
+// Another tab can be the first to record what this page saved while it loaded. Then this page never hears of it.
+function noteRecorded() {
+    const { units, owners, gameEvents } = engine.readState();
+    const mine = entry => entry?.from === "here" && entry.at >= performance.timeOrigin;
+    for (const [id, unit] of Object.entries(units)) {
+        const game = owners[id]?.game;
+        if (!mine(unit) || isAnalytics(id) || (game !== undefined && myGame !== null && game !== myGame)) continue;
+        playedHere.add(game === myGame ? myGame : id);
+        playedAt = Math.max(playedAt, unit.at);
+    }
+    if (myGame && mine(gameEvents[myGame])) {
+        playedHere.add(myGame);
+        playedAt = Math.max(playedAt, gameEvents[myGame].at);
+    }
+    notePlayed();
+}
 
 // Records "this page just wrote these keys/databases at this exact millisecond" in a small
 // separate localStorage entry synchronously so it survives immediate unload/navigation.
 function flushWrites() {
     if (!pendingWriteNotes.size) return;
     if (writesPersistTimer) { clearTimeout(writesPersistTimer); writesPersistTimer = 0; }
-    engine.noteRecentWrites(pendingWriteNotes, myGame);
+    engine.noteRecentWrites(pendingWriteNotes, myGame, player);
     pendingWriteNotes.clear();
     lastWritesPersistAt = Date.now();
 }
@@ -104,6 +176,7 @@ function parseGameCookies(raw, target) {
 }
 
 function refreshQuickSnapshot() {
+    heldBefore.clear();
     lsSnapshot.clear();
     try {
         for (let i = 0, len = localStorage.length; i < len; i++) {
@@ -121,7 +194,17 @@ function refreshQuickSnapshot() {
     lastWriteSeq = engine.readState().writeSeq ?? 0;
 }
 
-function recordQuickDelta(id, at) {
+// `before` is what the key held, null for nothing. Left out when another tab may have made the change.
+function recordQuickDelta(id, at, before) {
+    if (isGamePage && before !== undefined) {
+        if (!heldBefore.has(id)) heldBefore.set(id, before);
+        playedAt = at;
+        // A game can save after the pagehide below, when no timer runs anymore. In a hidden tab they run late.
+        if (leaving) checkPlayed();
+        // Once the game's own script is done, so a storage test has removed its key again.
+        else if (document.hidden) queueMicrotask(checkPlayed);
+        else playedTimer ||= setTimeout(checkPlayed, WRITES_PERSIST_MS);
+    }
     pendingQuickTimes.set(id, at);
     pendingQuickGames.delete(id);
     noteWrite(id, at);
@@ -196,9 +279,10 @@ function hasExternalWriteSeqChange() {
     return false;
 }
 
-// Zero-allocation fast path when nothing changed. Runs every animation frame while visible,
-// or every 250ms while hidden, catching direct property assignments, deletes, and cookies.
-function checkQuickTick() {
+// Zero-allocation fast path when nothing changed. Runs twice a second while visible, or every
+// 250ms while hidden, catching direct property assignments, deletes, and cookies.
+// `mine` is false when the change may be another tab's.
+function checkQuickTick(mine = true) {
     if (engine.isWriteSuppressed()) return;
     let now = 0;
     let seqChecked = false;
@@ -215,7 +299,7 @@ function checkQuickTick() {
                 if (!seqChecked) { seqChecked = true; if (hasExternalWriteSeqChange()) return; }
                 if (!now) now = Date.now();
                 lsSnapshot.set(key, val);
-                recordQuickDelta("ls:" + key, now);
+                recordQuickDelta("ls:" + key, now, mine ? prev ?? null : undefined);
             }
         }
         if (gameCount < lsSnapshot.size) {
@@ -223,8 +307,9 @@ function checkQuickTick() {
                 if (localStorage.getItem(key) === null) {
                     if (!seqChecked) { seqChecked = true; if (hasExternalWriteSeqChange()) return; }
                     if (!now) now = Date.now();
+                    const prev = lsSnapshot.get(key);
                     lsSnapshot.delete(key);
-                    recordQuickDelta("ls:" + key, now);
+                    recordQuickDelta("ls:" + key, now, mine ? prev : undefined);
                 }
             }
         }
@@ -239,16 +324,18 @@ function checkQuickTick() {
             for (const [key, val] of cookieScratch) {
                 if (ckSnapshot.get(key) !== val) {
                     if (!now) now = Date.now();
+                    const prev = ckSnapshot.get(key) ?? null;
                     ckSnapshot.set(key, val);
-                    recordQuickDelta("ck:" + key, now);
+                    recordQuickDelta("ck:" + key, now, mine ? prev : undefined);
                 }
             }
             if (cookieScratch.size < ckSnapshot.size) {
                 for (const key of ckSnapshot.keys()) {
                     if (!cookieScratch.has(key)) {
                         if (!now) now = Date.now();
+                        const prev = ckSnapshot.get(key);
                         ckSnapshot.delete(key);
-                        recordQuickDelta("ck:" + key, now);
+                        recordQuickDelta("ck:" + key, now, mine ? prev : undefined);
                     }
                 }
             }
@@ -256,30 +343,14 @@ function checkQuickTick() {
     } catch { /* blocked cookies */ }
 }
 
-let rafId = 0;
-let hiddenTickTimer = 0;
-
-// Reading every localStorage value is the expensive part, and saves are coalesced anyway: check at most every
-// QUICK_TICK_MS while the page is visible instead of on every animation frame.
+// Reading every localStorage value is the expensive part, and saves are coalesced anyway.
 const QUICK_TICK_MS = 500;
-let lastQuickTick = 0;
-function onAnimationTick(now) {
-    rafId = 0;
-    if (now - lastQuickTick >= QUICK_TICK_MS) {
-        lastQuickTick = now;
-        checkQuickTick();
-    }
-    scheduleNextTick();
-}
-
+let tickTimer = 0;
 function scheduleNextTick() {
-    if (document.visibilityState === "visible" && typeof requestAnimationFrame === "function") {
-        if (hiddenTickTimer) { clearInterval(hiddenTickTimer); hiddenTickTimer = 0; }
-        if (!rafId) rafId = requestAnimationFrame(onAnimationTick);
-    } else {
-        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-        if (!hiddenTickTimer) hiddenTickTimer = setInterval(checkQuickTick, HIDDEN_TICK_MS);
-    }
+    clearInterval(tickTimer);
+    // Nobody plays a hidden page, and its timer can see another tab's change before the event about it arrives.
+    const visible = document.visibilityState === "visible";
+    tickTimer = setInterval(() => checkQuickTick(visible), visible ? QUICK_TICK_MS : HIDDEN_TICK_MS);
 }
 
 // ---------- Targeted IndexedDB commit capture ----------
@@ -356,6 +427,7 @@ function onSuppressedEnd() {
     pendingQuickTimes.clear();
     pendingQuickGames.clear();
     pendingWriteNotes.clear();
+    playedHere.clear();
     if (writesPersistTimer) { clearTimeout(writesPersistTimer); writesPersistTimer = 0; }
     for (const entry of dirtyDbs.values()) clearTimeout(entry.timer);
     dirtyDbs.clear();
@@ -389,6 +461,7 @@ function patchWindow(win) {
                         if (isGameStorageKey(k)) {
                             prev = getItem.call(this, k);
                             track = true;
+                            setHere.add(k);
                         }
                     }
                 } catch { /* blocked or invalid key */ }
@@ -399,7 +472,7 @@ function patchWindow(win) {
                     if (prev !== next) {
                         const now = Date.now();
                         lsSnapshot.set(k, next);
-                        recordQuickDelta("ls:" + k, now);
+                        recordQuickDelta("ls:" + k, now, prev);
                     }
                 }
                 return result;
@@ -407,18 +480,20 @@ function patchWindow(win) {
 
             storage.removeItem = function (key) {
                 let k;
-                let had = false;
+                let prev = null;
                 try {
                     if (this === win.localStorage && !engine.isWriteSuppressed()) {
                         k = String(key);
-                        if (isGameStorageKey(k)) had = getItem.call(this, k) !== null;
+                        if (isGameStorageKey(k)) prev = getItem.call(this, k);
                     }
                 } catch { /* blocked or invalid key */ }
                 const result = removeItem.apply(this, arguments);
-                if (had) {
+                if (prev !== null) {
                     const now = Date.now();
+                    // A value set as a property wasn't seen, so a storage test that removes one changed nothing.
+                    prev = lsSnapshot.get(k) ?? null;
                     lsSnapshot.delete(k);
-                    recordQuickDelta("ls:" + k, now);
+                    recordQuickDelta("ls:" + k, now, prev);
                 }
                 return result;
             };
@@ -428,18 +503,24 @@ function patchWindow(win) {
                 try {
                     if (this === win.localStorage && !engine.isWriteSuppressed()) {
                         removed = [];
+                        // Every game shares this storage, so a game that resets itself only loses its own keys.
+                        const owners = myGame ? engine.readState().owners : {};
+                        const mine = k => !myGame || setHere.has(k)
+                            || (owners["ls:" + k]?.game ?? (written.has("ls:" + k) ? myGame : null)) === myGame;
                         for (let i = 0, len = this.length; i < len; i++) {
                             const k = keyFn.call(this, i);
-                            if (isGameStorageKey(k)) removed.push(k);
+                            if (isGameStorageKey(k) && mine(k)) removed.push(k);
                         }
                     }
                 } catch { /* blocked */ }
-                const result = clearFn.apply(this, arguments);
+                if (myGame && removed) for (const k of removed) removeItem.call(this, k);
+                const result = myGame && removed ? undefined : clearFn.apply(this, arguments);
                 if (removed?.length) {
                     const now = Date.now();
                     for (const k of removed) {
+                        const prev = lsSnapshot.get(k) ?? null;
                         lsSnapshot.delete(k);
-                        recordQuickDelta("ls:" + k, now);
+                        recordQuickDelta("ls:" + k, now, prev);
                     }
                 }
                 return result;
@@ -596,15 +677,18 @@ async function fullScan() {
 }
 
 function nextFullScanDelay() {
-    const scaled = Math.round(lastFullScanMs * 15);
     if (myGame) {
-        if (document.visibilityState !== "visible") return Math.min(30_000, Math.max(5_000, scaled));
+        if (document.visibilityState !== "visible") return Math.min(30_000, Math.max(5_000, Math.round(lastFullScanMs * 15)));
         // A full scan reads every game's storage on this site and blocks the game while it does. Hooked writes
         // already catch normal saves, and uploads happen once a minute, so while playing scan rarely.
         return Math.min(60_000, Math.max(20_000, Math.round(lastFullScanMs * 40)));
     }
-    if (isWrapper) return Math.min(45_000, Math.max(15_000, scaled));
-    return Math.min(60_000, Math.max(15_000, scaled));
+    return 60_000;
+}
+
+// The page inside the toolbar scans the same storage already.
+function frameScans() {
+    try { return isWrapper && Boolean(pageFrame()?.contentWindow?.__webgfaSaveSync); } catch { return false; }
 }
 
 function scheduleAdaptiveFullScan(delay = nextFullScanDelay()) {
@@ -614,7 +698,7 @@ function scheduleAdaptiveFullScan(delay = nextFullScanDelay()) {
         const state = engine.readState();
         // Skip heavy full IndexedDB scans on wrapper/normal pages while an active game tab/frame
         // is already watching, so multi-MB databases aren't scanned twice.
-        if (!myGame && state.baselineAt && hasActiveGame()) {
+        if (!myGame && state.baselineAt && (hasActiveGame() || frameScans())) {
             scheduleAdaptiveFullScan(15_000);
             return;
         }
@@ -629,6 +713,7 @@ let uploadTimer = 0;
 let uploadScheduledFor = 0;
 let syncing = false;
 let pendingUploadRetry = false;
+let syncCaptures = 0;
 
 // Schedules a single non-resetting timer for the current uploadDueAt. Calling this on every
 // new change never pushes the timer back, so continuous saves still upload once per minute.
@@ -650,8 +735,20 @@ function scheduleUploadCycle() {
     }, delay);
 }
 
-async function initUploadSchedule() {
+// `before` lists the pieces that were here when the page opened.
+async function initUploadSchedule(before) {
+    // What a player starts right after signing in counts as theirs, also when the game saves before this script runs.
+    const user = await engine.currentUser();
+    const { signedIn, names } = engine.readState();
+    if (user && (signedIn?.user !== user || (playerId && names[playerId] !== user))) await engine.noteUser(user, { id: playerId, before });
     const state = engine.readState();
+    if (isGamePage) {
+        player = user ?? engine.lastPlayer();
+        // Without a signed-in page to tell, it is the account that has the name now.
+        playerId ??= Object.keys(state.names).find(id => state.names[id] === player);
+        trackPlayer(state);
+    }
+    notePlayed();
     if (state.uploadDueAt) {
         scheduleUploadCycle();
         return;
@@ -687,6 +784,29 @@ function uploadWatchdog() {
     }
 }
 
+// Every open page wakes up for the same upload. Taking turns lets the others see it was done instead of repeating the
+// work. Resolves to a function that ends the turn. A page that is stuck holds the others up for 15 seconds at most.
+function takeTurn() {
+    if (!navigator.locks?.request) return () => {};
+    return new Promise(resolve => {
+        navigator.locks.request("webgfa-saves-sync", { signal: AbortSignal.timeout?.(15_000) },
+            () => new Promise(done => resolve(done))).catch(() => resolve(() => {}));
+    });
+}
+
+// Nothing is due once another page found nothing left to upload.
+function uploadIsDue() {
+    const { lastUploadAt, uploadDueAt } = engine.readState();
+    return uploadDueAt > 0 && Date.now() >= Math.max(uploadDueAt, (lastUploadAt || 0) + UPLOAD_INTERVAL_MS);
+}
+
+// Ends the wait for this upload. Progress saved after `startedAt` may have missed it, so that gets its own.
+function settleUpload(state, startedAt) {
+    state.uploadDueAt = 0;
+    const late = entry => entry?.from !== "account" && entry?.at >= startedAt && entry.at <= Date.now();
+    if ([...Object.values(state.units), ...Object.values(state.gameEvents)].some(late)) engine.armUploadDue(state);
+}
+
 function inSiteFrame() {
     try { return window.frameElement?.id === "webgfa-page"; } catch { return false; }
 }
@@ -699,18 +819,9 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
         return;
     }
     const user = await engine.currentUser();
-    if (!user) return;
+    if (!user || engine.isReplaced(user)) return;
 
-    if (allowUpload && !force) {
-        const current = engine.readState();
-        const now = Date.now();
-        const cooldownUntil = (current.lastUploadAt ?? 0) + UPLOAD_INTERVAL_MS;
-        const due = current.uploadDueAt || 0;
-        if (now < cooldownUntil || (due && now < due)) {
-            scheduleUploadCycle();
-            return;
-        }
-    }
+    if (allowUpload && !force && !uploadIsDue()) return scheduleUploadCycle();
 
     if (!allowUpload && !force) {
         const allowed = await engine.updateState(state => {
@@ -723,8 +834,16 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
     }
 
     syncing = true;
+    let endTurn = null;
     try {
-        const { state, groups, account, incomplete } = await engine.snapshotOverview(user, { attribute });
+        if (allowUpload && !force) {
+            endTurn = await takeTurn();
+            if (!uploadIsDue()) return scheduleUploadCycle();
+        }
+        const startedAt = Date.now();
+        const { state, groups, account, readAt, incomplete } = await engine.snapshotOverview(user, { attribute });
+        trackPlayer(state);
+        syncCaptures++;
         if (state.ownersDirty) await engine.pushOwners(user).catch(() => {});
 
         const accountGames = new Map(account.games.map(entry => [entry.game, entry]));
@@ -732,7 +851,7 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
         const linkedAt = state.linked[user] ?? 0;
         const uploads = [];
         const same = {};
-        const offer = { accountOnly: [], localOnly: [], updates: [], conflicts: [] };
+        const offer = { accountOnly: [], localOnly: [], updates: [], conflicts: [], readAt };
 
         for (const [game, data] of groups) {
             // Part of this game's save couldn't be read. Leave it until a scan sees all of it.
@@ -740,7 +859,9 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
             const local = engine.localInfo(state, data, game);
             const remote = accountGames.get(game);
             const verdict = engine.compareGame({ local, account: remote, base: base[game] });
+            const ask = verdict !== "same" && engine.mayBeAnothers(state, user, game, data, remote);
             if (verdict === "same") same[game] = local.hash;
+            else if (verdict === "upload" && ask) offer.conflicts.push({ game, local, remote });
             else if (verdict === "upload") uploads.push({ game, data, updatedAt: local.updatedAt, baseHash: base[game] ?? "" });
             else if (verdict === "download") offer.updates.push({ game, remote });
             else if (verdict === "conflict") offer.conflicts.push({ game, local, remote });
@@ -748,7 +869,9 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
                 // The account has no copy, so uploading can't overwrite anything. Progress made since
                 // tracking started goes up on its own, unless it's the same copy the account deleted on purpose.
                 // Older saves that were here before tracking are offered instead.
-                if (local.updatedAt > 0 && local.hash !== base[game]) uploads.push({ game, data, updatedAt: local.updatedAt, baseHash: base[game] ?? "" });
+                // So are saves that may be another player's.
+                if (ask) offer.localOnly.push({ game, local, data, key: `own:${user}:${game}:${local.hash}` });
+                else if (local.updatedAt > 0 && local.hash !== base[game]) uploads.push({ game, data, updatedAt: local.updatedAt, baseHash: base[game] ?? "" });
                 else if (!base[game] && !local.updatedAt) offer.localOnly.push({ game, local, data });
             }
         }
@@ -759,21 +882,21 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
         if (uploads.length) {
             if (allowUpload || force) {
                 const claimed = await engine.updateState(next => {
-                    const map = next.synced[user] ??= {};
-                    Object.assign(map, same);
+                    engine.markSynced(next, user, same, readAt);
                     const now = Date.now();
                     if (!force) {
                         if (now - (next.lastUploadAt ?? 0) < UPLOAD_INTERVAL_MS) return false;
                         if (next.uploadDueAt && now < next.uploadDueAt) return false;
                     }
                     next.lastUploadAt = now;
-                    next.uploadDueAt = 0;
+                    settleUpload(next, startedAt);
                     return true;
                 });
                 if (claimed) {
+                    scheduleUploadCycle();
                     let results;
                     try {
-                        results = await engine.uploadGames(uploads, user);
+                        results = await engine.uploadGames(uploads, user, readAt);
                     } catch (error) {
                         await engine.updateState(next => { engine.armUploadDue(next, Date.now()); });
                         scheduleUploadCycle();
@@ -794,20 +917,19 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
                 }
             } else {
                 await engine.updateState(next => {
-                    const map = next.synced[user] ??= {};
-                    Object.assign(map, same);
+                    engine.markSynced(next, user, same, readAt);
                     engine.armUploadDue(next, Date.now());
                 });
                 scheduleUploadCycle();
             }
         } else {
             await engine.updateState(next => {
-                const map = next.synced[user] ??= {};
-                Object.assign(map, same);
+                engine.markSynced(next, user, same, readAt);
                 if (allowUpload && next.uploadDueAt && next.uploadDueAt <= Date.now()) {
-                    next.uploadDueAt = 0;
+                    settleUpload(next, startedAt);
                 }
             });
+            scheduleUploadCycle();
         }
 
         if (!linkedAt && !offer.accountOnly.length && !offer.localOnly.length) {
@@ -817,9 +939,12 @@ async function syncWithAccount({ allowUpload = false, force = false } = {}) {
             return;
         }
         if (!showsPrompts) return;
+        const asked = offer.localOnly.filter(item => item.key && !state.answered[item.key]);
         if (!linkedAt) showOffer(user, offer);
+        else if (asked.length) showOffer(user, { ...offer, accountOnly: [], localOnly: asked });
         else showNotices(user, offer);
     } finally {
+        endTurn?.();
         syncing = false;
         if (pendingUploadRetry) {
             pendingUploadRetry = false;
@@ -940,8 +1065,7 @@ function openPanel() {
     return panel;
 }
 
-// The server leaves out copies that hold only an emulator download.
-const noProgress = games => `The account copy of ${games.map(engine.gameLabel).join(", ")} has no progress in it, so it wasn't loaded.`;
+const newKey = (user, game, remote) => `new:${user}:${game}:${remote.hash}`;
 
 async function showOffer(user, offer) {
     const box = openPanel();
@@ -972,11 +1096,17 @@ async function showOffer(user, offer) {
 
     const actions = document.createElement("div");
     actions.className = "wgs-actions";
-    const finish = async () => {
-        await engine.updateState(state => { state.linked[user] = Date.now(); });
+    // Remembers the answer for every game in the offer, except those that failed to load.
+    const finish = async (failed = []) => {
+        await engine.updateState(state => {
+            state.linked[user] = Date.now();
+            for (const { game, remote } of offer.accountOnly) if (!failed.includes(game)) state.answered[newKey(user, game, remote)] = Date.now();
+            for (const { key } of offer.localOnly) if (key) state.answered[key] = Date.now();
+        });
     };
     const run = async all => {
-        const tooBig = [], kept = [], empty = [];
+        const tooBig = [], kept = [];
+        let loaded;
         actions.querySelectorAll("button").forEach(element => { element.disabled = true; });
         try {
             for (const { list, kind } of sections) {
@@ -984,27 +1114,23 @@ async function showOffer(user, offer) {
                 if (!games.length) continue;
                 if (kind === "load") {
                     status.textContent = `Loading ${count(games.length)}…`;
-                    const copies = await engine.downloadAccount(games);
-                    empty.push(...games.filter(game => !Object.hasOwn(copies, game)));
-                    for (const [game, copy] of Object.entries(copies)) {
-                        await engine.applyGame(game, copy.data, { from: "account", source: copy.source, updatedAt: copy.updatedAt, label: "loading your account copy" }, user);
-                    }
+                    loaded = await engine.loadCopies(games, user);
                 } else {
                     status.textContent = `Saving ${count(games.length)} to your account…`;
                     const entries = offer.localOnly.filter(item => games.includes(item.game))
                         // The account had no copy when this was offered. If it has one by now, it stays.
                         .map(item => ({ game: item.game, data: item.data, updatedAt: item.local.updatedAt, baseHash: "" }));
-                    const results = await engine.uploadGames(entries, user);
+                    const results = await engine.uploadGames(entries, user, offer.readAt);
                     tooBig.push(...Object.keys(results).filter(game => results[game].status === "too-large"));
                     kept.push(...Object.keys(results).filter(game => ["stale", "conflict", "full"].includes(results[game].status)));
                 }
             }
-            await finish();
+            await finish(loaded?.failed);
             const names = list => list.map(engine.gameLabel).join(", ");
             status.textContent = [
                 tooBig.length && `${names(tooBig)} ${tooBig.length === 1 ? "is" : "are"} over 10 MB, too big to upload. Export from the Save Data Manager instead.`,
                 kept.length && `${names(kept)} couldn't be saved to your account. Check ${kept.length === 1 ? "it" : "them"} in the Save Data Manager.`,
-                empty.length && noProgress(empty),
+                loaded?.text,
             ].filter(Boolean).join(" ") || "Done. Reopen a game to see its save.";
             actions.replaceChildren(button("Close", true, () => box.remove()));
         } catch (error) {
@@ -1027,12 +1153,12 @@ async function showNotices(user, offer) {
     const state = engine.readState();
     const fresh = [
         ...offer.updates.map(item => ({ ...item, key: `upd:${user}:${item.game}:${item.remote.hash}` })),
-        ...offer.accountOnly.map(item => ({ ...item, isNew: true, key: `new:${user}:${item.game}:${item.remote.hash}` })),
+        ...offer.accountOnly.map(item => ({ ...item, isNew: true, key: newKey(user, item.game, item.remote) })),
         ...offer.conflicts.map(item => ({ ...item, conflict: true, key: `dif:${user}:${item.game}:${item.local.hash}:${item.remote.hash}` })),
     ].filter(item => !state.answered[item.key]);
     if (!fresh.length) return;
-    const answer = () => engine.updateState(next => {
-        for (const item of fresh) next.answered[item.key] = Date.now();
+    const answer = (failed = []) => engine.updateState(next => {
+        for (const item of fresh) if (!failed.includes(item.game)) next.answered[item.key] = Date.now();
     });
 
     const box = openPanel();
@@ -1077,14 +1203,9 @@ async function showNotices(user, offer) {
             try {
                 const games = checked(list);
                 status.textContent = "Loading…";
-                const copies = await engine.downloadAccount(games);
-                for (const [game, copy] of Object.entries(copies)) {
-                    await engine.applyGame(game, copy.data, { from: "account", source: copy.source, updatedAt: copy.updatedAt, label: "loading your account copy" }, user);
-                }
-                await answer();
-                const empty = games.filter(game => !Object.hasOwn(copies, game));
-                status.textContent = [empty.length && noProgress(empty),
-                    empty.length < games.length && "Loaded. Reopen the game to see the newer save."].filter(Boolean).join(" ");
+                const { count, failed, text } = await engine.loadCopies(games, user);
+                await answer(failed);
+                status.textContent = [text, count && "Loaded. Reopen the game to see the newer save."].filter(Boolean).join(" ");
                 actions.replaceChildren(button("Close", true, () => box.remove()));
             } catch (error) {
                 status.textContent = error.message || "Couldn't load those saves.";
@@ -1110,6 +1231,8 @@ function start() {
         };
     };
 
+    // Before anything the page wrote while it loaded is recorded.
+    const before = engine.knownPieces();
     patchWindow(window);
     if (myGame) watchFrames(document);
     refreshQuickSnapshot();
@@ -1129,16 +1252,27 @@ function start() {
     window.addEventListener("pagehide", () => {
         checkQuickTick();
         flushWrites();
+        checkPlayed();
+        leaving = true;
         if (myGame) heartbeat(true);
     });
+    window.addEventListener("pageshow", () => { leaving = false; });
 
+    if (isGamePage) {
+        // Catch any quick writes that occurred before this module loaded.
+        window.addEventListener("webgfa:saves-changed", noteUnseen);
+        runQuickFlush().finally(() => { noteRecorded(); loading = false; });
+        // Databases take longer to be seen, here and in other tabs.
+        if (!myGame) setTimeout(noteRecorded, 3000);
+    }
     if (myGame) {
         heartbeat();
         setInterval(heartbeat, 10_000);
-        // Catch any quick writes that occurred before this module loaded.
-        runQuickFlush().catch(() => {});
         const initialDelay = engine.readState().baselineAt ? 2_000 : 50;
-        setTimeout(() => fullScan().then(() => scheduleAdaptiveFullScan()), initialDelay);
+        setTimeout(() => fullScan().then(() => {
+            noteRecorded();
+            scheduleAdaptiveFullScan();
+        }), initialDelay);
     } else if (isWrapper) {
         if (!engine.readState().baselineAt) {
             setTimeout(() => fullScan().then(() => scheduleAdaptiveFullScan()), 500);
@@ -1148,13 +1282,16 @@ function start() {
     } else if (isManager) {
         scheduleAdaptiveFullScan(15_000);
     } else {
-        setTimeout(() => fullScan().then(() => {
+        setTimeout(async () => {
             scheduleAdaptiveFullScan();
-            if (showsPrompts) syncWithAccount({ allowUpload: false }).catch(error => console.warn("Save sync failed", error));
-        }), 400);
+            // The account check reads and records everything itself, so scan only when it didn't get that far.
+            if (showsPrompts) await syncWithAccount({ allowUpload: false }).catch(error => console.warn("Save sync failed", error));
+            if (!syncCaptures) await fullScan();
+            scheduleUploadCycle();
+        }, 400);
     }
 
-    initUploadSchedule().catch(() => {});
+    initUploadSchedule(before).catch(() => {});
     setInterval(uploadWatchdog, UPLOAD_INTERVAL_MS);
 
     // localStorage changes made by other tabs and frames on this site address. The event says
@@ -1162,7 +1299,9 @@ function start() {
     window.addEventListener("storage", async event => {
         if (event.storageArea !== localStorage) return;
         if (event.key === STATE_KEY) {
-            const seq = engine.readState().writeSeq ?? 0;
+            const state = engine.readState();
+            trackPlayer(state);
+            const seq = state.writeSeq ?? 0;
             if (seq !== lastWriteSeq) refreshQuickSnapshot();
             scheduleUploadCycle();
             return;

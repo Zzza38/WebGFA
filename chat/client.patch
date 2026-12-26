@@ -1,5 +1,5 @@
 diff --git a/src/components/views/messages.tsx b/src/components/views/messages.tsx
-index 92da2c4..a7a0c61 100644
+index 92da2c4..f13a112 100644
 --- a/src/components/views/messages.tsx
 +++ b/src/components/views/messages.tsx
 @@ -10,7 +10,8 @@ import { parseMarkdown, plainText, type Block, type Inline } from '@/domain/mark
@@ -58,7 +58,12 @@ index 92da2c4..a7a0c61 100644
   */
  export function receiptStatus(seq: number, receipts: Receipt[], group: boolean): { label: string; icon: IconName; read: boolean } | null {
    if (!receipts.length) return null;
-@@ -268,16 +256,16 @@ export function MessagesView({ state }: { state: AppState }) {
+@@ -264,25 +252,24 @@ function MessageText({ text, mine, original, mentions }: { text: string; mine: b
+
+ /* ---------- View ---------- */
+
+-export function MessagesView({ state }: { state: AppState }) {
++export function MessagesView({ state, inbox }: { state: AppState; inbox: ReturnType<typeof useChatInbox> }) {
    const withId = state.params.get('with');
    const groupId = state.params.get('group');
    const roomParam = state.params.get('room');
@@ -79,7 +84,12 @@ index 92da2c4..a7a0c61 100644
     */
    const [closedThread, setClosedThread] = useState<{ userId: string; seenClosed: boolean } | null>(null);
    const [threadGeneration, setThreadGeneration] = useState(0);
-@@ -304,7 +292,6 @@ export function MessagesView({ state }: { state: AppState }) {
+   const threadClosed = !!withId && closedThread?.userId === withId;
+-  const inbox = useChatInbox(state, listMounted || threadClosed);
+   useChatViewport(phone && !!openKey);
+   const [notice, setNotice] = useState('');
+   const [reporting, setReporting] = useState<ClosedRow | null>(null);
+@@ -304,11 +291,13 @@ export function MessagesView({ state }: { state: AppState }) {
    useEffect(() => { setClosedThread(null); }, [openKey]);
 
    const rows = inbox.inbox?.rows ?? [];
@@ -87,7 +97,14 @@ index 92da2c4..a7a0c61 100644
    const closedRow = withId ? rows.find((row): row is ClosedRow => row.state === 'closed' && row.userId === withId) ?? null : null;
    const openRow = withId ? rows.find((row): row is OpenRow => row.state === 'open' && row.peer.id === withId) ?? null : null;
    const reloadInbox = inbox.reload;
-@@ -343,18 +330,13 @@ export function MessagesView({ state }: { state: AppState }) {
+   const onThreadChange = useCallback(() => { if (listMounted) reloadInbox(); }, [listMounted, reloadInbox]);
++  // Nothing refetches the list for the viewer's own sends and reads in a phone thread, or for a block made in People,
++  // so it catches up whenever it comes back on screen.
++  useEffect(() => { if (listMounted) reloadInbox(); }, [listMounted, reloadInbox]);
+   const onThreadClosed = useCallback(() => {
+     if (withId) setClosedThread((current) => (current?.userId === withId ? current : { userId: withId, seenClosed: false }));
+     reloadInbox();
+@@ -343,18 +332,13 @@ export function MessagesView({ state }: { state: AppState }) {
      reloadInbox();
      void state.refresh();
    };
@@ -110,7 +127,7 @@ index 92da2c4..a7a0c61 100644
    };
 
    {/* A phone thread's header pulls up by the page's top padding (HEADER) to sit flush under the top bar, or under a callout. */}
-@@ -371,15 +353,14 @@ export function MessagesView({ state }: { state: AppState }) {
+@@ -371,15 +355,14 @@ export function MessagesView({ state }: { state: AppState }) {
          ? <Thread key={`${withId}:${threadGeneration}`} state={state} userId={withId} phone={phone} nudge={nudge} fallbackName={openRow?.peer.displayName ?? closedRow?.displayName ?? ''} closedRow={closedRow}
              onChange={onThreadChange} onClosed={onThreadClosed} onReportClosed={setReporting} onReopen={reopen} onLeave={backToList} />
          : groupId
@@ -129,7 +146,7 @@ index 92da2c4..a7a0c61 100644
        onCreated={(group) => { setCreating(false); noticeFor.current = groupKey(group.id); setNotice(`Group “${group.name}” created.`); reloadInbox(); state.navigate('messages', { group: group.id }); }} />}
    </div>;
  }
-@@ -389,8 +370,6 @@ export function MessagesView({ state }: { state: AppState }) {
+@@ -389,8 +372,6 @@ export function MessagesView({ state }: { state: AppState }) {
  function ChatList({ state, inbox, nudge, selected, onReport, onReopen, onNewGroup }: { state: AppState; inbox: ReturnType<typeof useChatInbox>; nudge: ChatNotifications; selected: string | null; onReport: (row: ClosedRow) => void; onReopen: (row: ClosedRow) => Promise<void>; onNewGroup: () => void }) {
    const data = inbox.inbox;
    const recent = (data?.rows ?? []).filter((row) => row.state === 'closed' || row.lastMessage !== null);
@@ -138,7 +155,7 @@ index 92da2c4..a7a0c61 100644
    const [appealing, setAppealing] = useState(false);
    return <div className="grid gap-5">
      {inbox.loading && <Hint role="status">Loading chats…</Hint>}
-@@ -405,29 +384,25 @@ function ChatList({ state, inbox, nudge, selected, onReport, onReopen, onNewGrou
+@@ -405,29 +386,25 @@ function ChatList({ state, inbox, nudge, selected, onReport, onReopen, onNewGrou
      {data && <section className="grid gap-1" aria-labelledby="chat-groups-title">
        <div className="flex items-center justify-between gap-2 px-2">
          <h2 id="chat-groups-title" className={SECTION_LABEL}>Groups</h2>
@@ -175,7 +192,7 @@ index 92da2c4..a7a0c61 100644
    </div>;
  }
 
-@@ -451,14 +426,7 @@ function previewText(row: OpenRow): string {
+@@ -451,14 +428,7 @@ function previewText(row: OpenRow): string {
 
  function globalPreview(summary: GlobalSummary): ReactNode {
    const last = summary.lastMessage;
@@ -191,7 +208,7 @@ index 92da2c4..a7a0c61 100644
    if (last.preview === null) return last.deletedBy === 'owner' ? `Removed by ${STAFF_NOUNS[last.moderatedBy ?? 'owner']}` : 'Message deleted';
    return senderPreview(last, last.preview);
  }
-@@ -499,7 +467,7 @@ const ROW_ITEM = 'relative after:pointer-events-none after:absolute after:bottom
+@@ -499,7 +469,7 @@ const ROW_ITEM = 'relative after:pointer-events-none after:absolute after:bottom
  const ROW = 'flex w-full min-w-0 items-center gap-3 rounded-2xl px-2 py-2.5 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-[current=true]:bg-primary-soft aria-[current=true]:text-primary-soft-foreground';
  const describedBy = (id: string, parts: Array<string | false | null | undefined>) => parts.filter(Boolean).map((part) => `${id}-${part}`).join(' ');
 
@@ -200,7 +217,7 @@ index 92da2c4..a7a0c61 100644
  function GlobalChatRow({ summary, state, selected }: { summary: GlobalSummary; state: AppState; selected: boolean }) {
    const id = useId();
    const mentioned = !!summary.mentioned;
-@@ -512,20 +480,6 @@ function GlobalChatRow({ summary, state, selected }: { summary: GlobalSummary; s
+@@ -512,20 +482,6 @@ function GlobalChatRow({ summary, state, selected }: { summary: GlobalSummary; s
    </li>;
  }
 
@@ -221,7 +238,7 @@ index 92da2c4..a7a0c61 100644
  function GroupChatRow({ group, state, selected }: { group: GroupSummary; state: AppState; selected: boolean }) {
    const id = useId();
    const mentioned = !!group.mentioned;
-@@ -551,18 +505,17 @@ function OpenChatRow({ row, state, selected }: { row: OpenRow; state: AppState;
+@@ -551,18 +507,17 @@ function OpenChatRow({ row, state, selected }: { row: OpenRow; state: AppState;
    </li>;
  }
 
@@ -243,7 +260,7 @@ index 92da2c4..a7a0c61 100644
      {error && <Hint tone="danger" role="alert" className="text-right text-[12px]">{error}</Hint>}
    </span>;
  }
-@@ -677,7 +630,7 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
+@@ -677,7 +632,7 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
          {closedRow && <ReopenButton row={closedRow} online={state.online} onReopen={() => onReopen(closedRow)} size="md" variant="secondary" />}
          {closedRow && <Button disabled={!state.online} onClick={() => onReportClosed(closedRow)}>Report</Button>}
          <Button variant="primary" onClick={() => state.navigate('messages')}>All chats</Button>
@@ -252,7 +269,16 @@ index 92da2c4..a7a0c61 100644
      </>);
    }
 
-@@ -728,7 +681,7 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
+@@ -696,7 +651,7 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
+       <div className="grid min-w-0 flex-1 gap-0.5">
+         <button type="button" aria-label={`Open ${name}’s profile`} title={peerRole ? STAFF_LABELS[peerRole] : undefined} onClick={() => state.navigate('people', { member: userId })} className={HEADER_NAME}>{name}<StaffBadge rank={peerRole} /></button>
+         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+-          {peer.verified ? <Chip tone="success" icon="checkCircle" className="min-h-5 px-2 text-[11px]">Verified</Chip> : <Chip tone="outline" className="min-h-5 px-2 text-[11px]">Not verified</Chip>}
++          {peer.verified && <Chip tone="success" icon="checkCircle" className="min-h-5 px-2 text-[11px]">Verified</Chip>}
+           {peer.fullName && <Hint className="truncate text-[12.5px]">{peer.fullName}</Hint>}
+           {chat.muted && <span role="img" aria-label="Notifications muted" className="text-muted-foreground"><Icon name="bellOff" size={14} /></span>}
+           {chat.reconnecting && <Hint role="status" title={liveTitle(chat.live)}>Reconnecting…</Hint>}
+@@ -728,7 +683,7 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
 
      {modal?.kind === 'delete' && <ConfirmModal title="Delete for both of you?" description={`It disappears from this chat now. Support can still see it for ${CHAT.deletedTextDays} days if this chat is reported.`} confirm="Delete" online={state.online}
        onClose={() => setModal(null)} onConfirm={async () => { await chat.deleteMessage(modal.messageId); setModal(null); }} />}
@@ -261,7 +287,7 @@ index 92da2c4..a7a0c61 100644
        onClose={() => setModal(null)} onConfirm={async () => {
          await api.community.block.mutate({ accountId: state.context.user.id, userId, blocked: true });
          setModal(null);
-@@ -739,11 +692,11 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
+@@ -739,11 +694,11 @@ function Thread({ state, userId, phone, nudge, fallbackName, closedRow, onChange
    </>);
  }
 
@@ -275,7 +301,7 @@ index 92da2c4..a7a0c61 100644
    const chat = useChatThread(state, { kind: 'group', groupId }, { onChange });
    const [modal, setModal] = useState<GroupModal>(null);
    const [actionError, setActionError] = useState('');
-@@ -759,7 +712,7 @@ function GroupThread({ state, groupId, phone, nudge, friends, onChange, onLeave
+@@ -759,7 +714,7 @@ function GroupThread({ state, groupId, phone, nudge, friends, onChange, onLeave
    if (chat.status === 'closed') {
      return frame(<>
        <div className="flex items-center gap-2 lg:px-4 lg:pt-3">{back}</div>
@@ -284,7 +310,7 @@ index 92da2c4..a7a0c61 100644
      </>);
    }
    if (chat.status !== 'ready' || !group) return frame(<ThreadLoading state={state} chat={chat} back={back} title={<strong className="truncate text-[15px] font-bold">Group</strong>} />);
-@@ -816,21 +769,20 @@ function GroupThread({ state, groupId, phone, nudge, friends, onChange, onLeave
+@@ -816,21 +771,20 @@ function GroupThread({ state, groupId, phone, nudge, friends, onChange, onLeave
            onClose={() => setModal(null)} onConfirm={async () => { await chat.deleteMessage(modal.message.id); setModal(null); }} />)}
      {modal?.kind === 'report' && <ReportModal state={state} name={senderName(modal.message)} target={{ kind: 'group', groupId, seq: modal.message.seq }} onClose={() => setModal(null)}
        onSent={(blocked) => { setModal(null); setReported(true); if (blocked) chat.pollNow(); }} />}
@@ -310,7 +336,7 @@ index 92da2c4..a7a0c61 100644
    const room = CHAT.groupMaxMembers - group.members.length;
    const run = async (key: string, action: () => Promise<unknown>) => {
      setPending(key); setError('');
-@@ -851,51 +803,61 @@ function GroupMembersModal({ state, group, friends, onClose, onChanged }: { stat
+@@ -851,51 +805,61 @@ function GroupMembersModal({ state, group, friends, onClose, onChanged }: { stat
        </li>)}
      </ul>
      {admin && <div className="grid gap-2 border-t pt-4">
@@ -398,7 +424,7 @@ index 92da2c4..a7a0c61 100644
      </div>
      {error && <Callout tone="danger" icon="alert" role="alert">{error}</Callout>}
    </Modal>;
-@@ -918,20 +880,10 @@ function RenameGroupModal({ state, group, onClose, onRenamed }: { state: AppStat
+@@ -918,20 +882,10 @@ function RenameGroupModal({ state, group, onClose, onRenamed }: { state: AppStat
    </Modal>;
  }
 
@@ -421,7 +447,7 @@ index 92da2c4..a7a0c61 100644
    const [modal, setModal] = useState<RoomModal>(null);
    const [actionError, setActionError] = useState('');
    const [muting, setMuting] = useState(false);
-@@ -940,24 +892,12 @@ function RoomThread({ state, kind, phone, nudge, onChange }: { state: AppState;
+@@ -940,24 +894,12 @@ function RoomThread({ state, kind, phone, nudge, onChange }: { state: AppState;
    /** Who "@" can offer in a room: the people who posted in the part of it this device has loaded. */
    const people = useMemo(() => recentSenders(chat.messages, me), [chat.messages, me]);
    const canModerate = chat.room?.canModerate ?? false;
@@ -448,7 +474,7 @@ index 92da2c4..a7a0c61 100644
 
    const members = chat.room.members;
    const toggleMute = async () => {
-@@ -965,37 +905,33 @@ function RoomThread({ state, kind, phone, nudge, onChange }: { state: AppState;
+@@ -965,37 +907,33 @@ function RoomThread({ state, kind, phone, nudge, onChange }: { state: AppState;
      try { await chat.setMuted(!chat.muted); } catch (err) { setActionError(errorMessage(err)); } finally { setMuting(false); }
    };
    const mine = modal?.kind === 'delete' && modal.message.fromMe;
@@ -491,7 +517,7 @@ index 92da2c4..a7a0c61 100644
            onClose={() => setModal(null)} onConfirm={async () => { await chat.deleteMessage(modal.message.id); setModal(null); }} />
        : <ReasonModal title={`Remove ${senderName(modal.message)}’s message?`} description={`Everyone sees “Removed by ${moderator}” and your reason in its place.`} confirm="Remove" online={state.online}
            onClose={() => setModal(null)} onConfirm={async (reason) => { await chat.deleteMessage(modal.message.id, reason); setModal(null); }} />)}
-@@ -1056,7 +992,6 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+@@ -1056,7 +994,6 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
    const [quiet, setQuiet] = useState(false);
    const [jump, setJump] = useState(false);
    const [openActions, setOpenActions] = useState<number | null>(null);
@@ -499,7 +525,7 @@ index 92da2c4..a7a0c61 100644
    const [copied, setCopied] = useState<number | null>(null);
    const [earlierError, setEarlierError] = useState('');
    /** The bubble a quote tap just scrolled to; its ring pulses for a moment. */
-@@ -1182,16 +1117,6 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+@@ -1182,16 +1119,6 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
      try { await chat.loadEarlier(); } catch (err) { setEarlierError(errorMessage(err)); settleEarlier(); }
    };
 
@@ -516,7 +542,7 @@ index 92da2c4..a7a0c61 100644
    /** The message as shown (markup dropped, slurs censored) goes to the clipboard; "Copied." shows for a moment. */
    const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
    useEffect(() => () => clearTimeout(copyTimer.current), []);
-@@ -1237,7 +1162,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+@@ -1237,7 +1164,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
      && withinEditWindow(message.createdAt, Date.now()) && !(message.editedAt && !message.editedBySender);
 
    const empty = messages.length === 0 && outgoing.length === 0;
@@ -525,7 +551,7 @@ index 92da2c4..a7a0c61 100644
    return <div className="chat-wallpaper relative flex min-h-0 flex-1 flex-col">
      {searching && <SearchPanel chat={chat} state={state} onClose={() => onSearchClose?.()} onPick={(seq) => jumpTo(seq, SEARCH_JUMP_PAGES)} />}
      {/* The side padding leaves room for the bubble tails, which hang 8 px past their bubble. */}
-@@ -1250,9 +1175,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+@@ -1250,9 +1177,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
        {empty && <div className="grid justify-items-center gap-2 px-4 py-10 text-center">
          <p className="text-[15px] font-bold">No messages yet.</p>
          {mode === 'global'
@@ -536,7 +562,7 @@ index 92da2c4..a7a0c61 100644
            : mode === 'group'
              ? <Hint className="max-w-[40ch] text-[13px]">Only the people in {name} can read this. New members see messages from when they joined. Support sees messages only if someone reports them.</Hint>
              : <Hint className="max-w-[40ch] text-[13px]">Only you and {name} can read this chat. Support sees messages only if one of you reports them.</Hint>}
-@@ -1268,7 +1191,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
+@@ -1268,7 +1193,7 @@ function MessageLog({ state, chat, name, mode, canModerate = false, onDelete, on
              staff={staff} key={item.key} message={message} date={item.date} time={item.time} startsRun={item.startsRun} endsRun={item.endsRun} showName={item.showName || (!!staff && item.startsRun)} status={status} online={state.online} mode={mode} canModerate={canModerate}
              fresh={mountedNewest.current !== null && message.seq > mountedNewest.current && !message.fromMe}
              open={openActions === message.seq} onOpenChange={(next) => setOpenActions((current) => (next ? message.seq : current === message.seq ? null : current))}
@@ -545,7 +571,7 @@ index 92da2c4..a7a0c61 100644
              onEditOwn={canEditOwn(message) ? () => chat.setEditing({ id: message.id, seq: message.seq, body: message.body ?? '', hasImage: !!message.image }) : undefined} editing={chat.editing?.seq === message.seq}
              highlighted={highlight === message.seq} canReact={canReact} reactError={reactError?.seq === message.seq ? reactError.text : ''} onReact={(emoji) => void react(message.seq, emoji)} onReply={canReact ? () => reply(message) : undefined} onJump={(target) => void jumpTo(target)} receipts={receipts} />;
          })}
-@@ -1439,13 +1362,13 @@ function QuoteCard({ reply, mine, onClick }: { reply: MessageReply; mine: boolea
+@@ -1439,13 +1364,13 @@ function QuoteCard({ reply, mine, onClick }: { reply: MessageReply; mine: boolea
   * message", "Edit message", "Delete message" / "Remove message"), plus "Reply to message" and "Copy". They are menu
   * rows, so unlike page buttons they carry no outline.
   */
@@ -562,7 +588,7 @@ index 92da2c4..a7a0c61 100644
  }) {
    const removeLabel = mine ? 'Delete message' : 'Remove message';
    const row = 'h-10 w-full justify-start gap-2.5 rounded-xl px-2.5 text-[14px] font-medium hover:bg-muted [&_svg]:text-muted-foreground';
-@@ -1463,7 +1386,6 @@ function MessageActionSheet({ mine, online, canModerate, canReact, reacted, adde
+@@ -1463,7 +1388,6 @@ function MessageActionSheet({ mine, online, canModerate, canReact, reacted, adde
      </div>
      <div className="grid">
        {onReply && <MenuRow variant="ghost" className={row} aria-label="Reply to message" onClick={onReply}><Icon name="reply" />Reply</MenuRow>}
@@ -570,7 +596,7 @@ index 92da2c4..a7a0c61 100644
        {hasText && <MenuRow variant="ghost" className={row} onClick={onCopy}><Icon name="copy" />Copy</MenuRow>}
        {onEditOwn
          ? <MenuRow variant="ghost" className={row} aria-label="Edit message" disabled={!online} onClick={onEditOwn}><Icon name="edit" />Edit</MenuRow>
-@@ -1527,9 +1449,9 @@ function ReaderList({ seq, receipts }: { seq: number; receipts: Receipt[] }) {
+@@ -1527,9 +1451,9 @@ function ReaderList({ seq, receipts }: { seq: number; receipts: Receipt[] }) {
    </div>;
  }
 
@@ -582,7 +608,7 @@ index 92da2c4..a7a0c61 100644
    /** The sender may still rewrite this message (`onEditOwn`), and the composer is rewriting it right now (`editing`). */
    onEditOwn?: () => void; editing?: boolean;
    highlighted: boolean; canReact: boolean; reactError: string; onReact: (emoji: Reaction) => void; onReply?: () => void; onJump: (seq: number) => void; receipts: Receipt[];
-@@ -1630,7 +1552,6 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+@@ -1630,7 +1554,6 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
    const label = mode !== 'peer' && !mine ? `${name}: ` : '';
    const by = moderation(message).by;
    const editNote = edited ? (own ? 'Edited' : reason ? `Edited by ${by}: ${reason}` : `Edited by ${by}`) : '';
@@ -590,7 +616,7 @@ index 92da2c4..a7a0c61 100644
    /** The time a tap shows on any of the viewer's messages comes with who has read that one, not only the newest. */
    const eligible = receiptsFor(message.createdAt, receipts);
    const receipt = status ?? (stamp && mine && !removed && (mode === 'peer' || mode === 'group') && eligible.length ? receiptStatus(message.seq, eligible, mode === 'group') : null);
-@@ -1642,7 +1563,7 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+@@ -1642,7 +1565,7 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
    /** The pill that opened the list, which gets focus back when it closes. */
    const opener = useRef<HTMLButtonElement | null>(null);
    const reactors: MessageReactor[] = message.reactors ?? [];
@@ -599,7 +625,7 @@ index 92da2c4..a7a0c61 100644
    const reacted_ = message.reactions.length > 0;
    return <li data-seq={message.seq} data-highlighted={highlighted || undefined} className={cn('group/msg flex', mine ? 'justify-end' : 'justify-start', startsRun ? 'mt-2.5' : 'mt-0.5', reacted_ && 'pb-3', fresh && 'chat-bubble-in')}>
      {/* In a room or group, the sender's picture sits beside the last bubble of their run; the others keep the space. */}
-@@ -1711,9 +1632,9 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+@@ -1711,9 +1634,9 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
                if (closeFocus.current === 'trigger') trigger.current?.focus({ preventScroll: true });
                closeFocus.current = null;
              }}>
@@ -611,7 +637,7 @@ index 92da2c4..a7a0c61 100644
            </PopoverContent>
          </Popover>}
        {caption && <span className={cn('flex flex-wrap items-center gap-1 px-1.5 text-[12px] text-muted-foreground', reacted_ ? 'mt-2.5' : 'mt-0.5', mine && 'justify-end text-right')}>
-@@ -1736,8 +1657,6 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
+@@ -1736,8 +1659,6 @@ function Bubble({ message, sender, staff, date, time, startsRun, endsRun, showNa
              </PopoverContent>
            </Popover>
            : <><Icon name={receipt.icon} size={13} className={receipt.read ? 'text-primary' : undefined} /><span className={cn(receipt.read && 'font-semibold text-primary')}>{receipt.label}</span></>)}
@@ -621,7 +647,7 @@ index 92da2c4..a7a0c61 100644
          {copied && <span role="status">Copied.</span>}
        </span>}
 diff --git a/src/components/use-chat.ts b/src/components/use-chat.ts
-index 11400bd..d8abd0f 100644
+index 11400bd..372b62c 100644
 --- a/src/components/use-chat.ts
 +++ b/src/components/use-chat.ts
 @@ -10,7 +10,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
@@ -630,9 +656,20 @@ index 11400bd..d8abd0f 100644
  import { connectChatEvents, type ChatEvent } from '@/client/chat-events';
 -import type { AppState } from './app-state';
 +import type { ChatState as AppState } from '@/components/webgfa-chat-state';
- 
+
  type ChatRouter = RouterOutput['chat'];
  type GlobalRouter = RouterOutput['global'];
+@@ -442,8 +442,8 @@ export function useChatInbox(state: AppState, active = true) {
+   }, [accountId]);
+
+   const pollRef = useRef<() => void>(() => undefined);
+-  // Any chat event can change a row, a preview or the badge, so the inbox refreshes on every one.
+-  const live = useChatStream(accountId, active, () => pollRef.current(), () => pollRef.current());
++  // Any chat event but a typing signal can change a row, a preview or the badge.
++  const live = useChatStream(accountId, active, (event) => { if (!event.typing) pollRef.current(); }, () => pollRef.current());
+   const { pollNow, failures } = usePoller(`inbox:${accountId}`, active, state.online, pollInterval('inbox', live), fetchInbox);
+   useEffect(() => { pollRef.current = pollNow; }, [pollNow]);
+   useEffect(() => { setInbox(null); setError(''); }, [accountId]);
 diff --git a/src/components/chat-notifications.tsx b/src/components/chat-notifications.tsx
 index 04837b4..a1722cd 100644
 --- a/src/components/chat-notifications.tsx
@@ -647,12 +684,12 @@ index 04837b4..a1722cd 100644
        .catch(() => { if (alive) setEnrolled(false); });
      return () => { alive = false; };
 @@ -103,7 +103,7 @@ export type ChatNotifications = ReturnType<typeof useChatNotifications>;
- 
+
  const TITLE = 'You’ll miss replies';
  const BODY = 'Message notifications are off on this device.';
 -const INSTALL = 'On iPhone, open Quasar in Safari, tap Share, then Add to Home Screen, and turn notifications on from the installed app.';
 +const INSTALL = 'On iPhone, open WebGFA in Safari, tap Share, then Add to Home Screen, and turn notifications on from the installed app.';
- 
+
  /**
   * The banner. `compact` is the one-line version above a thread's composer. The action is "Turn on", or "How to allow"
 @@ -121,7 +121,7 @@ export function NotificationNudge({ nudge, compact = false }: { nudge: ChatNotif
@@ -709,15 +746,128 @@ index 128be4f..0c93155 100644
          if (!alive || endpoint === undefined) return;
          rememberEnrollment(storageKey, endpoint);
 diff --git a/src/client/api.ts b/src/client/api.ts
-index f0e8249..e2d1be8 100644
+index f0e8249..ac0bf6a 100644
 --- a/src/client/api.ts
 +++ b/src/client/api.ts
-@@ -46,7 +46,7 @@ export const api = createTRPCClient<AppRouter>({
+@@ -12,6 +12,19 @@ export const REQUEST_TIMEOUT_MS = 30_000;
+ /** A schedule scan waits on the model for up to 90 s on the server (src/server/scan.ts), so it gets a longer budget. */
+ export const SCAN_TIMEOUT_MS = 120_000;
+
++let leaving = false;
++/**
++ * WebGFA refuses every call from an account that has to choose a new username (src/account-rename.ts). Loading the
++ * page again leads to the screen for that.
++ */
++async function leaveForRename(response: Response): Promise<void> {
++  if (leaving || response.status !== 403 || typeof location === 'undefined') return;
++  const body: unknown = await response.clone().json().catch(() => null);
++  if (leaving || !body || typeof body !== 'object' || !('rename' in body)) return;
++  leaving = true;
++  location.reload();
++}
++
+ /**
+  * A fetch that aborts with a TimeoutError after `ms`, on top of the caller's own signal (a chat send's 15 s timeout,
+  * a poller's unmount). The timer also covers reading the body, since a half-open connection can stall there too.
+@@ -25,7 +38,7 @@ export function timedFetch(ms: number, base: typeof fetch = (input, init) => fet
+       if (outer.aborted) controller.abort(outer.reason);
+       else outer.addEventListener('abort', () => controller.abort(outer.reason), { once: true });
+     }
+-    return base(input, { ...init, signal: controller.signal }).catch((error: unknown) => { clearTimeout(timer); throw error; });
++    return base(input, { ...init, signal: controller.signal }).then((response) => { void leaveForRename(response); return response; }).catch((error: unknown) => { clearTimeout(timer); throw error; });
+   };
+ }
+
+@@ -46,7 +59,7 @@ export const api = createTRPCClient<AppRouter>({
    })],
  });
- 
+
 -export const UNREACHABLE_MESSAGE = "Can't reach Quasar. Check your connection and try again. Nothing you typed was lost.";
 +export const UNREACHABLE_MESSAGE = "Can't reach WebGFA. Check your connection and try again. Nothing you typed was lost.";
  export const INVALID_INPUT_MESSAGE = "Some of this doesn't look right. Check the fields and try again.";
  const GENERIC_MESSAGE = 'Something went wrong. Please try again.';
  const FETCH_FAILURE = /failed to fetch|fetch failed|networkerror|network request|load failed/i;
+diff --git a/src/client/chat-events.ts b/src/client/chat-events.ts
+index ce0dff0..b3b7557 100644
+--- a/src/client/chat-events.ts
++++ b/src/client/chat-events.ts
+@@ -1,4 +1,4 @@
+-export type ChatEvent = { kind: 'peer' | 'group' | 'global' | 'school'; key: string };
++export type ChatEvent = { kind: 'peer' | 'group' | 'global' | 'school'; key: string; typing?: true };
+
+ /** Notifications invalidate existing authorized tRPC queries; the stream never carries messages. */
+ export function connectChatEvents(onEvent: (event: ChatEvent) => void, onState?: (connected: boolean) => void): () => void {
+@@ -38,7 +38,7 @@ export function connectChatEvents(onEvent: (event: ChatEvent) => void, onState?:
+       try { event = JSON.parse((message as MessageEvent<string>).data); } catch { return; }
+       if (!event || typeof event !== 'object' || !('kind' in event) || !('key' in event)) return;
+       if ((event.kind === 'peer' || event.kind === 'group' || event.kind === 'global' || event.kind === 'school') && typeof event.key === 'string') {
+-        onEvent({ kind: event.kind, key: event.key });
++        onEvent({ kind: event.kind, key: event.key, ...('typing' in event && event.typing === true ? { typing: true } : {}) });
+       }
+     });
+     current.addEventListener('capacity', () => {
+diff --git a/src/lib/format.ts b/src/lib/format.ts
+index e015082..812d1b4 100644
+--- a/src/lib/format.ts
++++ b/src/lib/format.ts
+@@ -1,36 +1,18 @@
+-import { Temporal } from '@js-temporal/polyfill';
++/** Midnight UTC of a "YYYY-MM-DD" date. Date arithmetic stays in UTC, where every day has 24 hours. */
++const utc = (date: string) => new Date(`${date}T00:00:00Z`);
+
+ /** YYYY-MM-DD for the given instant in a specific IANA time zone. */
+ export function todayIn(timeZone: string, now: Date = new Date()): string {
+-  return Temporal.Instant.from(now.toISOString()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
++  return instantParts(now.toISOString(), timeZone).date;
+ }
+
+ export function addDays(date: string, days: number): string {
+-  return Temporal.PlainDate.from(date).add({ days }).toString();
++  return new Date(utc(date).getTime() + days * 86_400_000).toISOString().slice(0, 10);
+ }
+
+ /** ISO weekday (Monday=1 … Sunday=7). */
+ export function weekdayOf(date: string): number {
+-  return Temporal.PlainDate.from(date).dayOfWeek;
+-}
+-
+-/** Monday through Sunday containing the date. */
+-export function weekOf(date: string): string[] {
+-  const start = Temporal.PlainDate.from(date).subtract({ days: weekdayOf(date) - 1 });
+-  return Array.from({ length: 7 }, (_, index) => start.add({ days: index }).toString());
+-}
+-
+-/** The month containing the date: its first day, length and "October 2026". */
+-export function monthOf(date: string): { start: string; days: number; label: string } {
+-  const first = Temporal.PlainDate.from(date).with({ day: 1 });
+-  return { start: first.toString(), days: first.daysInMonth, label: first.toLocaleString('en-US', { month: 'long', year: 'numeric' }) };
+-}
+-
+-/** Six Sunday-to-Saturday weeks (42 dates) covering the month, starting on the Sunday on or before the 1st (US calendars). */
+-export function monthGrid(date: string): string[] {
+-  const start = Temporal.PlainDate.from(monthOf(date).start);
+-  const sunday = start.subtract({ days: start.dayOfWeek % 7 });
+-  return Array.from({ length: 42 }, (_, index) => sunday.add({ days: index }).toString());
++  return utc(date).getUTCDay() || 7;
+ }
+
+ /** Same month and year. */
+@@ -39,7 +21,7 @@ export function sameMonth(a: string, b: string): boolean {
+ }
+
+ export function daysBetween(from: string, to: string): number {
+-  return Temporal.PlainDate.from(from).until(Temporal.PlainDate.from(to)).days;
++  return Math.round((utc(to).getTime() - utc(from).getTime()) / 86_400_000);
+ }
+
+ /** "8:05 AM" from "08:05". */
+@@ -59,7 +41,8 @@ export function formatRange(start: string, end: string): string {
+ }
+
+ export function formatDate(date: string, options: { weekday?: 'short' | 'long'; year?: boolean } = {}): string {
+-  return Temporal.PlainDate.from(date).toLocaleString('en-US', {
++  return utc(date).toLocaleDateString('en-US', {
++    timeZone: 'UTC',
+     ...(options.weekday ? { weekday: options.weekday } : {}),
+     month: 'short',
+     day: 'numeric',

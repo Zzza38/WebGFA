@@ -106,3 +106,29 @@ for (const fallback of [false, true]) {
     assert.deepEqual((await dispatch(path, { credentials: 'omit' })).attempts, ['omit']);
   });
 }
+
+test('an update whose script does not load never replaces the worker that is there', async () => {
+  for (const broken of ['launcher.js', 'offline.js']) {
+    for (const active of [{}, null]) {
+      const installs = [];
+      let skipped = false;
+      const scope = {
+        URL, Headers, Response, Request, location: new URL('/sw.js', bucket), registration: { active },
+        addEventListener(type, fn) { if (type === 'install') installs.push(fn); },
+        skipWaiting() { skipped = true; },
+        importScripts(url) {
+          if (url.endsWith(broken)) throw new Error('unavailable');
+          runInNewContext(hosted, scope);
+        },
+      };
+      scope.self = scope;
+      runInNewContext(bootstrap, scope);
+      const waits = [];
+      for (const install of installs) install({ waitUntil(promise) { waits.push(promise); } });
+      const failed = (await Promise.allSettled(waits)).some(({ status }) => status === 'rejected');
+      assert.equal(failed, Boolean(active), broken);
+      // A new browser still gets a worker without the missing part.
+      if (!active) assert.equal(skipped, true, broken);
+    }
+  }
+});

@@ -14,7 +14,7 @@ const { db, users } = await import('../src/database.ts');
 await import('../src/saves.ts');
 const { adapters, guestReport, mergeGuestProgress, saveStored } = await import('../src/leaderboards/index.ts');
 const { boardData, boardIndex, findBoard, ownStats, periodStart, profileData } = await import('../src/leaderboards/boards.ts');
-const { clearPlayer, dataVersion, observe, removeEntry, resetStat, restoreEntry, touch } = await import('../src/leaderboards/store.ts');
+const { listFlags, clearPlayer, dataVersion, observe, removeEntry, resetStat, restoreEntry, touch } = await import('../src/leaderboards/store.ts');
 const { haxeUnserialize } = await import('../src/leaderboards/games/run-3.ts');
 const { registerLeaderboards } = await import('../src/leaderboards/routes.ts');
 const { readSol } = await import('../src/leaderboards/save-formats.ts');
@@ -289,6 +289,25 @@ test('a perfect score is in the 90% to 100% bar', () => {
   assert.deepEqual(bins.map(bin => bin.count), [1, 0, 0, 0, 0, 0, 0, 0, 0, 3]);
 });
 
+test('whole numbers get whole bars, and tied players share a rank on the list', () => {
+  const drift = adapters.get('drift-boss');
+  const cars = values => {
+    for (const [i, value] of values.entries()) {
+      if (!users.get('drifter' + i)) users.create({ username: 'drifter' + i, password: 'x' });
+      observe(drift, 'account:drifter' + i, { cars: value }, 'Drift Boss');
+    }
+    return board('drift-boss', 'cars').histogram.map(bin => [bin.from, bin.to, bin.count]);
+  };
+  assert.deepEqual(cars([1]), [[1, 2, 1], [2, 3, 0]]);
+  assert.deepEqual(cars([1, 2]), [[1, 2, 1], [2, 3, 1]]);
+  for (const name of ['tie1', 'tie2', 'tie3']) {
+    users.create({ username: name, password: 'x' });
+    observe(adapters.get('stickman-hook'), 'account:' + name, { [adapters.get('stickman-hook').primary]: 20 }, 'Stickman Hook');
+  }
+  const { top } = JSON.parse(boardIndex().json).featured.find(entry => entry.board === 'stickman-hook');
+  assert.deepEqual(top.map(row => row.rank), [1, 1, 1]);
+});
+
 test('a much faster lap is an honest improvement, an impossible one is flagged', () => {
   const lap = (value, track) => observe(adapters.get('poly-track'), 'account:idler', [{ stat: 'time', value, cat: { track } }], 'Poly Track');
   users.create({ username: 'idler', password: 'x' });
@@ -298,6 +317,26 @@ test('a much faster lap is an honest improvement, an impossible one is flagged',
   assert.deepEqual(ranking('poly-track', 'time', '["Desert 1"]'), ['1 idler 31000']);
   lap(4_000, 'Desert 1');
   assert.equal(flags('account:idler')[0].status, 'flagged');
+});
+
+test('an admin removes a player by any spelling of the name, and an unknown name is refused', async t => {
+  users.create({ username: 'LapQueen', password: 'x' });
+  users.create({ username: 'chief', password: 'x', permissions: 'admin', session_id: 'chief-session' });
+  observe(adapters.get('poly-track'), 'account:LapQueen', [{ stat: 'time', value: 4_000, cat: { track: 'Desert 1' } }], 'Poly Track');
+  const app = Fastify();
+  t.after(() => app.close());
+  await app.register(cookie);
+  registerLeaderboards(app);
+  const act = (action, name) => app.inject({ method: 'POST', url: '/api/leaderboards/admin', cookies: { uid: 'chief-session' }, payload: { action, name, board: 'poly-track' } });
+  const listed = () => listFlags().filter(flag => flag.player === 'account:LapQueen').map(flag => flag.status);
+  assert.deepEqual(listed(), ['flagged']);
+  assert.equal((await act('remove', 'nobody-here')).statusCode, 404);
+  assert.equal((await act('remove', 'lapqueen')).statusCode, 200);
+  assert.deepEqual(listed(), ['removed'], 'the flagged value is not listed next to the removal');
+  // An entry left by a deleted account can still be handled.
+  users.delete('LapQueen');
+  assert.equal((await act('restore', 'LapQueen')).statusCode, 200);
+  assert.deepEqual(listed(), []);
 });
 
 test('an unchanged board answers 304 after a rebuild, and a start reads only saves that changed', async t => {
@@ -328,5 +367,6 @@ test('an unchanged board answers 304 after a rebuild, and a start reads only sav
     touch();
     const again = await app.inject({ url, headers: { 'if-none-match': first.headers.etag } });
     assert.deepEqual([first.statusCode, again.statusCode], [200, 304], url);
+    assert.equal(first.headers['cache-control'], 'public, max-age=30', 'no old ranking next to a new score');
   }
 });

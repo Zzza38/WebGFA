@@ -16,6 +16,7 @@ function render(data) {
     allowed.value = data.allowed.join("\n");
     matches.replaceChildren(...(data.matches.length ? data.matches.map(match => {
         const item = document.createElement("li");
+        item.dataset.exact = "";
         item.textContent = `${match.username} (matches "${match.word}")`;
         return item;
     }) : [Object.assign(document.createElement("li"), { className: "in-empty", textContent: "None." })]));

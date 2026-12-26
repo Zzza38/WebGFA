@@ -13,7 +13,9 @@ let selected;
 let covers = new Map();
 // Intervals, labels and day/week edges all follow this browser's time zone.
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const zoneLabel = new Intl.DateTimeFormat(undefined, {timeZoneName: "short"}).formatToParts(new Date()).find(part => part.type === "timeZoneName")?.value ?? zone;
+// The zone's name at that time: EST in winter, EDT in summer.
+const zoneFormat = new Intl.DateTimeFormat(undefined, {timeZoneName: "short"});
+const zoneLabel = time => zoneFormat.formatToParts(time).find(part => part.type === "timeZoneName")?.value ?? zone;
 
 function title(time) {
     const options = {month: "short", day: "numeric"};
@@ -27,7 +29,7 @@ function span(bucket) {
     const day = {weekday: "short", year: "numeric", month: "short", day: "numeric"};
     const clock = {hour: "2-digit", minute: "2-digit", hourCycle: "h23"};
     if (kind === "hour") return new Date(bucket.start).toLocaleDateString(undefined, day) + " · "
-        + new Date(bucket.start).toLocaleTimeString(undefined, clock) + "–" + new Date(bucket.end).toLocaleTimeString(undefined, clock) + " " + zoneLabel;
+        + new Date(bucket.start).toLocaleTimeString(undefined, clock) + "–" + new Date(bucket.end).toLocaleTimeString(undefined, clock) + " " + zoneLabel(bucket.start);
     if (kind === "day") return new Date(bucket.start).toLocaleDateString(undefined, day);
     return new Date(bucket.start).toLocaleDateString(undefined, {weekday: "short", month: "short", day: "numeric"}) + " – "
         + new Date(bucket.end - 1).toLocaleDateString(undefined, day);
@@ -57,7 +59,7 @@ function duration(ms) {
 function select(bucket) {
     selected = bucket;
     for (const button of bars.children) button.setAttribute("aria-pressed", String(Number(button.dataset.time) === bucket.start));
-    el("games").textContent = title(bucket.start) + " " + zoneLabel;
+    el("games").textContent = title(bucket.start) + " " + zoneLabel(bucket.start);
     el("total").textContent = bucket.players.toLocaleString();
     el("table").hidden = !bucket.games.length;
     el("empty").hidden = Boolean(bucket.games.length);
@@ -125,7 +127,7 @@ async function load() {
             const b = document.createElement("button");
             b.type = "button";
             b.dataset.time = bucket.start;
-            b.setAttribute("aria-label", title(bucket.start) + " " + zoneLabel + " · " + bucket.players + " unique players");
+            b.setAttribute("aria-label", title(bucket.start) + " " + zoneLabel(bucket.start) + " · " + bucket.players + " unique players");
             bindPoint(b, event => bucketTip(event, bucket));
             b.addEventListener("focus", event => bucketTip(event, bucket));
             b.addEventListener("blur", hideTip);
@@ -145,8 +147,8 @@ async function load() {
             bars.append(b);
         }
         const latest = data.buckets.at(-1);
-        el("period").textContent = latest ? (data.buckets.length === 1 ? title(latest.start) : title(data.buckets[0].start) + " – " + title(latest.start)) + " " + zoneLabel : "No intervals recorded.";
-        el("since").textContent = "Interval tracking began " + new Date(data.since).toLocaleString() + " " + zoneLabel + ". Plays count once per player and game per hour. Tool opens count once per user and tool per minute.";
+        el("period").textContent = latest ? (data.buckets.length === 1 ? title(latest.start) : title(data.buckets[0].start) + " – " + title(latest.start)) + " " + zoneLabel(latest.start) : "No intervals recorded.";
+        el("since").textContent = "Interval tracking began " + new Date(data.since).toLocaleString() + " " + zoneLabel(data.since) + ". Plays count once per player and game per hour. Tool opens count once per user and tool per minute.";
         el("prev").disabled = !data.hasEarlier;
         if (latest) {
             select(data.buckets.find(b => b.start === previous) ?? latest);

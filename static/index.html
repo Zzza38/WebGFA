@@ -11,6 +11,10 @@
 </head>
 
 <body>
+    <!-- main.js needs both before it can ask for anything. The import map only stamps the first one's URL, and the
+         server stamps every quoted one here, so the second stays unquoted to match what main.js imports. -->
+    <link rel="modulepreload" href="/home-feed.js">
+    <link rel="modulepreload" href=/assets/js/offline-catalog.js>
     <script src="/assets/js/site.js"></script>
     <div class="mouseMenu" id="gameStats" style="display: none;" aria-hidden="true"></div>
 
@@ -60,6 +64,7 @@
                 <span class="refresh-label">Refresh</span>
             </button>
         </div>
+        <p id="logout-status" role="alert"></p>
         <div id="feed-panel">
             <p id="feed-status" role="status">Loading recommendations…</p>
             <section id="favorites-section" class="home-section" aria-labelledby="favorites-title" hidden>
@@ -116,7 +121,8 @@
         </footer>
     </main>
     <script src="/assets/js/p2p.js" type="module"></script>
-    <script src="main.js" type="module"></script>
+    <!-- Without async it would wait for every script the server adds above, such as save sync and its imports. -->
+    <script src="main.js" type="module" async></script>
 </body>
 
 </html>

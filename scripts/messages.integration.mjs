@@ -70,6 +70,9 @@ test('Messages works without friendships through the WebGFA proxy', async t => {
   }
   messages.create({ username: 'Sky', content: 'Archived global message', timestamp: '2021-01-01', edited: 0 });
   await app.register(cookie);
+  const { renameGate, setRenameRequired } = await import('../src/account-rename.ts');
+  app.addHook('onRequest', renameGate(() => false));
+  app.get('/account/rename/', (_, reply) => reply.type('text/html').send('<title>Choose a username</title>'));
   registerChat(app, root, () => '');
   await app.register(serveStatic, { root: join(repo, 'static/assets'), prefix: '/assets/' });
   // Exercise the actual toolbar and unread listener, with a tiny home page instead of the game catalog.
@@ -124,6 +127,7 @@ test('Messages works without friendships through the WebGFA proxy', async t => {
   for (const action of ['request', 'respond', 'remove', 'friends']) {
     await rpc('Amber', 'community.' + action, { userId: ids.River }, action !== 'friends', 404);
   }
+  for (const action of ['avatar.upload', 'avatar.clear', 'chat.inbox,avatar.clear']) await rpc('Amber', action, {}, true, 404);
   const thread = (a, b) => rpc(a, 'chat.thread', { userId: ids[b] });
   assert.equal((await thread('Amber', 'Sky')).messages[0].body, 'Previous conversation');
   const archive = (await rpc('River', 'global.thread')).messages[0];
@@ -237,5 +241,143 @@ test('Messages works without friendships through the WebGFA proxy', async t => {
   assert.equal((await thread('River', 'Amber')).messages.length, 2);
   await rpc('Amber', 'group.create', { memberIds: [ids.River], name: 'Game club' }, true);
   assert.equal((await inbox('River')).groups.some(group => group.name === 'Game club'), true);
+  await Promise.all([amber, bar].map(page => page.context().close()));
+
+  // Procedures a page calls, one entry each even when several share a request.
+  const watch = page => {
+    const calls = [];
+    page.on('request', request => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith('/api/trpc/')) calls.push(...decodeURIComponent(pathname.slice(10)).split(','));
+    });
+    return { reset: () => { calls.length = 0; }, count: name => calls.filter(call => call === name).length };
+  };
+  const say = (from, body, mentions) => rpc(from, 'global.send', { clientId: randomUUID(), body, mentions }, true);
+  const typing = (from, to, on) => rpc(from, 'chat.typing', { userId: ids[to], typing: on }, true);
+  const settle = () => new Promise(done => setTimeout(done, 1200));
+
+  const list = await visit('Amber');
+  const seen = watch(list);
+  const toast = list.locator('.wgf-toast');
+  const preview = text => list.locator('[data-chat-row="global"]').getByText(text).waitFor();
+  await button(list, 'New message').waitFor();
+  await settle();
+  seen.reset();
+  await say('Sky', 'no mention here');
+  await preview('no mention here');
+  await settle();
+  assert.equal(seen.count('chat.inbox'), 1);
+  assert.equal(await toast.count(), 0);
+  seen.reset();
+  await typing('River', 'Amber', true);
+  await settle();
+  assert.equal(seen.count('chat.inbox'), 0);
+  await say('Sky', 'hey @Amber look', [ids.Amber]);
+  await toast.getByText('Sky: hey @Amber look').waitFor();
+  await capture(list, 'toast');
+  await button(toast, 'Dismiss').click();
+  await say('River', 'i like pizza');
+  await preview('i like pizza');
+  await settle();
+  assert.equal(await toast.count(), 0);
+  await Promise.all([say('Sky', '@Amber again', [ids.Amber]), say('River', 'same')]);
+  await toast.getByText('Sky: @Amber again').waitFor();
+  assert.equal(await toast.count(), 1);
+  await button(toast, 'Dismiss').click();
+
+  // A phone shows only the open chat, but still lists chats once per event for the toasts.
+  await list.setViewportSize({ width: 390, height: 800 });
+  await button(list, 'Open chat with River').click();
+  await list.getByRole('textbox', { name: 'Message River' }).waitFor();
+  assert.doesNotMatch(await list.locator('#main').innerText(), /verified/i);
+  await capture(list, 'phone-chat');
+  await settle();
+  seen.reset();
+  const signal = list.getByText(/River is typing|typing…/i).first();
+  await typing('River', 'Amber', true);
+  await signal.waitFor();
+  await typing('River', 'Amber', false);
+  await signal.waitFor({ state: 'hidden' });
+  assert.equal(seen.count('chat.inbox'), 0);
+  assert.ok(seen.count('chat.thread') >= 2);
+  await rpc('Sky', 'chat.send', { userId: ids.Amber, clientId: randomUUID(), body: 'over here' }, true);
+  await toast.getByText('over here').waitFor();
+  assert.equal(seen.count('chat.inbox'), 1);
+  await button(toast, 'Dismiss').click();
+
+  // No event reports the viewer's own reads, sends and blocks, so the list catches up when it comes back on screen.
+  const riverRow = list.locator(`[data-chat-row="${ids.River}"]`);
+  await button(list, 'Back to chats').click();
+  await rpc('River', 'chat.send', { userId: ids.Amber, clientId: randomUUID(), body: 'still there?' }, true);
+  await riverRow.getByText('still there?').waitFor();
+  assert.equal(await riverRow.locator('[id$="-unread"]').count(), 1);
+  await riverRow.click();
+  await send(list, 'River', 'my reply');
+  await settle();
+  await button(list, 'Back to chats').click();
+  await riverRow.getByText('my reply').waitFor({ timeout: 2000 });
+  assert.equal(await riverRow.locator('[id$="-unread"]').count(), 0);
+  await button(list, 'People').click();
+  await list.getByRole('searchbox', { name: 'Search by username' }).waitFor();
+  await rpc('Amber', 'community.block', { userId: ids.River, blocked: true }, true);
+  await list.getByRole('button', { name: /^Messages/ }).click();
+  await button(list, 'Unblock River and reopen the chat').click({ timeout: 2000 });
+  await list.getByRole('textbox', { name: 'Message River' }).waitFor();
+  await list.setViewportSize({ width: 1280, height: 840 });
+  await capture(list, 'chat');
+  t.diagnostic('Mention toasts, typing signals and one chat list per event passed');
+
+  const sending = '**/api/trpc/chat.send*';
+  await list.route(sending, request => request.abort());
+  await send(list, 'River', 'Sent while the connection dropped');
+  await list.getByText('Not sent.').waitFor();
+  await list.context().setOffline(true);
+  await list.unroute(sending);
+  await list.context().setOffline(false);
+  await list.getByText('Not sent.').waitFor({ state: 'hidden' });
+  await settle();
+  assert.equal((await thread('River', 'Amber')).messages.filter(message => message.body === 'Sent while the connection dropped').length, 1);
+  t.diagnostic('Unsent messages go out after reconnecting');
+
+  await rpc('Amber', 'community.block', { userId: ids.Sky, blocked: true }, true);
+  await say('Sky', 'old mention @Amber', [ids.Amber]);
+  await say('River', 'something newer');
+  // The site's colors are written on <html>. They must not reach the menu highlight or the toasts here.
+  await list.evaluate(() => { localStorage.setItem('cus-mainColor', '#ffd400'); localStorage.setItem('cus-buttonTextColor', '#111111'); });
+  await list.reload();
+  await list.waitForFunction(() => document.documentElement.style.getPropertyValue('--accent') === '#ffd400');
+  await button(list, 'New message').waitFor();
+  await settle();
+  // Unblocking Sky brings back an unread message and a mention from before Messages opened. Neither is new.
+  await rpc('Amber', 'community.block', { userId: ids.Sky, blocked: false }, true);
+  const relisted = list.waitForResponse(response => response.url().includes('chat.inbox'));
+  await list.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await relisted;
+  assert.equal((await inbox('Amber')).global.mention.preview, 'old mention @Amber');
+  await settle();
+  assert.deepEqual(await toast.locator('.wgf-toast__preview').allInnerTexts(), []);
+  await button(list, 'More options').click();
+  const item = list.getByRole('menuitem', { name: 'View profile' });
+  await item.hover();
+  await capture(list, 'menu-custom-color');
+  assert.equal(await item.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(34, 39, 50)');
+  await list.keyboard.press('Escape');
+  await say('Sky', '@Amber colors', [ids.Amber]);
+  const open = button(toast, 'Open chat');
+  await open.waitFor();
+  assert.deepEqual(await open.evaluate(element => [getComputedStyle(element).backgroundColor, getComputedStyle(element).color]), ['rgb(0, 123, 255)', 'rgb(255, 255, 255)']);
+
+  // An admin asks for a new username while Messages is open.
+  const talking = await visit('Amber', entry + '?with=' + ids.River);
+  const idle = await visit('Amber');
+  await talking.getByRole('textbox', { name: 'Message River' }).fill('hello?');
+  await button(idle, 'New message').waitFor();
+  await idle.route('**/api/trpc/**', request => request.abort());
+  setRenameRequired('Amber', true, 'River');
+  await button(talking, 'Send').click();
+  await talking.waitForURL(origin + '/account/rename/');
+  await idle.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await idle.waitForURL(origin + '/account/rename/');
+  t.diagnostic('A required rename leads to its screen');
   assert.deepEqual(errors, []);
 });
