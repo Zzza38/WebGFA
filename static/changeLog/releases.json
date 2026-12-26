@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.0.215",
+    "date": "2026-12-26",
+    "notes": [
+      "On a shared browser, playing on as a guest after you log out no longer replaces the last player's account save without asking them.",
+      "A game that saves while it loads counts as yours, also when another WebGFA tab is open.",
+      "Deleting what someone else left in a game lets you start over without questions."
+    ]
+  },
+  {
     "version": "2.0.214",
     "date": "2026-12-26",
     "notes": [

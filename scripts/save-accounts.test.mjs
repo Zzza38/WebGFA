@@ -335,13 +335,15 @@ const restore = value => page => page.evaluate(async value => {
   await engine.currentUser(true); // The manager asks again each time, and gets no answer offline.
   await engine.applyGame('Alpha', { localStorage: { 'alpha-best': value }, cookies: {}, databases: [] }, { from: 'state' }, null);
 }, value);
-for (const [name, path, change, { inline = '', offline = false, shared = false, guessed = false, unnamed = false, older = false } = {}] of [
+for (const [name, path, change, { inline = '', offline = false, shared = false, guessed = false, unnamed = false, older = false, tab = false, guest = false } = {}] of [
   ['changes it on a page nobody named', '/games/alpha/settings.html', page => play(page, 'alpha-best', '4')],
   ['removes a piece on a page nobody named', '/games/alpha/settings.html', page => page.evaluate(() => localStorage.removeItem('alpha-best'))],
   ['removes a piece matched by name', '/games/alpha/settings.html', page => page.evaluate(() => localStorage.removeItem('alpha-level')), { guessed: true }],
   ['opens a page nobody named that saves while it loads', '/games/alpha/settings.html', () => {}, { inline: "localStorage.setItem('alpha-best', '2')" }],
   ['writes a database while the page loads', '/games/alpha/', () => pause(3000), { inline: `indexedDB.open('alpha-saves').onupgradeneeded = event =>
     event.target.result.createObjectStore('slots').put({ level: 2 }, 'one')` }],
+  ['saves while the page loads, with another tab open', '/games/alpha/', () => pause(2500), { inline: "localStorage.setItem('alpha-best', '2')", tab: true }],
+  ['plays on after signing out', '/games/alpha/', page => play(page, 'alpha-best', '4'), { guest: true }],
   ['plays the copy kept for offline play', '/games/alpha/', page => play(page, 'alpha-best', '4'), { offline: true, unnamed: true }],
   ['synced a copy with an older version', '/games/alpha/', page => play(page, 'alpha-best', '4'), { shared: true, older: true }],
   ['restores a state without a connection', '/page', restore('3'), { offline: true }],
@@ -365,7 +367,9 @@ for (const [name, path, change, { inline = '', offline = false, shared = false, 
     await until(async () => (await tracked(page)).holders.Alpha?.user === bob, "Bob's upload");
     await page.close();
   }
-  if (unnamed) await (await visit('/page')).close();
+  if (unnamed || guest) await (await visit('/page')).close();
+  const other = tab && await visit('/page');
+  if (guest) device.user = null;
   Object.assign(device, { inline, unnamed });
   if (unnamed) device.offline = true;
   page = await visit(path);
@@ -383,6 +387,7 @@ for (const [name, path, change, { inline = '', offline = false, shared = false, 
     });
   }
   await page.close();
+  if (other) await other.close();
   Object.assign(device, { user: alice, offline: false, unnamed: false, inline: '' });
   // She plays on before anything compares the copies.
   if (older) await play(await visit('/games/alpha/'), 'alpha-level', '2');
@@ -454,6 +459,9 @@ test('a new account with the name of a deleted one does not get its progress', a
   await play(page, 'alpha-best', '90000');
   await until(() => stored(alice, 'Alpha'), 'the first upload');
   await page.close();
+  device.unnamed = true;
+  const offline = await visit('/games/gamma/');
+  device.unnamed = false;
   users.delete(alice);
   db.prepare('DELETE FROM game_saves WHERE username = ?').run(alice);
   users.create({ username: alice, password: 'unused', session_id: 'session-' + alice });
@@ -466,9 +474,58 @@ test('a new account with the name of a deleted one does not get its progress', a
   await page.goto(base + '/games/alpha/');
   await page.waitForFunction(() => window.__webgfaSaveSync);
   await play(page, 'alpha-best', '90001');
+  await play(offline, 'gamma-level', '1');
+  await pause(2500);
+  assert.equal(stored(alice, 'Gamma'), null);
   await play(leftOpen, 'gamma-best', '42');
   await pause(2500);
   assert.deepEqual([stored(alice, 'Alpha'), stored(alice, 'Gamma')], [null, null]);
+});
+
+test('the first visit after the update asks about what the other player synced last', async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  let page;
+  for (const [user, path, key] of [[bob, '/games/beta/', 'beta-best'], [alice, '/games/alpha/', 'alpha-best']]) {
+    device.user = user;
+    page = await visit(path);
+    await play(page, key, '7');
+    await until(() => stored(user, key === 'beta-best' ? 'Beta' : 'Alpha'), 'the upload');
+    await pause(300);
+    if (user === bob) await page.close();
+  }
+  await page.evaluate(() => {
+    const { signedIn, names, holders, renamed, ...state } = JSON.parse(localStorage.getItem('webgfa.saves'));
+    localStorage.setItem('webgfa.saves', JSON.stringify(state));
+    for (const key of Object.keys(localStorage)) if (key.startsWith('webgfa.saves.player:')) localStorage.removeItem(key);
+  });
+  await page.goto('about:blank');
+  device.user = bob;
+  page = await visit('/page');
+  await page.getByText("This device has saves for 1 game your account doesn't have.").waitFor();
+  assert.equal(stored(bob, 'Alpha'), null);
+});
+
+test('a player who deletes what someone else left starts over without questions', async t => {
+  const { device, visit } = await computer(t);
+  const [alice, bob] = [account('alice'), account('bob')];
+  await give(bob, 'Alpha', { 'alpha-best': '5' });
+  device.user = alice;
+  let page = await visit('/games/alpha/');
+  await play(page, 'alpha-best', '90000');
+  await until(() => stored(alice, 'Alpha'), "Alice's upload");
+  await page.close();
+  device.user = bob;
+  page = await visit('/page');
+  await page.evaluate(async bob => {
+    const engine = await import('/assets/js/save-engine.js');
+    await engine.loadCopies(['Alpha'], bob);
+    await engine.removeGameFromDevice('Alpha', bob);
+  }, bob);
+  await page.goto(base + '/games/alpha/');
+  await page.waitForFunction(() => window.__webgfaSaveSync);
+  await play(page, 'alpha-best', '6');
+  await until(() => stored(bob, 'Alpha')['alpha-best'] === '6', "Bob's new start");
 });
 
 test('the Save Data Manager starts over when someone else signs in', async t => {

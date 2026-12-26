@@ -19,7 +19,7 @@ const pageFrame = () => document.getElementById("webgfa-page-host")?.shadowRoot?
 const isGamePage = Boolean(myGame) || location.pathname.startsWith("/games/");
 // Who has this game open.
 let player = null;
-const playerId = document.querySelector('meta[name="webgfa-user"]')?.dataset.id;
+let playerId = document.querySelector('meta[name="webgfa-user"]')?.dataset.id;
 // Follows the account if its name changes or gets reused while the page is open.
 function trackPlayer({ names }) {
     if (player) player = names[playerId] ?? player;
@@ -94,6 +94,23 @@ function noteUnseen({ detail: { changed = [] } }) {
             playedHere.add(myGame ?? id);
             playedAt = at;
         }
+    }
+    notePlayed();
+}
+
+// Another tab can be the first to record what this page saved while it loaded. Then this page never hears of it.
+function noteRecorded() {
+    const { units, owners, gameEvents } = engine.readState();
+    const mine = entry => entry?.from === "here" && entry.at >= performance.timeOrigin;
+    for (const [id, unit] of Object.entries(units)) {
+        const game = owners[id]?.game;
+        if (!mine(unit) || isAnalytics(id) || (game !== undefined && myGame !== null && game !== myGame)) continue;
+        playedHere.add(game === myGame ? myGame : id);
+        playedAt = Math.max(playedAt, unit.at);
+    }
+    if (myGame && mine(gameEvents[myGame])) {
+        playedHere.add(myGame);
+        playedAt = Math.max(playedAt, gameEvents[myGame].at);
     }
     notePlayed();
 }
@@ -183,7 +200,9 @@ function recordQuickDelta(id, at, before) {
         if (!heldBefore.has(id)) heldBefore.set(id, before);
         playedAt = at;
         // A game can save after the pagehide below, when no timer runs anymore. In a hidden tab they run late.
-        if (leaving || document.hidden) checkPlayed();
+        if (leaving) checkPlayed();
+        // Once the game's own script is done, so a storage test has removed its key again.
+        else if (document.hidden) queueMicrotask(checkPlayed);
         else playedTimer ||= setTimeout(checkPlayed, WRITES_PERSIST_MS);
     }
     pendingQuickTimes.set(id, at);
@@ -724,7 +743,9 @@ async function initUploadSchedule(before) {
     if (user && (signedIn?.user !== user || (playerId && names[playerId] !== user))) await engine.noteUser(user, { id: playerId, before });
     const state = engine.readState();
     if (isGamePage) {
-        player = user ?? engine.openedBy();
+        player = user ?? engine.lastPlayer();
+        // Without a signed-in page to tell, it is the account that has the name now.
+        playerId ??= Object.keys(state.names).find(id => state.names[id] === player);
         trackPlayer(state);
     }
     notePlayed();
@@ -1240,13 +1261,18 @@ function start() {
     if (isGamePage) {
         // Catch any quick writes that occurred before this module loaded.
         window.addEventListener("webgfa:saves-changed", noteUnseen);
-        runQuickFlush().finally(() => { loading = false; });
+        runQuickFlush().finally(() => { noteRecorded(); loading = false; });
+        // Databases take longer to be seen, here and in other tabs.
+        if (!myGame) setTimeout(noteRecorded, 3000);
     }
     if (myGame) {
         heartbeat();
         setInterval(heartbeat, 10_000);
         const initialDelay = engine.readState().baselineAt ? 2_000 : 50;
-        setTimeout(() => fullScan().then(() => scheduleAdaptiveFullScan()), initialDelay);
+        setTimeout(() => fullScan().then(() => {
+            noteRecorded();
+            scheduleAdaptiveFullScan();
+        }), initialDelay);
     } else if (isWrapper) {
         if (!engine.readState().baselineAt) {
             setTimeout(() => fullScan().then(() => scheduleAdaptiveFullScan()), 500);
