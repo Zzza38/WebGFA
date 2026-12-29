@@ -28,6 +28,12 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_login_aliases_username ON login_aliases(username);
+  -- Board names share the public @name namespace with accounts, but never work as logins.
+  -- Keep names reserved after account deletion so old posts cannot be impersonated.
+  CREATE TABLE IF NOT EXISTS board_aliases (
+    name TEXT NOT NULL PRIMARY KEY COLLATE NOCASE,
+    username TEXT UNIQUE REFERENCES users(username) ON UPDATE CASCADE ON DELETE SET NULL
+  );
 `);
 // An old name logs in once. After that the row only keeps the name reserved.
 if (!(db.prepare("PRAGMA table_info(login_aliases)").all() as { name: string }[]).some(column => column.name === "used_at")) {
@@ -46,6 +52,7 @@ export const NAME_COLUMNS: [table: string, column: string][] = [
   ["selfplay_cores", "username"], ["selfplay_cores", "by"], ["selfplay_optins", "username"], ["selfplay_optins", "by"],
   ["selfplay_optouts", "username"], ["selfplay_optouts", "by"], ["lb_boards", "by"], ["lb_flags", "by"],
   ["announcements", "author"], ["game_reports", "reporter"], ["rename_required", "username"], ["rename_required", "set_by"],
+  ["board_posts", "author"], ["board_posts", "reviewer"], ["board_aliases", "username"],
   ["login_aliases", "username"],
 ];
 /** Columns that hold a player key, "account:<name>" for accounts. */
@@ -89,6 +96,9 @@ export function checkNewUsername(name: unknown, current?: string, skipFilter = f
   // Names ignore capitalization at login, so "Sam" is taken when "sam" exists (unless it's this account itself).
   const holders = db.prepare("SELECT username FROM users WHERE username = ? COLLATE NOCASE").all(name) as { username: string }[];
   if (holders.some(row => row.username !== current)) return { ok: false, status: 409, error: "That username is taken." };
+  if (db.prepare("SELECT 1 FROM board_aliases WHERE name = ?").get(name)) {
+    return { ok: false, status: 409, error: "That username is taken." };
+  }
   // Old names of accounts that still have to pick a new one stay reserved, so nobody can take them over.
   const alias = db.prepare("SELECT username FROM login_aliases WHERE alias_hash = ?").get(aliasHash(name)) as { username: string } | undefined;
   if (alias && alias.username !== current) return { ok: false, status: 409, error: "That username is taken." };

@@ -41,7 +41,7 @@ form.addEventListener('submit', function (event) {
                 const key = await Promise.race([keyFor, new Promise(resolve => setTimeout(resolve, 8000, null))]);
                 if (key) await self.WebGFAAppLogins.saveKey(account, key).catch(() => {});
                 const next = new URLSearchParams(window.location.search).get('next');
-                window.location.href = next === '/tools/messages/' ? next : '/';
+                window.location.href = next === '/tools/messages/' || next === '/board/' ? next : '/';
             } else {
                 return response.status >= 500 ? 'The site is unavailable. Try again in a moment.' : response.text();
             }

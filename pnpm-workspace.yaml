@@ -4,6 +4,7 @@
 allowBuilds:
   better-sqlite3: true
   esbuild: true
+  sharp: false
   '@firebase/util': false
   protobufjs: false
   '@mercuryworkshop/scramjet': false

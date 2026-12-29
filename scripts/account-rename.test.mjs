@@ -14,7 +14,7 @@ chat.exec(`CREATE TABLE users (id TEXT PRIMARY KEY, google_sub TEXT UNIQUE, emai
 
 // Every module that makes tables, so the rename meets the real schema.
 const { db, users } = await import('../src/database.ts');
-for (const module of ['announcements', 'app-logins', 'debug-reports', 'game-activity', 'game-reports', 'player-analytics', 'quasar',
+for (const module of ['announcements', 'message-board', 'app-logins', 'debug-reports', 'game-activity', 'game-reports', 'player-analytics', 'quasar',
   'recommendations', 'saves', 'selfplay-optout', 'selfplay-stats', 'taste-activity', 'load-failures', 'leaderboards/index']) {
   await import(`../src/${module}.ts`);
 }

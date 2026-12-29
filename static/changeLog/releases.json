@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.220",
+    "date": "2026-12-29",
+    "notes": [
+      "Sign in to share messages and files on the new board and read admin reviews.",
+      "Post anonymously, show your account name, or claim a custom username that only you can use."
+    ]
+  },
+  {
     "version": "2.0.219",
     "date": "2026-12-26",
     "note": "Deleting a save after logging out no longer counts as yours when the connection drops for a moment, so your account save stays put until you choose."
