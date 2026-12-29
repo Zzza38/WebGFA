@@ -57,6 +57,7 @@ import { generateUID, SESSION_COOKIE } from "./session-cookie.js";
 import { registerYouTube } from "./youtube.js";
 import { registerSpotify } from "./spotify.js";
 import { registerSpotifyWeb, WISP_PATH } from "./spotify-web.js";
+import { registerMessageBoard } from "./message-board.js";
 import { isBoardPage, leaderboardGameTag, publicLeaderboardPaths, registerLeaderboards } from "./leaderboards/routes.js";
 
 // Dotenv
@@ -407,6 +408,7 @@ registerAppLogins(fastify);
 registerP2P(fastify, () => stampedAsset("/assets/js/p2p.js"));
 registerDebugReports(fastify);
 registerLeaderboards(fastify);
+registerMessageBoard(fastify);
 registerKrillion(fastify);
 registerUnkrillion(fastify);
 // Lets Happy Wheels reach its level API on totaljerkface.com (only that API).

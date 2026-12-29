@@ -37,6 +37,8 @@ test('WebGFA session confirmation', async t => {
   await site.register(cookie);
   await site.register(formbody);
   await site.register(serveStatic, { root: join(root, 'static') });
+  const { registerMessageBoard } = await import(pathToFileURL(join(dir, 'src/message-board.ts')));
+  registerMessageBoard(site);
   let posts = 0, checks = 0;
   site.post('/login', (req, reply) => { posts++; return handleLogin(req, reply); });
   site.get('/api/get-user', (req, reply) => { checks++; return handleApiRequest(req, reply); });
@@ -86,6 +88,16 @@ test('WebGFA session confirmation', async t => {
     const anonymous = await site.inject({ url: '/api/get-user' });
     assert.equal(anonymous.headers['set-cookie'], undefined);
     assert.match(anonymous.headers['cache-control'], /no-store/);
+  });
+  await t.test('logging in from the message board returns to the composer', async () => {
+    const page = await device();
+    await page.goto(origin + '/board/');
+    const link = await page.locator('#guest a').getAttribute('href');
+    await submit(page, origin + link);
+    await page.getByRole('button', { name: 'New post' }).click();
+    await page.locator('#composer').waitFor();
+    assert.equal(page.url(), origin + '/board/');
+    assert.equal(await page.locator('#composer #username').innerText(), '@Student');
   });
   await t.test('public offline HTML and a stale guest page preserve the signed-in nav', async () => {
     await first.goto(origin + '/offline');

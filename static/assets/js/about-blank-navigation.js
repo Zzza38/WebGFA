@@ -211,6 +211,7 @@ function catalogEntries(items, category) {
 }
 
 const catalog = catalogEntries({
+    "Message board": "/board/",
     Settings: "/settings/",
     "Change Log": "/changeLog/",
     Login: "/login/",
