@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { db, isTestPlayer, metadata } from "./database.js";
 import { countToolOpen, mergeToolHours } from "./player-analytics.js";
+import { DiscoveryHistory, predict } from "./discovery-model.js";
+import trained from "./discovery-weights.json" with { type: "json" };
+import { gamesFor } from "./catalog.js";
 
 const day = 86_400_000;
 type Lane = "favorite" | "linked" | "popular" | "wildcard" | "return";
@@ -157,7 +160,13 @@ function collectModel(now: number) {
         const voters = bucket(targets, row.switched_to, () => new Map<string, number>());
         voters.set(row.player, Math.min(4, (voters.get(row.player) ?? 0) + 1));
     }
-    return { byPlayer, fans, transitions, isGood, typical, links: new Map<string, Votes>() };
+    const history = new DiscoveryHistory();
+    const catalog = gamesFor(false);
+    for (let i = sessions.length - 1; i >= 0; i--) {
+        const row = sessions[i];
+        if (Object.hasOwn(catalog, row.game)) history.add(row.player, row.game, row.input_at);
+    }
+    return { byPlayer, fans, transitions, isGood, typical, history, links: new Map<string, Votes>() };
 }
 
 // Building this reads up to 100,000 sessions while every other request waits. It only holds patterns across players
@@ -299,6 +308,8 @@ export function buildFeed(player: string, games: Record<string,string>, tools: R
     }
     const pops = new Map((db.prepare("SELECT game_name,weekly,monthly,all_time FROM game_popularity").all() as GameStats[]).map(g=>[g.game_name,g]));
     const candidates: Candidate[] = [];
+    const unplayed: (Candidate & { prediction: number })[] = [];
+    const values = model.history.forPlayer(seen, now);
     for (const [name,url] of Object.entries(games)) {
         if (favoriteGames.has(name)) continue;
         const pop = pops.get(name);
@@ -316,8 +327,14 @@ export function buildFeed(player: string, games: Record<string,string>, tools: R
             item.lane = "popular";
             score = Math.log1p(4*pop.weekly + pop.monthly + 0.1*pop.all_time);
         }
-        score *= (similarPenalty.get(name) ?? 1) * (ignored.get(name) ?? 1) * (bailed.has(name) ? 0.1 : 1);
-        candidates.push({item,score:score * (0.75+0.5*random())});
+        const penalty = (similarPenalty.get(name) ?? 1) * (ignored.get(name) ?? 1) * (bailed.has(name) ? 0.1 : 1);
+        const jitter = 0.75 + 0.5 * random();
+        const candidate = { item, score: score * penalty * jitter };
+        candidates.push(candidate);
+        if (!seen.has(name)) {
+            const prediction = predict(trained.weights, values(name)) + Math.log(penalty * jitter);
+            unplayed.push({ ...candidate, prediction });
+        }
     }
     const weights: Record<Lane,number> = {favorite:0,linked:5,popular:2,wildcard:1,return:1.4};
     const searchUse = {favorite:0,discovery:0};
@@ -332,16 +349,22 @@ export function buildFeed(player: string, games: Record<string,string>, tools: R
     for (const lane of ["linked","popular","wildcard","return"] as const) weights[lane] += 10*laneUse[lane]/(8+totalUse);
     if (activeSourceWeight) weights.linked *= sourceStrength / activeSourceWeight;
     const recentDiscoveries = new Set(avoid);
-    const novel = candidates.filter(c=>!seen.has(c.item.name));
-    const discoveries = blend(novel.filter(c=>!recentDiscoveries.has(c.item.name)),weights,8);
-    if (discoveries.length<8) discoveries.push(...blend(novel.filter(c=>recentDiscoveries.has(c.item.name)),weights,8-discoveries.length));
+    const fresh = unplayed.filter(c => !recentDiscoveries.has(c.item.name));
+    const previous = unplayed.filter(c => recentDiscoveries.has(c.item.name));
+    // Search still mixes suggestions by lane, independently of the Discoveries ranking.
+    const suggestions = blend(fresh, weights, 5);
+    if (suggestions.length < 5) suggestions.push(...blend(previous, weights, 5 - suggestions.length));
+    // Refresh only repeats a previous pick when there aren't eight other unplayed games.
+    const ranked = (items: typeof unplayed) => items.sort((a, b) => b.prediction - a.prediction);
+    const discoveries = ranked(fresh).slice(0, 8).map(c => c.item);
+    if (discoveries.length < 8) discoveries.push(...ranked(previous).slice(0, 8 - discoveries.length).map(c => c.item));
     const discoveryNames = new Set(discoveries.map(i=>i.name));
     const grid = blend(candidates.filter(c=>!discoveryNames.has(c.item.name)),weights,candidates.length);
-    const favoriteSlots = Math.min(favorites.length,Math.max(5-discoveries.length,
+    const favoriteSlots = Math.min(favorites.length,Math.max(5-suggestions.length,
         Math.round(5*(searchUse.favorite+1.5)/(searchUse.favorite+searchUse.discovery+3))));
     const search: FeedItem[] = [
         ...favorites.slice(0,favoriteSlots).map(i=>({...i,group:"favorite" as const})),
-        ...discoveries.slice(0,5-favoriteSlots).map(i=>({...i,group:"discovery" as const})),
+        ...suggestions.slice(0,5-favoriteSlots).map(i=>({...i,group:"discovery" as const})),
     ];
     return {favorites,discoveries,grid,search,played:[...seen]};
 }
